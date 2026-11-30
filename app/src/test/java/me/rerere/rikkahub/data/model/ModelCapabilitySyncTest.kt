@@ -82,6 +82,7 @@ class ModelCapabilitySyncTest {
             val sync = ModelCapabilitySync(context, store, { throw IOException("synthetic offline") }, cache)
             sync.start(scope)
             withTimeout(10000) { sync.state.first { it.error != null } }
+            assertEquals("Offline startup must load the stale cache", cache.lastModified(), sync.state.value.lastUpdatedAt)
             assertEquals(manual, store.settingsFlowRaw.first().providers.single { it.id == provider.id }.models.single())
             store.update { current ->
                 current.copy(providers = current.providers.map { savedProvider ->

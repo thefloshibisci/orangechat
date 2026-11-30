@@ -8,9 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -70,9 +68,9 @@ class ModelCapabilitySync(
                 stateMutable.value = CapabilitySyncState(lastUpdatedAt = cache.baseFile.lastModified())
             }
             launch {
-                settingsStore.settingsFlowRaw.map { it.providers }.distinctUntilChanged().collect {
+                settingsStore.select { it.providers }.collect { providers ->
                     try {
-                        applyCatalog()
+                        applyCatalog(providers)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -137,7 +135,7 @@ class ModelCapabilitySync(
                     throw error
                 }
                 catalog = parsed
-                applyCatalog()
+                applyCatalog(settingsStore.settingsFlowRaw.first().providers)
                 stateMutable.value = CapabilitySyncState(lastUpdatedAt = System.currentTimeMillis())
             } catch (cancelled: CancellationException) {
                 stateMutable.value = stateMutable.value.copy(refreshing = false)
@@ -161,12 +159,12 @@ class ModelCapabilitySync(
             source.readUtf8()
         }
 
-    private suspend fun applyCatalog() {
+    private suspend fun applyCatalog(observedProviders: List<ProviderSetting>) {
         val currentCatalog = catalog ?: return
-        val snapshot = settingsStore.settingsFlowRaw.first()
-        if (snapshot.providers.map(currentCatalog::refresh) == snapshot.providers) return
+        if (observedProviders.map(currentCatalog::refresh) == observedProviders) return
         settingsStore.update { current ->
-            val providers = current.providers.map(currentCatalog::refresh)
+            val latestCatalog = catalog ?: return@update current
+            val providers = current.providers.map(latestCatalog::refresh)
             if (providers == current.providers) current else current.copy(providers = providers)
         }
     }
