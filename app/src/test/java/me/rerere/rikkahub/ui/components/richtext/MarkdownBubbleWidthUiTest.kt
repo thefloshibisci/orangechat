@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -74,8 +75,12 @@ class MarkdownBubbleWidthUiTest {
         compose.waitUntil(10000) {
             compose.onAllNodes(hasContentDescription("插图")).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("封面").assertIsDisplayed()
-        compose.onNodeWithContentDescription("插图").assertIsDisplayed()
+        for (label in listOf("封面", "插图")) {
+            // DataTable subcomposes each cell for measurement and again for placement.
+            val images = compose.onAllNodes(hasContentDescription(label))
+            val visible = images.fetchSemanticsNodes().indices.count { images[it].isDisplayed() }
+            assertEquals(label, 1, visible)
+        }
     }
 
     @Test
