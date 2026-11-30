@@ -81,12 +81,13 @@ private class MarkdownImageProvider(linkMap: LinkMap) : GeneratingProvider {
         val info = imageResolver.getRenderInfo(text, node) ?: return
         val alt = info.label.getTextInNode(text).removeSurrounding("[", "]")
         val title = info.title
+        // LinkMap already HTML-escapes the resolved destination and title. The label is raw Markdown.
         visitor.consumeTagOpen(
             node,
             "img",
-            "src=\"${escapeHtmlAttribute(info.destination)}\"",
+            "src=\"${info.destination}\"",
             "alt=\"${escapeHtmlAttribute(alt)}\"",
-            *if (title.isNullOrBlank()) emptyArray() else arrayOf("title=\"${escapeHtmlAttribute(title)}\""),
+            *if (title.isNullOrBlank()) emptyArray() else arrayOf("title=\"$title\""),
         )
     }
 }

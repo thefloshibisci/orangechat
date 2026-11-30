@@ -57,6 +57,22 @@ class MarkdownParsingTest {
     }
 
     @Test
+    fun `inline and reference images preserve query parameters and escape attribute quotes`() {
+        val source = "https://example.invalid/image?width=10&signature=a%2Bb&literal=a&amp;amp;b"
+        val expected = "https://example.invalid/image?width=10&signature=a%2Bb&literal=a&amp;b"
+        val title = "相册 &amp; &quot;封面&quot;"
+        val inline = "![小猫]($source \"$title\")"
+        val reference = "![小猫][photo]\n\n[photo]: $source \"$title\""
+        for (markdown in listOf(inline, reference)) {
+            val image = Jsoup.parse(generateMarkdownHtml(markdown)).selectFirst("img")!!
+            assertEquals(expected, image.attr("src"))
+            assertEquals("相册 & \"封面\"", image.attr("title"))
+            assertEquals("小猫", image.attr("alt"))
+            assertEquals(3, image.attributes().size())
+        }
+    }
+
+    @Test
     fun `linked list image retains its link destination`() {
         val html = Jsoup.parse(generateMarkdownHtml("- [![小猫](https://example.invalid/cat.png)](https://example.invalid/page)"))
         val image = html.selectFirst("li img")!!
