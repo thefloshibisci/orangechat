@@ -97,7 +97,15 @@ jobs:
           python3 tools/build_local_theme_packages.py --check
 
       - name: Build APK
-        run: ./gradlew :app:assembleRelease :app:assemblePerformance :app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false
+        run: |
+          set -euo pipefail
+          ./gradlew --stop
+          for variant in Release Performance VideoCoexist; do
+            ./gradlew ":app:assemble$variant" --no-daemon --max-workers=2 \
+              -Pkotlin.compiler.execution.strategy=in-process \
+              '-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8' \
+              -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false
+          done
 
       - name: Verify bundled OCR in release APK
         run: |
