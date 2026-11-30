@@ -43,11 +43,11 @@ object ToolNaming {
 
     private fun legacySourceKey(value: String): String = String.format("%08x", value.hashCode())
 
-    private fun normalizedToolSuffix(raw: String): String = raw
+    private fun normalizedToolSuffix(raw: String, maxLength: Int = MAX_TOOL_SUFFIX_LENGTH): String = raw
         .trim()
         .replace(TOOL_NAME_INVALID_CHARS, "_")
         .trim('_')
-        .take(MAX_TOOL_SUFFIX_LENGTH)
+        .take(maxLength)
         .trimEnd('_')
         .ifBlank { "tool" }
 
@@ -76,8 +76,8 @@ object ToolNaming {
         return "$MCP_PREFIX${shortKey}_$suffix"
     }
 
-    fun legacyMcpToolName(serverId: Uuid, toolName: String): String =
-        "$MCP_PREFIX${legacySourceKey(serverId.toString())}_${normalizedToolSuffix(toolName)}"
+    fun legacyMcpToolNames(serverId: Uuid, toolName: String): Set<String> =
+        legacyToolNames(MCP_PREFIX, serverId.toString(), toolName)
 
     /**
      * 构造插件工具最终名字
@@ -92,8 +92,15 @@ object ToolNaming {
         return "$PLUGIN_PREFIX${shortKey}_${toolSuffix(toolName)}"
     }
 
-    fun legacyPluginToolName(pluginId: String, toolName: String): String =
-        "$PLUGIN_PREFIX${legacySourceKey(pluginId)}_${normalizedToolSuffix(toolName)}"
+    fun legacyPluginToolNames(pluginId: String, toolName: String): Set<String> =
+        legacyToolNames(PLUGIN_PREFIX, pluginId, toolName)
+
+    private fun legacyToolNames(prefix: String, sourceId: String, toolName: String): Set<String> {
+        val header = "${prefix}${legacySourceKey(sourceId)}_"
+        // 2.2.10 persisted the raw name. Early 2.2.11 builds normalized it within the old 64-character budget.
+        val normalized = normalizedToolSuffix(toolName, MAX_TOOL_NAME_LENGTH - header.length)
+        return setOf(header + toolName, header + normalized)
+    }
 
     /**
      * 还原显示名

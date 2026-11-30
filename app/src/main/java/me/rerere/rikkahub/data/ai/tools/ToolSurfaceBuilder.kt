@@ -95,7 +95,7 @@ class ToolSurfaceBuilder(
                 Tool(
                     name = ToolNaming.buildMcpToolName(serverId, tool.name),
                     description = tool.description ?: "",
-                    legacyNames = setOf(ToolNaming.legacyMcpToolName(serverId, tool.name)),
+                    legacyNames = ToolNaming.legacyMcpToolNames(serverId, tool.name),
                     parameters = { tool.inputSchema },
                     needsApproval = tool.needsApproval,
                     execute = {

@@ -128,12 +128,12 @@ class GenerationToolApprovalTest {
     @Test
     fun `legacy tool names retain their approval requirement`() {
         val pluginId = "com.example.plugin"
-        val legacyName = ToolNaming.legacyPluginToolName(pluginId, "write.data")
+        val legacyName = "plg_17b2bc44_write.data"
         val currentName = ToolNaming.buildPluginToolName(pluginId, "write.data")
         val tool = Tool(
             name = currentName,
             description = "",
-            legacyNames = setOf(legacyName),
+            legacyNames = ToolNaming.legacyPluginToolNames(pluginId, "write.data"),
             needsApproval = true,
             execute = { emptyList() },
         )

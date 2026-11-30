@@ -202,7 +202,7 @@ class PluginChatImageSelectionTest {
         assertEquals("same", ToolNaming.toDisplayName(ToolNaming.buildPluginToolName("com.example.plugin", "same")))
         assertEquals(
             "same",
-            ToolNaming.toDisplayName(ToolNaming.legacyPluginToolName("com.example.plugin", "same")),
+            ToolNaming.toDisplayName("plg_17b2bc44_same"),
         )
     }
 }

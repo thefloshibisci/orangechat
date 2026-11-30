@@ -63,6 +63,22 @@ class MarkdownBubbleWidthUiTest {
     }
 
     @Test
+    fun `chat renders images in table headers and cells`() {
+        compose.setContent {
+            CompositionLocalProvider(LocalSettings provides Settings()) {
+                MaterialTheme {
+                    MarkdownBlock("| ![封面](file:///cover.png) |\n| --- |\n| ![插图](file:///page.png) |")
+                }
+            }
+        }
+        compose.waitUntil(10000) {
+            compose.onAllNodes(hasContentDescription("插图")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("封面").assertIsDisplayed()
+        compose.onNodeWithContentDescription("插图").assertIsDisplayed()
+    }
+
+    @Test
     fun `short plain markdown bubble wraps content width instead of filling parent`() {
         compose.setContent {
             MaterialTheme {

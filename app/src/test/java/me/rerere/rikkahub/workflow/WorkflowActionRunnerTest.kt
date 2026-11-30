@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.uuid.Uuid
 
 class WorkflowActionRunnerTest {
     private val args = JsonObject(emptyMap())
@@ -100,28 +101,42 @@ class WorkflowActionRunnerTest {
     }
 
     @Test
-    fun legacyNormalizedToolNameResolvesWhenUnique() = runBlocking {
+    fun bothSavedToolNamesResolveWhenUnique() = runBlocking {
         val pluginId = "com.example.plugin"
         val currentName = ToolNaming.buildPluginToolName(pluginId, "old.tool")
-        val legacyName = ToolNaming.legacyPluginToolName(pluginId, "old.tool")
-        var invoked = false
+        var calls = 0
 
         val result = WorkflowActionRunner().run(
-            listOf(WorkflowAction(legacyName, args)),
+            listOf(WorkflowAction("plg_17b2bc44_old.tool", args), WorkflowAction("plg_17b2bc44_old_tool", args)),
             listOf(
                 Tool(
                     name = currentName,
                     description = "",
-                    legacyNames = setOf(legacyName),
+                    legacyNames = ToolNaming.legacyPluginToolNames(pluginId, "old.tool"),
                 ) {
-                    invoked = true
+                    calls++
                     emptyList()
                 },
             ),
         )
 
         assertTrue(result.success)
-        assertTrue(invoked)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun longToolNamesKeepBothHistoricalEncodings() {
+        val rawName = "a".repeat(48) + ".ending"
+        val normalized = "a".repeat(48) + "_en"
+        val serverId = Uuid.parse("00000000-0000-0000-0000-000000000001")
+        assertEquals(
+            setOf("mcp_552c5041_$rawName", "mcp_552c5041_$normalized"),
+            ToolNaming.legacyMcpToolNames(serverId, rawName),
+        )
+        assertEquals(
+            setOf("plg_17b2bc44_$rawName", "plg_17b2bc44_$normalized"),
+            ToolNaming.legacyPluginToolNames("com.example.plugin", rawName),
+        )
     }
 
     @Test
@@ -132,7 +147,7 @@ class WorkflowActionRunnerTest {
             Tool(
                 name = ToolNaming.buildPluginToolName(pluginId, originalName),
                 description = "",
-                legacyNames = setOf(ToolNaming.legacyPluginToolName(pluginId, originalName)),
+                legacyNames = ToolNaming.legacyPluginToolNames(pluginId, originalName),
             ) {
                 invoked = true
                 emptyList()
@@ -140,7 +155,7 @@ class WorkflowActionRunnerTest {
         }
 
         val result = WorkflowActionRunner().run(
-            listOf(WorkflowAction(ToolNaming.legacyPluginToolName(pluginId, "a.b"), args)),
+            listOf(WorkflowAction("plg_17b2bc44_a_b", args)),
             tools,
         )
 

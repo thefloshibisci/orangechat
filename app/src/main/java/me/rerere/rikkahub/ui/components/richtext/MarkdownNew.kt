@@ -472,13 +472,7 @@ private fun HtmlListItem(
                         if (first is Element && first.tagName().lowercase() == "p") {
                             HtmlParagraph(element = first, onClickCitation = onClickCitation)
                         } else {
-                            if (group.any { it is Element && it.select("img").isNotEmpty() }) {
-                                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                                    group.fastForEach { HtmlInlineAsComposable(it, onClickCitation) }
-                                }
-                            } else {
-                                HtmlInlineGroup(nodes = group, onClickCitation = onClickCitation)
-                            }
+                            HtmlInlineGroup(nodes = group, onClickCitation = onClickCitation)
                         }
                     }
                 }
@@ -670,6 +664,12 @@ private fun HtmlProgress(element: Element) {
  */
 @Composable
 private fun HtmlInlineGroup(nodes: List<Node>, onClickCitation: (String) -> Unit) {
+    if (nodes.any { it is Element && it.selectFirst("img") != null }) {
+        FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+            nodes.fastForEach { HtmlInlineAsComposable(it, onClickCitation) }
+        }
+        return
+    }
     val enableLatexRendering = LocalSettings.current.displaySetting.enableLatexRendering
     val colorScheme = MaterialTheme.colorScheme
     val textStyle = LocalTextStyle.current
@@ -736,7 +736,7 @@ private fun HtmlInlineAsComposable(
                             model = src,
                             contentDescription = alt.takeIf { it.isNotEmpty() },
                             onClick = linkUrl?.takeIf { it.isNotBlank() }?.let { destination ->
-                                { runCatching { uriHandler.openUri(destination) }; Unit }
+                                { runCatching { uriHandler.openUri(destination) } }
                             },
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))

@@ -115,14 +115,14 @@ class SharedGenerationLoopTest {
     fun `shared loop resumes a persisted tool call with its legacy external name`() = runBlocking {
         val pluginId = "com.example.plugin"
         val currentName = ToolNaming.buildPluginToolName(pluginId, "write.data")
-        val legacyName = ToolNaming.legacyPluginToolName(pluginId, "write.data")
+        val legacyName = "plg_17b2bc44_write_data"
         val call = UIMessagePart.Tool("approved", legacyName, "{}", approvalState = ToolApprovalState.Approved)
         val history = listOf(UIMessage.user("question"), UIMessage.assistant("").copy(parts = listOf(call)))
         var invoked = false
         val tool = Tool(
             name = currentName,
             description = "",
-            legacyNames = setOf(legacyName),
+            legacyNames = ToolNaming.legacyPluginToolNames(pluginId, "write.data"),
             execute = {
                 invoked = true
                 emptyList()
