@@ -157,6 +157,7 @@ internal class ChatToolBuilder(
                     Tool(
                         name = ToolNaming.buildMcpToolName(serverId, tool.name),
                         description = tool.description ?: "Search configured memories",
+                        legacyNames = setOf(ToolNaming.legacyMcpToolName(serverId, tool.name)),
                         parameters = { tool.inputSchema },
                         needsApproval = tool.needsApproval,
                         execute = {
@@ -260,6 +261,7 @@ internal class ChatToolBuilder(
                 Tool(
                     name = ToolNaming.buildMcpToolName(serverId, tool.name),
                     description = tool.description ?: "",
+                    legacyNames = setOf(ToolNaming.legacyMcpToolName(serverId, tool.name)),
                     parameters = { tool.inputSchema },
                     needsApproval = tool.needsApproval,
                     execute = {

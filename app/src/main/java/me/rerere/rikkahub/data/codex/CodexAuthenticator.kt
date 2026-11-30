@@ -16,7 +16,13 @@ internal class CodexAuthenticator(
         val rejected = response.request.header("Authorization")?.removePrefix("Bearer ") ?: return null
         val account = try {
             runBlocking { repository.refreshAfterUnauthorized(accountId, rejected) }
-        } catch (_: Exception) { return null }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
         if (!repository.isSignedIn(account.id)) return null
         return response.request.newBuilder()
             .header("Authorization", "Bearer ${account.accessToken}")

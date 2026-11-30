@@ -181,8 +181,28 @@ class PluginChatImageSelectionTest {
 
         val pluginToolName = ToolNaming.buildPluginToolName("com.example.plugin", "bad.tool name/(very_long_" + "x".repeat(60) + ")")
         assertTrue(pluginToolName.length <= 64)
-        assertTrue(Regex("^plg_[0-9a-f]{8}_[a-zA-Z0-9_-]+$").matches(pluginToolName))
+        assertTrue(Regex("^plg_[0-9a-f]{16}_[a-zA-Z0-9_-]+$").matches(pluginToolName))
+        assertNotEquals(
+            ToolNaming.buildPluginToolName("com.example.plugin", "a.b"),
+            ToolNaming.buildPluginToolName("com.example.plugin", "a/b"),
+        )
+        assertNotEquals(
+            ToolNaming.buildPluginToolName("com.example.plugin", "x".repeat(60) + "a"),
+            ToolNaming.buildPluginToolName("com.example.plugin", "x".repeat(60) + "b"),
+        )
         val fallbackName = ToolNaming.buildPluginToolName("com.example.plugin", "???")
-        assertTrue(fallbackName.endsWith("_tool"))
+        assertTrue(fallbackName.startsWith("plg_"))
+
+        val collidingLegacyIds = listOf("Aa", "BB")
+        assertEquals(collidingLegacyIds[0].hashCode(), collidingLegacyIds[1].hashCode())
+        assertNotEquals(
+            ToolNaming.buildPluginToolName(collidingLegacyIds[0], "same"),
+            ToolNaming.buildPluginToolName(collidingLegacyIds[1], "same"),
+        )
+        assertEquals("same", ToolNaming.toDisplayName(ToolNaming.buildPluginToolName("com.example.plugin", "same")))
+        assertEquals(
+            "same",
+            ToolNaming.toDisplayName(ToolNaming.legacyPluginToolName("com.example.plugin", "same")),
+        )
     }
 }

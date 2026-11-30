@@ -168,6 +168,36 @@ class CodexOAuthManagerTest {
     }
 
     @Test
+    fun `deviceLogin surfaces non-pending polling 404`() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            when (request.url.encodedPath) {
+                "/api/accounts/deviceauth/usercode" -> Response.Builder().request(request)
+                    .protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body("""{"device_auth_id":"da_1","user_code":"CODE-123","interval":"1"}"""
+                        .toResponseBody("application/json".toMediaType())).build()
+                "/api/accounts/deviceauth/token" -> Response.Builder().request(request)
+                    .protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                    .body("""{"error":{"message":"device authorization is no longer pending"}}"""
+                        .toResponseBody("application/json".toMediaType())).build()
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }.build()
+
+        val repo = CodexAccountRepository(MemoryStore(), client, json)
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val oauth = CodexOAuthManager(RuntimeEnvironment.getApplication(), scope, client, repo, json)
+            oauth.startLogin(device = true)
+            val status = awaitTerminalStatus(oauth) as CodexOAuthStatus.Error
+            assertTrue(status.message, status.message.contains("404"))
+            assertTrue(status.message, status.message.contains("no longer pending"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `exchangeCode surfaces oauth 400 error and redacts refresh token`() = runBlocking {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val req = chain.request()

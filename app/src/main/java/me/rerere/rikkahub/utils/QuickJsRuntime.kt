@@ -6,19 +6,10 @@
 
 package me.rerere.rikkahub.utils
 
-import com.whl.quickjs.android.QuickJSLoader
+import me.rerere.common.quickjs.QuickJsRuntime as SharedQuickJsRuntime
 
 internal object QuickJsRuntime {
-    @Volatile
-    private var initialized = false
-    private val lock = Any()
-
     fun ensureInitialized() {
-        if (initialized) return
-        synchronized(lock) {
-            if (initialized) return
-            QuickJSLoader.init()
-            initialized = true
-        }
+        SharedQuickJsRuntime.ensureInitialized()
     }
 }

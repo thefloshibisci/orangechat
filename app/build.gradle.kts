@@ -128,6 +128,15 @@ android {
             isDebuggable = false
             isProfileable = true
         }
+        // Keep the previously distributed .videogifts package upgradeable. This is a
+        // compatibility artifact signed with the shared debug key, never the production release key.
+        create("videoCoexist") {
+            initWith(getByName("release"))
+            matchingFallbacks.add("release")
+            applicationIdSuffix = ".videogifts"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -42,6 +42,9 @@ internal suspend fun stageBackupArchive(
     includePlugins: Boolean,
     databaseDirectory: String = "databases",
 ): StagedBackup {
+    require(archive.isFile && archive.length() <= MAX_BACKUP_ARCHIVE_BYTES) {
+        "Backup archive exceeds maximum compressed size"
+    }
     val seen = mutableSetOf<String>()
     val files = mutableListOf<String>()
     val pluginBackups = mutableListOf<StagedPluginBackup>()
@@ -59,19 +62,25 @@ internal suspend fun stageBackupArchive(
             require(!name.startsWith('/') && name.split('/').none { it == ".." || it == "." }) {
                 "Invalid backup entry: ${entry.name}"
             }
-            if (!entry.isDirectory) {
+            val remaining = MAX_BACKUP_TOTAL_BYTES - totalBytes
+            if (entry.isDirectory) {
+                totalBytes += discardArchiveEntry(input, remaining)
+            } else {
                 require(seen.add(name)) { "Duplicate backup entry: $name" }
-                val remaining = MAX_BACKUP_TOTAL_BYTES - totalBytes
                 when (name) {
                     "settings.json" -> {
                         val content = readBoundedUtf8(input, minOf(MAX_BACKUP_JSON_BYTES.toLong(), remaining).toInt())
                         totalBytes += content.size
                         settings = content.toString(Charsets.UTF_8)
                     }
-                    "plugin_settings.json" -> if (includePlugins) {
-                        val content = readBoundedUtf8(input, minOf(MAX_BACKUP_JSON_BYTES.toLong(), remaining).toInt())
-                        totalBytes += content.size
-                        pluginSettings = content.toString(Charsets.UTF_8)
+                    "plugin_settings.json" -> {
+                        if (includePlugins) {
+                            val content = readBoundedUtf8(input, minOf(MAX_BACKUP_JSON_BYTES.toLong(), remaining).toInt())
+                            totalBytes += content.size
+                            pluginSettings = content.toString(Charsets.UTF_8)
+                        } else {
+                            totalBytes += discardArchiveEntry(input, remaining)
+                        }
                     }
                     else -> {
                         if (includePlugins && restoreFiles && name.startsWith(PLUGIN_BACKUP_ENTRY_PREFIX)) {
@@ -104,6 +113,8 @@ internal suspend fun stageBackupArchive(
                             if (destination != null) {
                                 totalBytes += copyEntry(input, transaction.stagePath(destination), remaining)
                                 if (!destination.startsWith("$databaseDirectory/")) files += destination
+                            } else {
+                                totalBytes += discardArchiveEntry(input, remaining)
                             }
                         }
                     }
@@ -124,6 +135,21 @@ internal suspend fun stageBackupArchive(
         listOf("rikka_hub", "rikka_hub-wal", "rikka_hub-shm").map { "$databaseDirectory/$it" }
     } else emptyList()
     return StagedBackup(settings, pluginSettings, files, databases, pluginBackups)
+}
+
+internal suspend fun discardArchiveEntry(input: InputStream, maxBytes: Long): Long {
+    require(maxBytes >= 0L) { "Backup archive exceeds maximum unpacked size" }
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var total = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val remaining = maxBytes - total
+        val readLimit = minOf(buffer.size.toLong(), remaining + 1L).toInt()
+        val count = input.read(buffer, 0, readLimit)
+        if (count < 0) return total
+        total += count
+        require(total <= maxBytes) { "Backup archive exceeds maximum unpacked size" }
+    }
 }
 
 private suspend fun copyEntry(input: InputStream, target: File, remainingBytes: Long): Long {

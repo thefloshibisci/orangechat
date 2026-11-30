@@ -83,7 +83,7 @@ exports.say_hello = say_hello;
 | `allowedHosts` | array | ❌ | 网络域名白名单。空数组 = 禁止所有网络请求。`*` = 允许所有（不推荐） |
 | `hooks` | array | ❌ | 事件钩子，如监听消息发送/接收、每日定时 |
 | `promptTemplate` | string | ❌ | 注入到 AI 系统提示词的模板，让 AI 知道如何使用该插件 |
-| `customPage` | string | ❌ | 内置页面标识，如 `"memory_bank"` |
+| `customPage` | string | ❌ | 历史预留字段，目前没有可用的内置页面标识 |
 | `customPageWebView` | object | ❌ | WebView 自定义页面配置，`{ "entry": "ui/index.html" }` |
 | `ui` | object | ❌ | 声明式 UI 定义，渲染为原生 Compose 界面 |
 
@@ -263,14 +263,9 @@ var baseUrl = config.chat_model.baseUrl;
 var apiKey  = config.chat_model.apiKey;
 ```
 
-### 4.3 记忆库 memoryBank
+### 4.3 历史记忆库接口
 
-```javascript
-memoryBank.save("用户喜欢喝拿铁");                    // 保存记忆
-var results = memoryBank.recall("用户喜欢什么咖啡", 3); // 语义搜索，返回最多3条
-var list = memoryBank.search("咖啡", "text", 10);       // 关键词搜索
-memoryBank.delete("memory-id");                         // 删除记忆（预留）
-```
+`memoryBank` 属于已移除的旧接口。旧插件调用时会收到 `MemoryBank has been removed` 错误。
 
 ### 4.4 数据存储 dataStore
 
@@ -454,15 +449,7 @@ WebView 页面可以通过 `hookConfigs` 声明事件绑定：
 
 ### 7.4 内置页面标识
 
-如果不想用 WebView，也可以使用橘瓣内置的页面：
-
-```json
-{
-  "customPage": "memory_bank"
-}
-```
-
-目前支持的内置页面：`memory_bank`（记忆库管理）。
+`customPage` 是已停用的历史字段，不会显示内置页面。新插件应使用自定义 WebView 页面或声明式 UI。
 
 ---
 

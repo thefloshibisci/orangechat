@@ -23,6 +23,8 @@ import io.ktor.utils.io.readAvailable
 import io.ktor.util.cio.readChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.rerere.rikkahub.data.sync.LimitedOutputStream
+import me.rerere.rikkahub.data.sync.MAX_BACKUP_ARCHIVE_BYTES
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.InputStream
@@ -182,9 +184,13 @@ class S3Client(
                     Log.e(TAG, "downloadObjectToFile failed: ${response.status} - $errorBody")
                     throw S3Exception("Failed to download object: ${response.status}", errorBody)
                 }
+                val contentLength = response.headers["Content-Length"]?.toLongOrNull()
+                require(contentLength == null || contentLength <= MAX_BACKUP_ARCHIVE_BYTES) {
+                    "备份压缩文件超过应用存储上限"
+                }
 
                 val channel = response.bodyAsChannel()
-                targetFile.outputStream().use { outputStream ->
+                LimitedOutputStream(targetFile.outputStream(), MAX_BACKUP_ARCHIVE_BYTES).use { outputStream ->
                     val buffer = ByteArray(8192)
                     while (!channel.isClosedForRead) {
                         val bytesRead = channel.readAvailable(buffer)

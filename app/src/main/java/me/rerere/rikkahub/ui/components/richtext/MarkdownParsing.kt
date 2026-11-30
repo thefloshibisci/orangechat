@@ -56,6 +56,7 @@ internal fun generateMarkdownHtml(content: String, imageDescriptionsOnly: Boolea
     val linkMap = LinkMap.buildLinkMap(tree, text)
     val providers = htmlFlavour.createHtmlGeneratingProviders(linkMap, null) + mapOf(
         MarkdownTokenTypes.HTML_TAG to InlineHtmlTagProvider,
+        MarkdownElementTypes.IMAGE to MarkdownImageProvider(linkMap),
         GFMElementTypes.INLINE_MATH to EscapedMathProvider(inline = true),
         GFMElementTypes.BLOCK_MATH to EscapedMathProvider(inline = false),
     ) + if (imageDescriptionsOnly) mapOf(MarkdownElementTypes.IMAGE to SpokenImageProvider(linkMap)) else emptyMap()
@@ -70,6 +71,23 @@ private class SpokenImageProvider(linkMap: LinkMap) : GeneratingProvider {
     override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
         val label = imageResolver.getRenderInfo(text, node)?.label ?: return
         labelProvider.processNode(visitor, text, label)
+    }
+}
+
+private class MarkdownImageProvider(linkMap: LinkMap) : GeneratingProvider {
+    private val imageResolver = ImageGeneratingProvider(linkMap, null)
+
+    override fun processNode(visitor: HtmlGenerator.HtmlGeneratingVisitor, text: String, node: ASTNode) {
+        val info = imageResolver.getRenderInfo(text, node) ?: return
+        val alt = info.label.getTextInNode(text).removeSurrounding("[", "]")
+        val title = info.title
+        visitor.consumeTagOpen(
+            node,
+            "img",
+            "src=\"${escapeHtmlAttribute(info.destination)}\"",
+            "alt=\"${escapeHtmlAttribute(alt)}\"",
+            *if (title.isNullOrBlank()) emptyArray() else arrayOf("title=\"${escapeHtmlAttribute(title)}\""),
+        )
     }
 }
 
@@ -99,3 +117,5 @@ private class EscapedMathProvider(private val inline: Boolean) : GeneratingProvi
 
 private fun escapeHtml(text: CharSequence): String =
     text.toString().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+private fun escapeHtmlAttribute(text: CharSequence): String = escapeHtml(text).replace("\"", "&quot;")

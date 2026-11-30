@@ -136,7 +136,7 @@ class CodexOAuthManager(
                 put("device_auth_id", authId)
                 put("user_code", userCode)
             })
-            if (poll.code == 403 || poll.code == 404) continue
+            if (isPendingDevicePoll(poll)) continue
             if (poll.code == 429) {
                 delay(interval * 1000)
                 continue
@@ -155,6 +155,25 @@ class CodexOAuthManager(
             )
         }
         throw CancellationException()
+    }
+
+    private fun isPendingDevicePoll(result: HttpResult): Boolean {
+        if (result.code !in setOf(403, 404) || result.cfMitigated != null) return false
+        if (result.contentType?.contains("text/html", ignoreCase = true) == true) return false
+        val response = runCatching { json.parseToJsonElement(result.body).jsonObject }.getOrNull() ?: return false
+        val error = response["error"] ?: return false
+        val status = if (error is JsonObject) {
+            listOfNotNull(
+                error["code"]?.jsonPrimitive?.contentOrNull,
+                error["type"]?.jsonPrimitive?.contentOrNull,
+                error["message"]?.jsonPrimitive?.contentOrNull,
+            )
+        } else {
+            listOfNotNull((error as? JsonPrimitive)?.contentOrNull)
+        }
+        return status.any {
+            it.trim().lowercase() in setOf("pending", "authorization_pending", "authorization pending")
+        }
     }
 
     private suspend fun browserLogin(): CodexAccount {

@@ -38,6 +38,7 @@ fun ZoomableAsyncImage(
     alpha: Float = DefaultAlpha,
     onLongClick: (() -> Unit)? = null,
     onDoubleClick: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     var showImageViewer by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -55,7 +56,7 @@ fun ZoomableAsyncImage(
         contentDescription = contentDescription,
         modifier = modifier
             .shimmer(isLoading = loading)
-            .combinedClickable(onClick = { showImageViewer = true }, onLongClick = onLongClick, onDoubleClick = onDoubleClick),
+            .combinedClickable(onClick = onClick ?: { showImageViewer = true }, onLongClick = onLongClick, onDoubleClick = onDoubleClick),
         contentScale = contentScale,
         alpha = alpha,
         alignment = alignment,

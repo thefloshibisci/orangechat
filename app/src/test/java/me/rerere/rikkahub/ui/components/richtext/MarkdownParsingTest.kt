@@ -49,6 +49,23 @@ class MarkdownParsingTest {
     }
 
     @Test
+    fun `images preserve non ASCII alt text and ordered list start`() {
+        val html = Jsoup.parse(generateMarkdownHtml("![小猫](https://example.invalid/cat.png)\n\n4. four\n5. five"))
+        assertEquals("小猫", html.selectFirst("img")!!.attr("alt"))
+        assertEquals("https://example.invalid/cat.png", html.selectFirst("img")!!.attr("src"))
+        assertEquals("4", html.selectFirst("ol")!!.attr("start"))
+    }
+
+    @Test
+    fun `linked list image retains its link destination`() {
+        val html = Jsoup.parse(generateMarkdownHtml("- [![小猫](https://example.invalid/cat.png)](https://example.invalid/page)"))
+        val image = html.selectFirst("li img")!!
+
+        assertEquals("小猫", image.attr("alt"))
+        assertEquals("https://example.invalid/page", image.parent()!!.attr("href"))
+    }
+
+    @Test
     fun `LaTeX renderer removes only supported row spacing suffixes`() {
         assertEquals("a\\\\b", processLatex("a\\\\[4pt]b"))
         assertEquals("a\\\\b", processLatex("${'$'}${'$'} a\\\\[-.5em]b ${'$'}${'$'}"))

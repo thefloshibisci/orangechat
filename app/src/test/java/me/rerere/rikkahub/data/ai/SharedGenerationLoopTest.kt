@@ -3,6 +3,7 @@ package me.rerere.rikkahub.data.ai
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.Tool
 import me.rerere.ai.core.TokenUsage
@@ -17,6 +18,7 @@ import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageChoice
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.tools.ToolNaming
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -106,6 +108,47 @@ class SharedGenerationLoopTest {
         assertEquals(listOf("approved"), executed)
         assertEquals(1, generated)
         assertTrue(result[result.lastIndex - 1].getTools().single().isExecuted)
+        assertEquals("done", result.last().toText())
+    }
+
+    @Test
+    fun `shared loop resumes a persisted tool call with its legacy external name`() = runBlocking {
+        val pluginId = "com.example.plugin"
+        val currentName = ToolNaming.buildPluginToolName(pluginId, "write.data")
+        val legacyName = ToolNaming.legacyPluginToolName(pluginId, "write.data")
+        val call = UIMessagePart.Tool("approved", legacyName, "{}", approvalState = ToolApprovalState.Approved)
+        val history = listOf(UIMessage.user("question"), UIMessage.assistant("").copy(parts = listOf(call)))
+        var invoked = false
+        val tool = Tool(
+            name = currentName,
+            description = "",
+            legacyNames = setOf(legacyName),
+            execute = {
+                invoked = true
+                emptyList()
+            },
+        )
+        var resolvedName: String? = null
+
+        val result = runGenerationToolLoop(
+            initialMessages = history,
+            maxSteps = 2,
+            resumeApprovedTools = true,
+            toolsForStep = { listOf(tool) },
+            generateTurn = { messages, _, _ -> messages + UIMessage.assistant("done") },
+            executeTool = { resumed, definition, _ ->
+                resolvedName = definition?.name
+                executeGenerationToolBatch(
+                    GenerationToolApproval(listOf(resumed)),
+                    listOfNotNull(definition),
+                    Json,
+                ).single()
+            },
+            onToolsUpdated = { _, _ -> },
+        )
+
+        assertTrue(invoked)
+        assertEquals(currentName, resolvedName)
         assertEquals("done", result.last().toText())
     }
 

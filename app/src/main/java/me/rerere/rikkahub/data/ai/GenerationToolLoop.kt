@@ -5,6 +5,7 @@ import kotlinx.coroutines.ensureActive
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.tools.resolveToolName
 
 internal enum class GenerationToolUpdate { APPROVAL, RESULTS }
 
@@ -64,7 +65,7 @@ internal suspend fun runGenerationToolLoop(
         val results = mutableListOf<UIMessagePart.Tool>()
         for (call in calls) {
             currentCoroutineContext().ensureActive()
-            executeTool(call, definitions.find { it.name == call.toolName }, step)?.let(results::add)
+            executeTool(call, resolveToolName(call.toolName, definitions), step)?.let(results::add)
         }
         if (results.isEmpty()) return messages
         messages = replaceGenerationTools(messages, results)

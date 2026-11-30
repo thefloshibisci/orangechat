@@ -14,9 +14,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.sync.BackupArchiveRestorer
+import me.rerere.rikkahub.data.sync.BoundedBackupZipOutputStream
 import me.rerere.rikkahub.data.sync.DatabaseBackupCoordinator
+import me.rerere.rikkahub.data.sync.MAX_BACKUP_ARCHIVE_BYTES
 import me.rerere.rikkahub.data.sync.PLUGIN_BACKUP_ENTRY_PREFIX
 import me.rerere.rikkahub.data.sync.PluginDataBackupCoordinator
+import me.rerere.rikkahub.data.sync.VerifiedBackupWriter
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.WebDavConfig
 import me.rerere.rikkahub.plugin.localdata.LocalDataValidation
@@ -96,6 +99,9 @@ class WebDavSync(
     }
 
     suspend fun restore(config: WebDavConfig, item: WebDavBackupItem) = withContext(Dispatchers.IO) {
+        if (item.size > 0) {
+            require(item.size <= MAX_BACKUP_ARCHIVE_BYTES) { "备份压缩文件超过应用存储上限" }
+        }
         val client = getClient(config)
         val backupFile = File(context.cacheDir, item.displayName)
 
@@ -165,7 +171,7 @@ class WebDavSync(
 
         try {
             // Create zip file and backup data
-            ZipOutputStream(FileOutputStream(backupFile)).use { zipOut ->
+            BoundedBackupZipOutputStream(FileOutputStream(backupFile)).use { zipOut ->
                 addVirtualFileToZip(
                     zipOut = zipOut,
                     name = "settings.json",
@@ -275,6 +281,13 @@ class WebDavSync(
                     }
                 }
             }
+        } catch (e: Exception) {
+            backupFile.delete()
+            throw e
+        }
+
+        try {
+            VerifiedBackupWriter.validateArchive(backupFile)
         } catch (e: Exception) {
             backupFile.delete()
             throw e

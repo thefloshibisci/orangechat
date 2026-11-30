@@ -9,6 +9,7 @@ on:
     branches:
       - master
       - release/integrated-2.2.11
+      - fix/review-2.2.11
       - mobile-workflow-v2
       - fix/attachments-sliders-backup
       - codex/latest-review-optimization-20261019
@@ -96,7 +97,7 @@ jobs:
           python3 tools/build_local_theme_packages.py --check
 
       - name: Build APK
-        run: ./gradlew :app:assembleRelease :app:assemblePerformance -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false
+        run: ./gradlew :app:assembleRelease :app:assemblePerformance :app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false
 
       - name: Verify bundled OCR in release APK
         run: |
@@ -116,6 +117,13 @@ jobs:
         with:
           name: OrangeChat-liquidglass
           path: app/build/outputs/apk/performance/*arm64-v8a*.apk
+          if-no-files-found: error
+
+      - name: Upload legacy video coexist APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrangeChat-video-coexist-legacy
+          path: app/build/outputs/apk/videoCoexist/*arm64-v8a*.apk
           if-no-files-found: error
 
       - name: Upload liquidglass stack trace mapping

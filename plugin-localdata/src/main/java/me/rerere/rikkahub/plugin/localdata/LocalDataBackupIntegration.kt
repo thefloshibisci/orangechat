@@ -72,7 +72,7 @@ object PluginBackupArchive {
 
     const val MAX_MANIFEST_BYTES = 1 * 1024 * 1024
     const val MAX_LOCAL_TASKS_BYTES = 8 * 1024 * 1024
-    const val MAX_ARCHIVE_BYTES = 4L * 1024 * 1024 * 1024
+    const val MAX_ARCHIVE_BYTES = 2L * 1024 * 1024 * 1024
     const val MAX_PLUGIN_VERSION_CHARS = 64
 
     private val knownEntries = setOf(MANIFEST_ENTRY, LOCAL_DATA_ENTRY, LOCAL_TASKS_ENTRY)

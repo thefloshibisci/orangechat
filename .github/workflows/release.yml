@@ -103,7 +103,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          tag="${{ steps.version.outputs.version }}"
+          if git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null; then
+            git fetch --no-tags origin "refs/tags/$tag"
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA" || {
+              echo "Release tag $tag already points to a different commit" >&2
+              exit 1
+            }
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
           gh release create "${{ steps.version.outputs.version }}" \
+            --verify-tag \
+            --target "$GITHUB_SHA" \
             --title "Release ${{ steps.version.outputs.version }}" \
             --generate-notes \
             app/build/outputs/apk/release/*.apk

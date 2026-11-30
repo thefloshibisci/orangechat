@@ -153,7 +153,6 @@ AI 不只是被动等你说话。让 AI 能在你需要的时候主动出现—�
 │                                 │   ├── SupabaseSyncService ★
 │                                 │   ├── DailySummaryService ★
 │                                 │   ├── HNSWIndex ★
-│                                 │   ├── MemoryBankService ★
 │                                 │   ├── ProactiveMessageService ★
 │                                 │   └── NotificationListenerService ★
 │                                 │

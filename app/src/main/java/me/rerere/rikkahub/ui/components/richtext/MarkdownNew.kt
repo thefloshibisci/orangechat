@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -378,10 +379,12 @@ private fun HtmlList(
             val bulletBase = when (level % 3) {
                 0 -> "•"; 1 -> "◦"; else -> "▪"
             }
-            var orderedIndex = 1
+            var orderedIndex = element.attr("start").toIntOrNull() ?: 1
             element.children().fastForEach { item ->
                 if (item.tagName().lowercase() == "li") {
-                    val bullet = if (ordered) "${orderedIndex++}. " else "$bulletBase "
+                    val itemIndex = item.attr("value").toIntOrNull() ?: orderedIndex
+                    val bullet = if (ordered) "$itemIndex. " else "$bulletBase "
+                    if (ordered) orderedIndex = itemIndex + 1
                     HtmlListItem(
                         item = item,
                         bulletText = bullet,
@@ -469,7 +472,13 @@ private fun HtmlListItem(
                         if (first is Element && first.tagName().lowercase() == "p") {
                             HtmlParagraph(element = first, onClickCitation = onClickCitation)
                         } else {
-                            HtmlInlineGroup(nodes = group, onClickCitation = onClickCitation)
+                            if (group.any { it is Element && it.select("img").isNotEmpty() }) {
+                                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                                    group.fastForEach { HtmlInlineAsComposable(it, onClickCitation) }
+                                }
+                            } else {
+                                HtmlInlineGroup(nodes = group, onClickCitation = onClickCitation)
+                            }
                         }
                     }
                 }
@@ -704,7 +713,12 @@ private fun HtmlInlineGroup(nodes: List<Node>, onClickCitation: (String) -> Unit
  * Used inside FlowRow for paragraphs that mix images, math, and text.
  */
 @Composable
-private fun HtmlInlineAsComposable(node: Node, onClickCitation: (String) -> Unit) {
+private fun HtmlInlineAsComposable(
+    node: Node,
+    onClickCitation: (String) -> Unit,
+    linkUrl: String? = null,
+) {
+    val uriHandler = LocalUriHandler.current
     when (node) {
         is TextNode -> {
             val text = node.text()
@@ -721,6 +735,9 @@ private fun HtmlInlineAsComposable(node: Node, onClickCitation: (String) -> Unit
                         ZoomableAsyncImage(
                             model = src,
                             contentDescription = alt.takeIf { it.isNotEmpty() },
+                            onClick = linkUrl?.takeIf { it.isNotBlank() }?.let { destination ->
+                                { runCatching { uriHandler.openUri(destination) }; Unit }
+                            },
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .widthIn(min = 120.dp)
@@ -731,6 +748,15 @@ private fun HtmlInlineAsComposable(node: Node, onClickCitation: (String) -> Unit
 
                 tag == "span" && node.hasClass("math") && node.attr("inline") != "true" -> {
                     HtmlMathBlock(formula = node.text())
+                }
+
+                node.select("img").isNotEmpty() -> {
+                    val childLink = if (tag == "a") node.attr("href").ifBlank { linkUrl.orEmpty() } else linkUrl
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                        node.childNodes().fastForEach {
+                            HtmlInlineAsComposable(it, onClickCitation, childLink)
+                        }
+                    }
                 }
 
                 tag == "br" -> {

@@ -70,6 +70,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -157,6 +158,10 @@ import me.rerere.rikkahub.ui.theme.popupContainerColor
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
@@ -416,9 +421,11 @@ fun ChatInput(
         }
 
     // File picker launcher
+    val fileImportScope = rememberCoroutineScope()
     val filePickerLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            if (uris.isNotEmpty()) {
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            fileImportScope.launch {
                 val allowedMimeTypes = setOf(
                     "text/plain", "text/html", "text/css", "text/javascript", "text/csv", "text/xml",
                     "application/json", "application/javascript", "application/pdf",
@@ -443,7 +450,17 @@ fun ChatInput(
 
                     if (isZip) {
                         // Auto-extract ZIP and add internal files
-                        val extracted = filesManager.extractZipToChatFiles(uri, fileName)
+                        val extracted = try {
+                            withContext(Dispatchers.IO) { filesManager.extractZipToChatFiles(uri, fileName) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            toaster.show("无法导入 ZIP：$fileName（${e.localizedMessage.orEmpty()}）", type = ToastType.Error)
+                            return@forEach
+                        }
+                        if (extracted.hasSkippedEntries) {
+                            toaster.show("ZIP 中有条目被跳过，详情见随附的清单。", type = ToastType.Normal)
+                        }
                         allDocuments.addAll(extracted.documents)
                         allImageUris.addAll(extracted.images)
                     } else if (mime in setOf("image/jpeg", "image/png", "image/gif", "image/webp")) {

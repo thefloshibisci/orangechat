@@ -96,6 +96,7 @@ class PluginToolProvider(
         return Tool(
             name = ToolNaming.buildPluginToolName(plugin.manifest.id, toolDef.name),
             description = buildDescription(plugin, toolDef),
+            legacyNames = setOf(ToolNaming.legacyPluginToolName(plugin.manifest.id, toolDef.name)),
             needsApproval = true,
             parameters = {
                 InputSchema.Obj(

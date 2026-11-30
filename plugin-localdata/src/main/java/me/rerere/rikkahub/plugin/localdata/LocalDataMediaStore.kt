@@ -65,6 +65,15 @@ class LocalDataMediaStore(
         mimeHint: String? = null,
         displayName: String? = null,
         now: Long = clock(),
+    ): LocalImportedMedia = LocalDataNamespaceLock.withLock(database.pluginId) {
+        importImageLocked(bytes, mimeHint, displayName, now)
+    }
+
+    private fun importImageLocked(
+        bytes: ByteArray,
+        mimeHint: String?,
+        displayName: String?,
+        now: Long,
     ): LocalImportedMedia {
         if (bytes.size < 16) throw invalid("Image is empty")
         if (bytes.size > LocalDataApi.MAX_MEDIA_BYTES) {
@@ -212,7 +221,12 @@ class LocalDataMediaStore(
     }
 
     /** Deleting an original is allowed only through the explicit reference-aware sweep. */
-    fun sweepUnreferenced(isReferenced: (String) -> Boolean): Int {
+    fun sweepUnreferenced(isReferenced: (String) -> Boolean): Int =
+        LocalDataNamespaceLock.withLock(database.pluginId) {
+            sweepUnreferencedLocked(isReferenced)
+        }
+
+    private fun sweepUnreferencedLocked(isReferenced: (String) -> Boolean): Int {
         val toDeleteFiles = mutableListOf<File>()
         val deleted = database.transaction { db ->
             val unreferenced = mutableListOf<Pair<String, String>>()

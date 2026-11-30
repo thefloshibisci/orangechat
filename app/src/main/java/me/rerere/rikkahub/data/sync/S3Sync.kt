@@ -85,6 +85,7 @@ class S3Sync(
     }
 
     suspend fun restoreFromS3(config: S3Config, item: S3BackupItem) = withContext(Dispatchers.IO) {
+        require(item.size <= MAX_BACKUP_ARCHIVE_BYTES) { "备份压缩文件超过应用存储上限" }
         val client = getS3Client(config)
         val backupFile = File(context.cacheDir, item.displayName)
 
@@ -122,7 +123,7 @@ class S3Sync(
 
         try {
             // Create zip file and backup data
-            ZipOutputStream(FileOutputStream(backupFile)).use { zipOut ->
+            BoundedBackupZipOutputStream(FileOutputStream(backupFile)).use { zipOut ->
                 addVirtualFileToZip(
                     zipOut = zipOut,
                     name = "settings.json",
@@ -167,6 +168,13 @@ class S3Sync(
                     }
                 }
             }
+        } catch (e: Exception) {
+            backupFile.delete()
+            throw e
+        }
+
+        try {
+            VerifiedBackupWriter.validateArchive(backupFile)
         } catch (e: Exception) {
             backupFile.delete()
             throw e

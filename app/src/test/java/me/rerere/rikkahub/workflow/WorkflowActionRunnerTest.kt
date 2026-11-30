@@ -7,6 +7,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.tools.ToolNaming
 import me.rerere.rikkahub.workflow.execution.WorkflowActionRunner
 import me.rerere.rikkahub.workflow.model.WorkflowAction
 import me.rerere.rikkahub.workflow.model.WorkflowStepRun
@@ -96,6 +97,56 @@ class WorkflowActionRunnerTest {
             cancelled = true
         }
         assertTrue(cancelled)
+    }
+
+    @Test
+    fun legacyNormalizedToolNameResolvesWhenUnique() = runBlocking {
+        val pluginId = "com.example.plugin"
+        val currentName = ToolNaming.buildPluginToolName(pluginId, "old.tool")
+        val legacyName = ToolNaming.legacyPluginToolName(pluginId, "old.tool")
+        var invoked = false
+
+        val result = WorkflowActionRunner().run(
+            listOf(WorkflowAction(legacyName, args)),
+            listOf(
+                Tool(
+                    name = currentName,
+                    description = "",
+                    legacyNames = setOf(legacyName),
+                ) {
+                    invoked = true
+                    emptyList()
+                },
+            ),
+        )
+
+        assertTrue(result.success)
+        assertTrue(invoked)
+    }
+
+    @Test
+    fun ambiguousLegacyToolAliasDoesNotPickAnArbitraryTool() = runBlocking {
+        val pluginId = "com.example.plugin"
+        var invoked = false
+        val tools = listOf("a.b", "a/b").map { originalName ->
+            Tool(
+                name = ToolNaming.buildPluginToolName(pluginId, originalName),
+                description = "",
+                legacyNames = setOf(ToolNaming.legacyPluginToolName(pluginId, originalName)),
+            ) {
+                invoked = true
+                emptyList()
+            }
+        }
+
+        val result = WorkflowActionRunner().run(
+            listOf(WorkflowAction(ToolNaming.legacyPluginToolName(pluginId, "a.b"), args)),
+            tools,
+        )
+
+        assertFalse(result.success)
+        assertFalse(invoked)
+        assertEquals("找不到工具", result.steps.single().errorMessage)
     }
 
     private fun tool(name: String, text: String) = Tool(name = name, description = "") {

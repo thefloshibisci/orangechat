@@ -14,6 +14,18 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.io.Closeable
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+internal object LocalDataNamespaceLock {
+    private val locks = ConcurrentHashMap<String, ReentrantLock>()
+
+    fun <T> withLock(pluginId: String, block: () -> T): T {
+        LocalDataValidation.requirePluginId(pluginId)
+        return locks.computeIfAbsent(pluginId) { ReentrantLock() }.withLock(block)
+    }
+}
 
 /**
  * Filesystem layout for one plugin namespace. The directory name is a hash so a plugin id can never

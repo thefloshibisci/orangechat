@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import me.rerere.common.quickjs.QuickJsRuntime
 import me.rerere.highlight.HighlightToken.Token.StringContent
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
@@ -46,6 +47,7 @@ class Highlighter(ctx: Context) {
     }
 
     private val context: QuickJSContext by lazy {
+        QuickJsRuntime.ensureInitialized()
         QuickJSContext.create().also {
             it.evaluate(script)
         }

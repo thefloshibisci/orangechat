@@ -161,7 +161,12 @@ class LocalDataBackup(
     private val mediaStore: LocalDataMediaStore,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    fun export(destination: File, now: Long = clock()): LocalBackupManifest {
+    fun export(destination: File, now: Long = clock()): LocalBackupManifest =
+        LocalDataNamespaceLock.withLock(database.pluginId) {
+            exportLocked(destination, now)
+        }
+
+    private fun exportLocked(destination: File, now: Long): LocalBackupManifest {
         database.paths.ensureDirectories()
         val snapshot = store.exportSnapshot()
         val referenced = store.referencedMediaIds()
@@ -233,7 +238,12 @@ class LocalDataBackup(
         return manifest
     }
 
-    fun restore(source: File, options: LocalRestoreOptions = LocalRestoreOptions()): LocalRestoreReport {
+    fun restore(source: File, options: LocalRestoreOptions = LocalRestoreOptions()): LocalRestoreReport =
+        LocalDataNamespaceLock.withLock(database.pluginId) {
+            restoreLocked(source, options)
+        }
+
+    private fun restoreLocked(source: File, options: LocalRestoreOptions): LocalRestoreReport {
         if (!source.isFile) throw LocalDataException(LocalDataErrorCode.NOT_FOUND, "Backup file is missing")
         val empty = isEmpty()
         if (!empty && !options.replaceExisting) {

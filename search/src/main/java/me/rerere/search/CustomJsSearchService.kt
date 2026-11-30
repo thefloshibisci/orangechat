@@ -20,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
+import me.rerere.common.quickjs.QuickJsRuntime
 import me.rerere.search.SearchService.Companion.httpClient
 import me.rerere.search.SearchService.Companion.json
 import okhttp3.MediaType.Companion.toMediaType
@@ -95,6 +96,7 @@ object CustomJsSearchService : SearchService<SearchServiceOptions.CustomJsOption
     }
 
     private fun executeScript(userScript: String, invocation: String): String {
+        QuickJsRuntime.ensureInitialized()
         val context = QuickJSContext.create()
         try {
             injectApis(context)

@@ -27,6 +27,25 @@ class CodexRepositoryTest {
         assertEquals(CodexTokenStatus.AVAILABLE, repo.accounts.value.single().tokenStatus)
     }
 
+    @Test fun `authenticator preserves typed refresh failures`() = runBlocking {
+        val store = MemoryStore(CodexAccountState(listOf(account())))
+        val repo = CodexAccountRepository(
+            store,
+            client(code = 503, body = """{"error":{"message":"temporarily unavailable"}}"""),
+            Json,
+        )
+        val request = Request.Builder().url("https://chatgpt.com/backend-api/codex/responses")
+            .header("Authorization", "Bearer old-access").build()
+        val rejected = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+            .code(401).message("unauthorized").build()
+
+        val error = runCatching { CodexAuthenticator(repo, "id").authenticate(null, rejected) }
+            .exceptionOrNull()
+
+        assertTrue(error is me.rerere.ai.provider.providers.openai.CodexHttpFailure)
+        assertTrue(error?.message.orEmpty().contains("503"))
+    }
+
     @Test fun `cancelling caller still persists rotated refresh token`() = runBlocking {
         val started = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)

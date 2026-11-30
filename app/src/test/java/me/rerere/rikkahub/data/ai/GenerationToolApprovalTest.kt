@@ -13,6 +13,7 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.tools.ToolNaming
 import me.rerere.rikkahub.data.ai.tools.WorkspaceToolExecutionException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -122,6 +123,30 @@ class GenerationToolApprovalTest {
         assertTrue(approval.waitingForApproval)
         assertEquals(ToolApprovalState.Pending, approval.calls[0].approvalState)
         assertEquals(ToolApprovalState.Approved, approval.calls[1].approvalState)
+    }
+
+    @Test
+    fun `legacy tool names retain their approval requirement`() {
+        val pluginId = "com.example.plugin"
+        val legacyName = ToolNaming.legacyPluginToolName(pluginId, "write.data")
+        val currentName = ToolNaming.buildPluginToolName(pluginId, "write.data")
+        val tool = Tool(
+            name = currentName,
+            description = "",
+            legacyNames = setOf(legacyName),
+            needsApproval = true,
+            execute = { emptyList() },
+        )
+
+        val approval = prepareGenerationToolApproval(
+            calls = listOf(call("legacy", legacyName)),
+            definitions = listOf(tool),
+            autoApproveAllTools = false,
+            forceConfirmToolCalls = false,
+        )
+
+        assertTrue(approval.waitingForApproval)
+        assertEquals(ToolApprovalState.Pending, approval.calls.single().approvalState)
     }
 
     @Test

@@ -432,7 +432,8 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
         )
     }
     private val activeRunCount = AtomicInteger(0)
-    @Volatile private var latestStartId: Int = -1
+    private val runStateLock = Any()
+    private var latestStartId: Int = -1
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
     private val generationWakeLocks = ConcurrentHashMap<Int, PowerManager.WakeLock>()
@@ -463,10 +464,13 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        latestStartId = startId
+        synchronized(runStateLock) {
+            activeRunCount.incrementAndGet()
+            latestStartId = startId
+        }
         enterForeground()
         if (isChatRecoveryBlocking()) {
-            if (activeRunCount.get() == 0) stopSelf(startId)
+            finishRun(startId)
             return START_NOT_STICKY
         }
 
@@ -482,7 +486,7 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
         if (isFromDeviceEvent) {
             Log.i(TAG, "Ignoring legacy aggressive-mode device event")
             trace.finish("legacy_device_event_ignored")
-            if (activeRunCount.get() == 0) stopSelf(startId)
+            finishRun(startId)
             return START_NOT_STICKY
         }
         if (isForceTrigger) {
@@ -493,7 +497,6 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
         // WorkManager 只负责把服务唤醒；真正耗时的是下面完整的流式生成、落库和通知流程。
         // WakeLock 必须由服务持有到该流程结束，否则华为/鸿蒙、红米/澎湃等 ROM 在息屏后
         // 可能暂停网络流：上游已经开始计费，但本地收不到完整正文。
-        activeRunCount.incrementAndGet()
         acquireGenerationWakeLock(startId)
         trace.event("wake_lock", "acquired=true")
 
@@ -1204,12 +1207,21 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
                     )
                 }
                 releaseGenerationWakeLock(startId)
-                val stopId = latestStartId
-                if (activeRunCount.decrementAndGet() == 0) stopSelf(stopId)
+                finishRun(startId)
             }
         }
 
         return START_NOT_STICKY
+    }
+
+    private fun finishRun(startId: Int) {
+        val stopId = synchronized(runStateLock) {
+            if (activeRunCount.get() == 0) return
+            if (activeRunCount.decrementAndGet() == 0) latestStartId else null
+        }
+        if (stopId != null && !stopSelfResult(stopId)) {
+            Log.d(TAG, "Kept service alive for a newer start after completing startId=$startId")
+        }
     }
 
     private fun enterForeground() {

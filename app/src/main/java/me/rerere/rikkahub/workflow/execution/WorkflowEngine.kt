@@ -22,6 +22,7 @@ import kotlinx.serialization.json.contentOrNull
 import me.rerere.ai.core.Tool
 import me.rerere.rikkahub.data.ai.tools.HardlineCommandGuard
 import me.rerere.rikkahub.data.ai.tools.LocalTools
+import me.rerere.rikkahub.data.ai.tools.resolveToolName
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.security.SecurityAuditRepository
 import me.rerere.rikkahub.workflow.condition.ConditionEvaluator
@@ -241,7 +242,7 @@ class WorkflowEngine(
         // Headless 敏感工具拦截：若设置开启且未开启全局自动批准，禁止后台触发的工作流执行需要用户确认的工具
         if (settings.workflowHeadlessBlockSensitive && !settings.autoApproveAllTools) {
             val blocked = def.actions.filter { action ->
-                tools.find { it.name == action.tool }?.needsApproval == true
+                resolveToolName(action.tool, tools)?.needsApproval == true
             }
             if (blocked.isNotEmpty()) {
                 val names = blocked.joinToString(", ") { it.tool }
@@ -437,7 +438,7 @@ class WorkflowActionRunner {
                     steps,
                 )
             }
-            val tool = availableTools.find { it.name == action.tool }
+            val tool = resolveToolName(action.tool, availableTools)
                 ?: return failedResult(
                     outputs,
                     idx,

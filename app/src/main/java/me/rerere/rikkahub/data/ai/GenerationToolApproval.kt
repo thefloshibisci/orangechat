@@ -19,6 +19,7 @@ import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.tools.WorkspaceToolExecutionException
+import me.rerere.rikkahub.data.ai.tools.resolveToolName
 
 internal fun List<UIMessage>.unfinishedGenerationTools(): List<UIMessagePart.Tool> =
     lastOrNull()?.getTools()?.filter { !it.isExecuted }.orEmpty()
@@ -40,7 +41,7 @@ internal fun prepareGenerationToolApproval(
             autoApproveAllTools && call.isPending -> call.copy(approvalState = ToolApprovalState.Approved)
             autoApproveAllTools -> call
             call.approvalState is ToolApprovalState.Auto &&
-                (forceConfirmToolCalls || definitions.find { it.name == call.toolName }?.needsApproval == true) -> {
+                (forceConfirmToolCalls || resolveToolName(call.toolName, definitions)?.needsApproval == true) -> {
                 call.copy(approvalState = ToolApprovalState.Pending)
             }
 
@@ -91,7 +92,7 @@ private suspend fun executeGenerationTool(
     json: Json,
     onCheckpoint: suspend (UIMessagePart.Tool) -> Unit,
 ): UIMessagePart.Tool {
-    val definition = definitions.find { it.name == call.toolName }
+    val definition = resolveToolName(call.toolName, definitions)
         ?: return call.copy(output = toolError(json, "Tool ${call.toolName} not found"))
             .withExecutionCheckpoint("unavailable")
     val cleanedInput = call.input.trim()

@@ -36,6 +36,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.quickjs)
     // okhttp
     api(libs.okhttp)
     api(libs.okhttp.sse)
