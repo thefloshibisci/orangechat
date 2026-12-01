@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.registry.ModelRegistry
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.GlobalSearch
@@ -54,6 +55,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.ToggleSurface
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -166,8 +168,7 @@ private fun SearchPicker(
 ) {
     val navBackStack = LocalNavController.current
 
-    // 模型内置搜索
-    if (model != null && (ModelRegistry.GEMINI_SERIES.match(model.modelId) || model.modelId.contains("gpt-"))) {
+    if (model != null && model.supportsBuiltInSearchSetting(settings.providers)) {
         BuiltInSearchSetting(model = model, settings = settings, onUpdateSetting = onUpdateSetting)
     }
 
@@ -183,6 +184,12 @@ private fun SearchPicker(
             onUpdateSearchService = onUpdateSearchService
         )
     }
+}
+
+private fun Model.supportsBuiltInSearchSetting(providers: List<ProviderSetting>): Boolean {
+    val provider = findProvider(providers)
+    return BuiltInTools.Search in tools || provider is ProviderSetting.Google || provider is ProviderSetting.OpenAI ||
+        ModelRegistry.GEMINI_SERIES.match(modelId.lowercase()) || modelId.contains("gpt-", ignoreCase = true)
 }
 
 @Composable

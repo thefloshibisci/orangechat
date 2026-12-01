@@ -17,6 +17,7 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
+import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.TextGenerationParams
@@ -70,6 +71,20 @@ class GoogleProviderMessageTest {
     @Before
     fun setUp() {
         provider = GoogleProvider(OkHttpClient())
+    }
+
+    @Test
+    fun `native search in generateContent follows the toggle for a gateway model id`() {
+        val method = GoogleProvider::class.java.getDeclaredMethod(
+            "buildCompletionRequestBody", List::class.java, TextGenerationParams::class.java
+        ).apply { isAccessible = true }
+        val model = Model(modelId = "[GCP]gemini-4-argon")
+        fun request(model: Model) =
+            method.invoke(provider, listOf(UIMessage.user("test")), TextGenerationParams(model)) as JsonObject
+
+        assertEquals(null, request(model)["tools"])
+        val enabled = request(model.copy(tools = setOf(BuiltInTools.Search)))
+        assertEquals(buildJsonObject { put("googleSearch", JsonObject(emptyMap())) }, enabled["tools"]!!.jsonArray.single())
     }
 
     // Helper to invoke private buildContents method via reflection

@@ -1,11 +1,15 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -17,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +48,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
@@ -116,76 +122,69 @@ fun ConversationSummaryDialog(
     val canSave = preview.isNotEmpty() && preview.all { it.text.isNotBlank() }
     val rounds = summaries.summaryRounds()
 
-    BasicAlertDialog(onDismissRequest = { if (!saving) onDismiss() }) {
-        Surface(
-            modifier = Modifier.widthIn(max = 560.dp),
-            shape = AlertDialogDefaults.shape,
-            color = popupContainerColor(AlertDialogDefaults.containerColor),
-            tonalElevation = AlertDialogDefaults.TonalElevation,
-        ) {
-            Column(Modifier.padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 12.dp)) {
-                Text(
-                    stringResource(R.string.compression_summary_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-                Column(
-                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column {
-                        SwitchRow(stringResource(R.string.compression_send_summary), enabled, !saving) { enabled = it }
-                        SwitchRow(stringResource(R.string.compression_split_mode), splitMode, !saving) {
-                            commitDrafts()
-                            splitMode = it
-                            context.writeBooleanPreference(SPLIT_MODE_KEY, it)
-                        }
+    SummaryEditorDialog(onDismiss = { if (!saving) onDismiss() }) {
+        Column(Modifier.padding(top = 24.dp, start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+            Text(
+                stringResource(R.string.compression_summary_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column {
+                    SwitchRow(stringResource(R.string.compression_send_summary), enabled, !saving) { enabled = it }
+                    SwitchRow(stringResource(R.string.compression_split_mode), splitMode, !saving) {
+                        commitDrafts()
+                        splitMode = it
+                        context.writeBooleanPreference(SPLIT_MODE_KEY, it)
                     }
-                    rounds.forEachIndexed { roundIndex, round ->
-                        val group = round.first().group ?: return@forEachIndexed
-                        SummaryRoundCard(
-                            roundNumber = roundIndex + 1,
-                            showNumber = rounds.size > 1,
-                            round = round,
-                            splitMode = splitMode,
-                            wholeText = drafts[group] ?: round.joinToString("\n\n") { it.text },
-                            enabled = !saving,
-                            onRoundSelected = { selected ->
-                                summaries = summaries.map { if (it.group == group) it.copy(sendToModel = selected) else it }
-                            },
-                            onWholeTextChange = { text -> drafts = drafts + (group to text) },
-                            onPartSelected = { id, selected ->
-                                summaries = summaries.map { if (it.id == id) it.copy(sendToModel = selected) else it }
-                            },
-                            onPartTextChange = { id, text ->
-                                summaries = summaries.map { if (it.id == id) it.copy(text = text) else it }
-                            },
-                            onSplitPart = { id ->
-                                summaries = summaries.flatMap { if (it.id == id) it.splitLines() else listOf(it) }
-                            },
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = { commitDrafts(); showMergeOptions = true },
-                        modifier = Modifier.align(Alignment.End),
-                        enabled = !saving && enabled && canSave && preview.any { it.sendToModel },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    ) {
-                        Text(stringResource(R.string.compression_merge_existing))
-                    }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (conversation.hasCompressionState) {
-                        TextButton(onClick = { showUndo = true }, enabled = !saving) {
-                            Text(stringResource(R.string.compression_undo), color = MaterialTheme.colorScheme.error)
-                        }
+                rounds.forEachIndexed { roundIndex, round ->
+                    val group = round.first().group ?: return@forEachIndexed
+                    SummaryRoundCard(
+                        roundNumber = roundIndex + 1,
+                        showNumber = rounds.size > 1,
+                        round = round,
+                        splitMode = splitMode,
+                        wholeText = drafts[group] ?: round.joinToString("\n\n") { it.text },
+                        enabled = !saving,
+                        onRoundSelected = { selected ->
+                            summaries = summaries.map { if (it.group == group) it.copy(sendToModel = selected) else it }
+                        },
+                        onWholeTextChange = { text -> drafts = drafts + (group to text) },
+                        onPartSelected = { id, selected ->
+                            summaries = summaries.map { if (it.id == id) it.copy(sendToModel = selected) else it }
+                        },
+                        onPartTextChange = { id, text ->
+                            summaries = summaries.map { if (it.id == id) it.copy(text = text) else it }
+                        },
+                        onSplitPart = { id ->
+                            summaries = summaries.flatMap { if (it.id == id) it.splitLines() else listOf(it) }
+                        },
+                    )
+                }
+                FilledTonalButton(
+                    onClick = { commitDrafts(); showMergeOptions = true },
+                    modifier = Modifier.align(Alignment.End),
+                    enabled = !saving && enabled && canSave && preview.any { it.sendToModel },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Text(stringResource(R.string.compression_merge_existing))
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (conversation.hasCompressionState) {
+                    TextButton(onClick = { showUndo = true }, enabled = !saving) {
+                        Text(stringResource(R.string.compression_undo), color = MaterialTheme.colorScheme.error)
                     }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.cancel)) }
-                    TextButton(onClick = { save() }, enabled = !saving && canSave) {
-                        Text(stringResource(R.string.chat_page_save))
-                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { save() }, enabled = !saving && canSave) {
+                    Text(stringResource(R.string.chat_page_save))
                 }
             }
         }
@@ -210,6 +209,28 @@ fun ConversationSummaryDialog(
             onDismiss = { showUndo = false },
             onConfirm = { mode -> showUndo = false; save(mode) },
         )
+    }
+}
+
+@Composable
+private fun SummaryEditorDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        // Keep the window fixed while the IME is visible. Only the scrollable body
+        // should move to reveal the caret, leaving the title and actions in view.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Spacer(Modifier.matchParentSize().pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
+            Surface(
+                modifier = Modifier.safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp)
+                    .widthIn(max = 560.dp).fillMaxWidth(),
+                shape = AlertDialogDefaults.shape,
+                color = popupContainerColor(AlertDialogDefaults.containerColor),
+                tonalElevation = AlertDialogDefaults.TonalElevation,
+                content = content,
+            )
+        }
     }
 }
 

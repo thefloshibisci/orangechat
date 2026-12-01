@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
+import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderSetting
@@ -36,6 +37,17 @@ import org.junit.Test
  * - function_call_output items for tool results
  */
 class ResponseAPIMessageTest {
+
+    @Test
+    fun `built-in search follows the toggle on Responses for a custom model id`() {
+        val provider = ProviderSetting.OpenAI(useResponseApi = true)
+        val model = Model(modelId = "routing-slot-42")
+        val off = invokeBuildRequestBody(provider, TextGenerationParams(model))
+        assertFalse("tools" in off)
+        val on = invokeBuildRequestBody(provider, TextGenerationParams(model.copy(tools = setOf(BuiltInTools.Search))))
+        assertEquals("web_search", on["tools"]!!.jsonArray.single().jsonObject["type"]!!.jsonPrimitive.content)
+        assertFalse("web_search_options" in on)
+    }
 
     private lateinit var api: ResponseAPI
 

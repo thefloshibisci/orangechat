@@ -37,6 +37,7 @@ import kotlinx.serialization.json.putJsonObject
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.TokenUsage
+import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
@@ -382,6 +383,9 @@ class ChatCompletionsAPI(
         return buildJsonObject {
             put("model", params.model.modelId)
             put("messages", buildMessages(messages, params.model, host == "generativelanguage.googleapis.com"))
+            if (BuiltInTools.Search in params.model.tools) {
+                putJsonObject("web_search_options") {}
+            }
 
             // 智谱 GLM 等 thinking 模型在开启深度思考时不允许设置 temperature/top_p,
             // 否则触发 "Invalid request body" (InvalidParameter) 400。

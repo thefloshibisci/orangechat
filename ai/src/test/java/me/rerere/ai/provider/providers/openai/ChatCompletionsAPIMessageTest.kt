@@ -17,6 +17,8 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.Tool
+import me.rerere.ai.provider.BuiltInTools
+import me.rerere.ai.provider.CustomBody
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.Modality
@@ -37,6 +39,20 @@ import org.junit.Test
  * specifically focusing on multi-round reasoning/tool scenarios.
  */
 class ChatCompletionsAPIMessageTest {
+
+    @Test
+    fun `built-in search follows the toggle and preserves custom search options`() {
+        val model = Model(modelId = "routing-slot-42")
+        val off = TextGenerationParams(model)
+        val on = off.copy(model = model.copy(tools = setOf(BuiltInTools.Search)))
+        assertTrue("web_search_options" !in invokeBuildRequest(off))
+        assertEquals(JsonObject(emptyMap()), invokeBuildRequest(on)["web_search_options"])
+        val options = buildJsonObject { put("search_context_size", "low") }
+        for (params in listOf(off, on)) {
+            val request = invokeBuildRequest(params.copy(customBody = listOf(CustomBody("web_search_options", options))))
+            assertEquals(options, request["web_search_options"])
+        }
+    }
 
     @Test
     fun `switching away from Gemini does not leak Google extra content`() {

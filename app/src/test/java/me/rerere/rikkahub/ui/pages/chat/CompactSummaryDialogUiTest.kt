@@ -3,6 +3,8 @@ package me.rerere.rikkahub.ui.pages.chat
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
@@ -17,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import kotlin.uuid.Uuid
 
@@ -25,6 +28,48 @@ import kotlin.uuid.Uuid
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CompactSummaryDialogUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    @Config(sdk = [34], qualifiers = "zh-w400dp-h800dp")
+    fun longSummaryKeepsTitleAndSaveAboveKeyboardWhileEditing() {
+        val initial = (1..80).joinToString("\n") { "第 ${it} 行摘要" }
+        val summary = ConversationSummary(text = initial, group = Uuid.random())
+        val chat = Conversation(assistantId = Uuid.random(), messageNodes = emptyList(),
+            compressionSummaries = listOf(summary))
+        var saved: List<ConversationSummary>? = null
+        compose.setContent {
+            MaterialTheme {
+                ConversationSummaryDialog(chat, {}, { parts, _, _ -> saved = parts }, { parts, _, _, _ -> parts })
+            }
+        }
+
+        val field = compose.onNode(hasSetTextAction())
+        val save = compose.onNodeWithText(compose.activity.getString(R.string.chat_page_save))
+        val title = compose.onNodeWithText(compose.activity.getString(R.string.compression_summary_title))
+        field.performClick()
+        val keyboardTop = compose.runOnIdle {
+            val view = requireNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val keyboardHeight = view.height * 2 / 5
+            val insets = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboardHeight))
+                .setVisible(WindowInsets.Type.ime(), true)
+                .build()
+            view.dispatchApplyWindowInsets(insets)
+            view.height - keyboardHeight
+        }
+        val titleBounds = title.fetchSemanticsNode().boundsInRoot
+        val saveBounds = save.fetchSemanticsNode().boundsInRoot
+        assertTrue("Save must be above the keyboard", saveBounds.bottom <= keyboardTop)
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(initial.length))
+        field.performTextInput("。")
+        field.performTextInput("补充")
+        field.assertIsFocused()
+        assertEquals(titleBounds, title.fetchSemanticsNode().boundsInRoot)
+        assertEquals(saveBounds, save.fetchSemanticsNode().boundsInRoot)
+        save.assertIsDisplayed().performClick()
+        compose.waitUntil(5000) { saved != null }
+        assertEquals(initial + "。补充", saved!!.single().text)
+    }
 
     @Test fun compactControlsKeepSendSelectionAndSaveBehavior() {
         val summary = ConversationSummary(text = "测试摘要内容", group = Uuid.random())
