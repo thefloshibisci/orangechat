@@ -48,7 +48,26 @@
 
 完整记录、logcat 证据与剩余实机清单见 [docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md](../docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md) §5/§8。**第二轮复测（导入/预览/切换/删除/恢复/重启/坏包/回归）仍待完成，不会提前标记为通过。**
 
-## 五、构建与复现
+## 五、用你自己的图片制作主题包（发给模型 / 自己跑脚本）
+
+演示主题的背景是程序化自绘的占位素材；想让聊天背景换成你喜欢的图，**直接把图片发给我（模型）或运行脚本即可**：
+
+```bash
+# 选一张或两张（浅色/深色）背景图，指定主题名与 id；配色沿用 sunset 暖色或 mint 薄荷预设
+python tools/build_theme_from_image.py \
+  --light D:/pics/my-bg-light.jpg --dark D:/pics/my-bg-dark.jpg \
+  --name "我的主题" --id com.example.mytheme --author "我" --base sunset
+# 可选：--no-fonts（不打包站酷字体，用系统字体）、--scale fit|crop|...、--alignment center、--tagline "…"
+# 默认输出：release/custom-themes/<id最后一段>-<version>.zip 与 previews/*-preview.png
+```
+
+脚本会：读取你的图片（jpg/png/webp/gif，≤8MB，自动按 EXIF 旋转、长边压到 ≤1920、压成高质量 JPEG 确保 ≤8MB）→ 写入 `backgrounds/…` → 生成 720×960 预告海报 `preview.png` → 计算每个资源的 bytes/sha256 → 以 `sunset`/`mint` 的整套配色、气泡、思考链、代码高亮、圆角为底生成 `theme.json` + `manifest.json` → 确定性打包 ZIP。导入方式同演示包。
+
+- 也可以直接把图片（以及想要的配色/风格说明）发到对话里：我会用这张图生成主题 ZIP 并给你预览图与下载路径，必要时再从图片取色调整 `colors`/`extended`。
+- 仅使用你有权使用的图片；图片会被打进 ZIP（位于 `backgrounds/`，≤8MB），`manifest.license` 会注明背景图由主题作者提供。
+- 配色默认跟 `--base` 预设走；想从图片自动提取主色、或基于图片调一整套 Material 配色，可以让模型来配 token（需要人工/模型把关对比度）。
+
+## 六、构建与复现
 
 ```bash
 # 1) 主题管理插件 ZIP（确定性）

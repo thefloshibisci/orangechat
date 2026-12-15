@@ -293,3 +293,21 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 - 用户反馈：**"可以正常显示背景图片了欸！"**（R3 修复确认；诊断版截图 `10-diag.png` 与最终版同逻辑，仅少调试日志）。
 - 用户随后提出：演示背景是程序化自绘、不够精致；希望制作主题包时能直接用自己的图片。→ 主题系统本身支持任意图片（`backgrounds/…` jpg/png/webp/gif ≤8MB），后续可由用户提供图片生成主题 ZIP（见 §9 自定义图片工作流）。
 - 截至本记录：**R1/R2/R3 三个真机阻断缺陷均已修复并在设备上确认主链路可用**；§5 列出的剩余项（设置→主题页、深色、删除/恢复默认、重启持久化、坏包/旧主题回归等）仍待逐项复测。
+
+---
+
+## 9. 用自定义图片制作主题（回应用户"能不能直接把图片发给模型"）
+
+**可以。** 主题包的 `chatBackground.image` 就是普通图片资源，任何你有权使用的图片都可以作为聊天背景。为此新增：
+
+- **工具**：`tools/build_theme_from_image.py`（Pillow；复用 `build_demo_theme_packages` 的字体/配色 token）
+  ```bash
+  python tools/build_theme_from_image.py --light my-light.jpg --dark my-dark.jpg \
+    --name "我的主题" --id com.example.mytheme --author "我" --base sunset
+  # 可选 --no-fonts / --keep-illustrations / --scale / --alignment / --tagline / --out
+  ```
+  流程：校验 id/name → 读取用户图片（EXIF 旋转、长边 ≤1920、JPEG ≤8MB）→ `backgrounds/<slug>-light.jpg` + `-dark.jpg` → 生成 720×960 海报 `preview.png` → 基于 `sunset`/`mint` 预设的完整 token（配色/气泡/思考链/代码/引用/输入框/圆角/字体）→ 资源 `bytes/sha256` 写入 manifest → 确定性 ZIP 到 `release/custom-themes/` 并留 `previews/`。单图时同一张用于浅/深色（深色叠 `#33000000` 遮罩）。
+- **冒烟验证**：用演示背景图跑通生成（`release/custom-themes` 之外的临时目录），ZIP 含 `backgrounds/*-light.jpg`、`-dark.jpg`、`preview.png`、2 个字体；`resources` 的 bytes/sha256 与文件一致；`chatBackground.light.overlayColor=null`、`dark=#33000000`、`alignment=center`；预览海报正常（白字+底部暗渐变）。已用同一 schema 的演示 ZIP 端到端测试覆盖解析器行为（新脚本生成物字段完全同构）；未单独为它加 Kotlin 解析测试，若长期使用建议把脚本输出纳入 `OrangeThemeDemoPackagesTest`。
+- **对话内流程**：用户直接发图片 + 想要的风格（浅/深色、配色冷暖、是否保留主题字体）→ 模型用脚本生成 ZIP → 给出预览图、SHA-256、可放到手机 Download 的路径 → 用户在「设置→主题」或「主题管理」导入应用。若要从图片取主色，可再调 `theme.json` 的 `colors/extended`（脚本默认沿用 `--base` 预设）。
+- **版权与许可**：只使用用户有权使用的图片；`manifest.license` 写明背景图由主题作者提供；字体仍为 OFL（保留时附 OFL 原文于 `release/orangechat-themes/licenses/` 与 `tools/theme-assets/licenses/`）。
+- 演示包背景为程序化自绘的占位美术；已被真机确认"能正常显示"（R3 修复后），精细度有限，用户可用上述流程替换为自己的图片。

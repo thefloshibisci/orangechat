@@ -408,3 +408,17 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 其余全部回退内置默认。打包为 ZIP（`manifest.json`、`theme.json` 放在根目录即可），从「设置 → 主题 → OrangeChat 主题包（新版 ZIP）→ 导入 ZIP 主题包」导入，或安装主题管理插件后在其页面导入/预览/应用。
 
 完整字段示例见 `tools/build_demo_theme_packages.py` 的 `sunset_theme()`（全部 token 组）与 `mint_theme()`（无字体轻量版）。
+
+---
+
+## 8. 用自己的图片制作主题
+
+聊天背景就是普通图片资源（`backgrounds/<name>.jpg|png|webp|gif`，≤8MB），任何你有权使用的图片都可以做成主题包：
+
+```bash
+python tools/build_theme_from_image.py --light my-light.jpg [--dark my-dark.jpg] \
+  --name "我的主题" --id com.example.mytheme --author "我" --base sunset
+# 输出 release/custom-themes/<slug>-<version>.zip + previews/<slug>-preview.png
+```
+
+工具会规范化用户图片（EXIF 旋转、长边 ≤1920、JPEG ≤8MB）、生成预览海报、把图片写入 `backgrounds/` 并在 `manifest.resources` 中登记 bytes/sha256；配色/气泡/思考链/代码/引用/输入框等沿用 `--base`（`sunset` 暖色或 `mint` 薄荷）预设；`--no-fonts` 不打包站酷字体，`--keep-illustrations` 才保留演示插图。也可以直接把图片与风格需求发给模型，由模型生成 ZIP 并调整 `colors`/`extended`。只使用你有权使用的图片；`manifest.license` 会注明背景图由主题作者提供。
