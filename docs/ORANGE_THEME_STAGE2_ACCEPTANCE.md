@@ -23,7 +23,7 @@
 | 文档 | `docs/ORANGE_THEME_SPEC.md`、`docs/ORANGE_THEME_NATIVE_API.md`、`PLUGINS_GUIDE.md` §7.5、`release/README.md`、本文件 |
 | 测试 | `app/src/test/java/me/rerere/rikkahub/theme/orange/`（5 个测试类 31 个用例） |
 | APK | `release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk` |
-| 构建产物 | `release/theme-manager-plugin/theme-manager-1.0.0.zip`、`release/orangechat-themes/*.zip` |
+| 构建产物 | `release/theme-manager-plugin/theme-manager-1.0.1.zip`、`release/orangechat-themes/*.zip` |
 
 > 实现过程中通过测试抓到并修复了 3 个实质缺陷：① `Mutex` 不可重入导致 `importZip/deleteTheme` 在持锁时再取同一 `Mutex` 自锁（已拆出 `refreshRegistryLocked/restoreDefaultLocked`）；② `readInstalledDirectory` 把 `manifest.json/theme.json` 当非法文件（已放行并正确计算 sha）；③ `RikkahubTheme` 直接 `koinInject` 会在未启动 Koin 的独立渲染路径（聊天长图导出）崩溃（已改 `GlobalContext.getOrNull()?.getOrNull(...)` 安全降级，并用 `PagedChatImageExportTest` 回归）。另外所有管理器公开 `suspend` 方法已切到 `Dispatchers.IO`，避免主线程做 4.7MB ZIP 校验/字体加载。
 
@@ -63,7 +63,7 @@
 
 ### 插件/主题包的静态与端到端校验
 
-- `python tools/build_theme_manager_plugin.py`：审计通过（仅 `theme.manage` 权限、`allowedHosts: []`、无 localStorage/fetch/XHR/eval、无外链资源、桥接方法均在 `ui/app.js` 出现）；生成 `release/theme-manager-plugin/theme-manager-1.0.0.zip`（16,221 B，SHA-256 `a0f9a1e8a8b0816a4d2091d98de7fbdce067b8bface23a195477f40c43632120`）。
+- `python tools/build_theme_manager_plugin.py`：审计通过（仅 `theme.manage` 权限、`allowedHosts: []`、无 localStorage/fetch/XHR/eval、无外链资源、桥接方法均在 `ui/app.js` 出现）；当前为 **1.0.1**（修复 R2：[hidden] 被 display:flex 覆盖）`release/theme-manager-plugin/theme-manager-1.0.1.zip`（16,771 B，SHA-256 `cbbb603aa350a4587b1e98ba0d56ec49b87599bc2be662c73d8e43b2c4099a3f`）；首版 1.0.0（16,221 B，`a0f9a1e8…`）已在真机暴露 R2 并废弃。
 - 插件 JS：Node 22 `node --check` 对 `main.js`、`ui/app.js` 语法检查通过。
 - `python tools/build_demo_theme_packages.py`：两次运行输出逐字节一致（确定性 ZIP）；发布 ZIP 被 `OrangeThemeDemoPackagesTest` 真实解析、字体加载、管理器导入/应用/素材供给全链路通过，零 warning。
 - 展示用的 `previews/*.png` 已人工目视检查（720×960，标题/色板/模拟气泡/思考链/代码块/输入框/深色条），自绘背景、空状态插图（480×300 睡觉小太阳）、16 帧加载 GIF（96×96）亦已抽取目视检查。
@@ -214,12 +214,30 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 - 核对：`theme-manager-1.0.0.zip` 的 `manifest.json` 含 `icon: "🎨"`, `entry: "main.js"`, `permissions: ["theme.manage"]`, `allowedHosts: []`, `customPageWebView.entry: "ui/index.html"` —— 插件 ZIP 本身合法；用户已成功将其导入插件列表（随后打开配置时遇到的是 R1 崩溃，已修）。
 - 正确入口：
   - 主题包：**设置 → 主题 → 「OrangeChat 主题包（新版 ZIP）」→ 导入 ZIP 主题包**；或安装/启用 `theme-manager` 后在「主题管理」页里「导入 ZIP 主题」。
-  - 插件：**设置 → 插件管理 → 导入插件**，只选 `theme-manager-1.0.0.zip`。
+  - 插件：**设置 → 插件管理 → 导入插件**，只选 `theme-manager-1.0.1.zip`（当前版本；1.0.0 为真机首测旧版）。
 
-### 8.4 第二轮复测待办（修复版 APK 已安装，等待继续）
+### 8.4 第二轮（修复 R1 后）复测进展
 
-- 打开「设置 → 主题」→ 确认不再崩溃、顶部出现新卡片（验证 R1 修复的设备侧效果）。
-- 导入/应用 `sunset-citrus-1.0.0.zip`、查看聊天视觉/字体/背景/插图/GIF、切深色。
-- 打开「主题管理」插件页（或 设置→主题→打开主题管理）→ 列表/预览/导入/应用/删除/恢复默认。
-- 重启持久化、恢复默认、坏包与覆盖更新回滚、旧主题/聊天回归。
-- 采集截图与 logcat 并回填本节。
+- 用户已能进入「主题管理」插件页（21:48 截图：原生顶栏「主题管理」+ 插件 WebView 页面加载成功），说明 **R1 Koin 崩溃已修复**、插件页面/桥接注入跑通。
+- 但一进页面就出现 R2（见 §8.5）：预览层 + 空白确认弹窗常驻、取消/确定都关不掉 → 页面暂不可用。
+- 待修复插件重新导入后继续：设置 → 主题 页验证；导入/应用落日、查看视觉/字体/背景/插图/GIF、切深色；主题管理列表/预览/应用/删除/恢复默认；重启持久化、坏包/覆盖更新回滚、旧主题回归；采集截图与 logcat。
+
+### 8.5 缺陷 R2（阻断）：主题管理插件 `[hidden]` 被 CSS `display:flex` 覆盖 → 预览层/确认弹窗常驻且关不掉
+
+**现象**（用户 21:48 截图 + 描述）：进入「主题管理」插件页即看到「主题预览」浮层，且白色确认框（只有 取消/确定、无标题正文）盖在最上面；点 取消 或 确定 均无反应。
+
+**根因**（插件前端 CSS，纯静态审查即可定位）：`plugins/theme-manager/ui/styles.css` 中 `.tm-overlay { display:flex; }`、`.tm-progress { display:flex; }`、`.tm-active { display:flex; }` 属于作者样式，**优先级高于浏览器 UA 对 `[hidden]` 的 `display:none`**。于是 HTML 中带 `hidden` 属性的 `#previewOverlay`、`#dialogOverlay`（初始为空白默认内容）、进度条、当前主题卡片**从首次渲染起就一直显示**；`#dialogOverlay` 位于 DOM 末尾盖住预览层，其按钮事件虽执行 `hidden=true`，但样式仍为 flex，因此「关不掉」。
+- 这也解释了截图里预览区只有默认标题「主题预览」、空消息、默认按钮——`openPreview` 尚未执行，看到的是未初始化的常驻浮层。
+- 教训：此前插件 JS/CSS 只做了 `node --check`、构建静态审计与数据模型对齐，**没有真实 WebView/DOM 渲染测试**；R2 是只有真机（或无头浏览器）才能暴露的 CSS 层叠问题。
+
+**修复（插件 1.0.1）**：
+
+1. `ui/styles.css` 顶部（`* { box-sizing }` 之后）加：
+   ```css
+   [hidden] { display: none !important; }
+   ```
+   统一保证所有 hidden 的浮层/进度条/卡片/空状态不被组件的 display 规则覆盖；
+2. `ui/app.js`：`openPreview()` 由 `renderMock()` 改为 `setPreviewMode('light')`，确保重开预览时浅/深按钮选中态复位（上次预览可能停在深色）；
+3. 版本 `1.0.1`（manifest / main.js / README）；重新构建并审计：`release/theme-manager-plugin/theme-manager-1.0.1.zip`，16,771 B，SHA-256 `cbbb603aa350a4587b1e98ba0d56ec49b87599bc2be662c73d8e43b2c4099a3f`；`node --check` 通过；旧 1.0.0 文件已从 release 移除；
+4. 已 `adb push` 到手机 `/sdcard/Download/theme-manager-1.0.1.zip`（16,771 B，21:50）；同 id 再导入即更新（`PluginManager.importPlugin` 同 id 为 update，保留授权/数据）。用户需在 插件管理 → 导入插件 里再次选择它，然后重开「主题管理」。
+5. 追加自检：`styles.css` 不再有会覆盖 `[hidden]` 的 display 规则（由全局 `!important` 兜底）；`node --check` 通过。该修复仍待真机确认。

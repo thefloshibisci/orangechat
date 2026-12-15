@@ -19,7 +19,9 @@
 
 | 文件 | 大小 | SHA-256 |
 | --- | ---: | --- |
-| [theme-manager-plugin/theme-manager-1.0.0.zip](theme-manager-plugin/theme-manager-1.0.0.zip) | 16,221 B | `a0f9a1e8a8b0816a4d2091d98de7fbdce067b8bface23a195477f40c43632120` |
+| [theme-manager-plugin/theme-manager-1.0.1.zip](theme-manager-plugin/theme-manager-1.0.1.zip) | 16,771 B | `cbbb603aa350a4587b1e98ba0d56ec49b87599bc2be662c73d8e43b2c4099a3f` |
+
+> 1.0.1（R2 修复）：真机 WebView 中 `[hidden]` 被 `.tm-overlay { display:flex }` 等样式覆盖，导致预览层/确认弹窗一进页面就显示且点「取消/确定」关不掉；已加 `[hidden] { display:none !important; }` 并重置预览明暗按钮。**已把 `theme-manager-1.0.1.zip` 推到手机 `/sdcard/Download/`，在插件管理里再次「导入插件」同 id 即更新（授权/数据保留）。**
 
 - 插件 id `com.orangechat.theme.manager`，权限仅 `theme.manage`，`allowedHosts: []`，无模型工具；
 - 在 设置 → 插件管理 → 导入插件 选择该 ZIP → 启用 → 进入「主题管理」；

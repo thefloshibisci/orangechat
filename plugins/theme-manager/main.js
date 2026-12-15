@@ -7,7 +7,7 @@
  */
 var THEME_MANAGER_PLUGIN = {
   id: 'com.orangechat.theme.manager',
-  version: '1.0.0',
+  version: '1.0.1',
   entry: 'ui/index.html'
 };
 

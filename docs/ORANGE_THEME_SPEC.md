@@ -8,7 +8,7 @@ OrangeChatTheme v2 是**纯声明式主题包**（`OrangeChatTheme.zip`）：一
 
 - 演示包：`release/orangechat-themes/sunset-citrus-1.0.0.zip`（完整）与 `mint-morning-1.0.0.zip`（无自定义字体的轻量示例）
 - 生成脚本：`tools/build_demo_theme_packages.py`（自绘素材 + OFL 字体）
-- 插件：`plugins/theme-manager` → `release/theme-manager-plugin/theme-manager-1.0.0.zip`
+- 插件：`plugins/theme-manager` → `release/theme-manager-plugin/theme-manager-1.0.1.zip`
 
 ---
 

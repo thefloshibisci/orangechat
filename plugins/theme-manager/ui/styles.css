@@ -16,6 +16,12 @@
 
 * { box-sizing: border-box; }
 
+/*
+ * 关键：本页多个组件自带 display:flex/inline-flex，会覆盖浏览器对 [hidden] 的默认 display:none。
+ * 若不显式兜底，带 hidden 的预览层/确认弹窗/进度条/当前主题卡片会从一进页面就显示且关不掉（真机 R2）。
+ */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   padding: 0;

@@ -284,7 +284,7 @@ window.__orangeThemeProgress(stage);   // "validating" | "extracting" | "install
    - **打开主题管理**：`navController.navigate(Screen.PluginWebView("com.orangechat.theme.manager", "ui/index.html"))`；
    - **恢复原生默认主题**（当前有 v2 生效时显示）。
    - 原有 v1 `ThemePackageImport`（"导入主题包" JSON/ZIP 声明式主题）保留在其下方，行为不变。
-2. **插件详情页**：`PluginWebViewPage` 按 `customPageWebView.entry` 加载 `ui/index.html`；插件 manifest `customPageWebView` 已声明；在插件管理导入 `theme-manager-1.0.0.zip` 并启用即可。
+2. **插件详情页**：`PluginWebViewPage` 按 `customPageWebView.entry` 加载 `ui/index.html`；插件 manifest `customPageWebView` 已声明；在插件管理导入 `theme-manager-1.0.1.zip` 并启用即可。
 3. **主题管理插件**（`plugins/theme-manager`）：已装列表（预览图/名称/作者/版本/简介/当前徽标/提示数）、导入进度与结果/warnings、仅预览 ZIP（不安装）、综合预览（浅/深切换、聊天气泡、思考链、工具调用、代码块、引用、特殊消息、背景、字体、空状态/加载插图）、应用/删除/恢复默认确认、刷新。
 4. **旧入口**：`SettingThemePage` 的 v1 导入、预设、自定义取色、`SettingDisplayThemePage` 未改动。
 

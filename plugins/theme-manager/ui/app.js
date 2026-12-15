@@ -287,7 +287,8 @@
     $('pvApply').textContent = '应用此主题';
     $('pvCancel').textContent = state.previewCanApply ? '返回列表' : '关闭预览';
     injectFontFaces(preview);
-    renderMock();
+    // 用 setPreviewMode 而不是直接 renderMock：重置浅/深按钮的选中态（上次预览可能停在深色）。
+    setPreviewMode('light');
     $('previewOverlay').hidden = false;
   }
 
