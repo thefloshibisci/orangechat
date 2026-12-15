@@ -80,7 +80,22 @@ cacheDir/
 
 ## 3. Kotlin API
 
-包：`me.rerere.rikkahub.theme.orange`（Koin 单例，注册于 `di/AppModule.kt`：`single { OrangeThemeManager(get(), get()) }`，`get()` 解析 `Application Context` 与 `SettingsStore`）。
+包：`me.rerere.rikkahub.theme.orange`。Koin 注册（`di/AppModule.kt` + `di/DataSourceModule.kt`）：
+
+```kotlin
+// DataSourceModule.kt（紧跟 SettingsStore 的 single）
+single<OrangeThemeSettings> { get<SettingsStore>() }
+
+// AppModule.kt
+single {
+    OrangeThemeManager(
+        context = get(),
+        settingsStore = get<OrangeThemeSettings>(),
+    )
+}
+```
+
+> ⚠️ 不要写回 `OrangeThemeManager(get(), get())`：构造参数静态类型是接口 `OrangeThemeSettings`，Koin 的 `get()` 会按该接口查找定义，未做上面接口绑定时 `NoDefinitionFoundException`（真机首测即因此崩溃，见验收记录 §8）。`OrangeThemeKoinTest` 用 App 同款 modules 做回归。
 
 ```kotlin
 class OrangeThemeManager(context: Context, settingsStore: OrangeThemeSettings) {
@@ -300,6 +315,8 @@ window.__orangeThemeProgress(stage);   // "validating" | "extracting" | "install
 - `OrangeThemeZipReaderTest`：最小/完整主题解析、36 色与全部 token 组、明暗两套、installed 目录回读、format/schema/id/版本兼容性拒绝、重复键、zip slip/绝对/反斜杠/白名单外文件、体积/条目上限、资源 hash 不符回退、非法颜色/越界数值/缺失素材/未声明文件 warnings、appearance 非法回退；纯 JVM，无需 Robolectric。
 - `OrangeThemeDisplayResetTest`：16 项外观覆盖重置；头像框/背景图/模糊/透明度/字号/代码设置等保留；幂等。
 - `OrangeThemeManagerTest`（Robolectric SDK 28）：隔离目录安装且不自动应用、应用清覆盖并保留个性化、`resetDisplayOverrides=false`、恢复默认（樱花+动态取色）、同 id 原子更新与非法更新回滚、删除当前主题先回退、删除内置/不存在错误码、ZIP 预览仅 cache/素材按 token 供给/路径穿越拒绝/清理、损坏主题回退+警告、重启从磁盘恢复、非法包不落盘、字体缺失 warning+回退。
+- `OrangeThemeDemoPackagesTest`（Robolectric SDK 28）：对 `release/orangechat-themes/` 的真实发布 ZIP 做 SHA-256 / 解析零 warning / 字体真实加载 / 管理器导入应用 / 素材 MIME 与路径安全 / 恢复默认清理的端到端校验。
+- `OrangeThemeKoinTest`（Robolectric SDK 28）：用 App 同款真实 Koin modules 解析 `SettingsStore`、`OrangeThemeSettings`、`OrangeThemeManager`；防止接口绑定缺失（真机首测崩溃 R1）回归。
 
 运行（仓库根目录；本机 `user.home` 不可写需 init-script 指到可写目录）：
 

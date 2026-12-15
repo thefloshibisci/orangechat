@@ -56,6 +56,10 @@ val dataSourceModule = module {
     single {
         SettingsStore(context = get(), scope = get())
     }
+    // 主题管理器只依赖最小接口读取/更新设置；显式按接口绑定到同一个 SettingsStore 单例。
+    // 否则 `OrangeThemeManager(get(), get())` 会按构造参数类型解析 OrangeThemeSettings 而找不到定义
+    //（真实设备上表现为打开 设置→主题 / 主题管理插件页 时崩溃）。
+    single<me.rerere.rikkahub.theme.orange.OrangeThemeSettings> { get<SettingsStore>() }
 
     single {
         val context: Context = get()

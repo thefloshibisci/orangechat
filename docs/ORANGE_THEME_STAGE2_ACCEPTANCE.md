@@ -21,7 +21,7 @@
 | 主题管理插件（列表/导入/进度/警告/浅深综合预览/应用/删除/恢复默认） | `plugins/theme-manager/`（manifest、main.js、ui/{index.html,styles.css,app.js}、README） |
 | 演示主题（2 套，自绘素材 + OFL 字体） | `release/orangechat-themes/`；生成脚本 `tools/build_demo_theme_packages.py`；素材源 `tools/theme-assets/` |
 | 文档 | `docs/ORANGE_THEME_SPEC.md`、`docs/ORANGE_THEME_NATIVE_API.md`、`PLUGINS_GUIDE.md` §7.5、`release/README.md`、本文件 |
-| 测试 | `app/src/test/java/me/rerere/rikkahub/theme/orange/`（4 个测试类 30 个用例） |
+| 测试 | `app/src/test/java/me/rerere/rikkahub/theme/orange/`（5 个测试类 31 个用例） |
 | APK | `release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk` |
 | 构建产物 | `release/theme-manager-plugin/theme-manager-1.0.0.zip`、`release/orangechat-themes/*.zip` |
 
@@ -48,7 +48,8 @@
 | `OrangeThemeDisplayResetTest`（纯 JVM） | 2 | ✅ 全过 | 16 项外观覆盖重置；头像框/背景图/抽屉/模糊/透明度/字号/代码与显示设置保留；幂等；重置字段清单与"绝不重置"清单 |
 | `OrangeThemeManagerTest`（Robolectric SDK 28） | 12 | ✅ 全过 | 隔离目录导入不自动应用、应用重置+保留、`resetDisplayOverrides=false`、恢复默认（樱花+动态取色）、同 id 原子更新与非法更新保留旧版、删除当前主题先回退、内置/不存在错误码、ZIP 预览仅写 cache+token 素材+穿越拒绝+清理、损坏主题回退+警告、重启从磁盘恢复、非法包不落盘、字体缺失 warning+回退 |
 | `OrangeThemeDemoPackagesTest`（Robolectric SDK 28） | 2 | ✅ 全过 | 对 `release/orangechat-themes/` **真实发布 ZIP**：SHA-256 校验、解析零 warning、字体真实加载（主/次字体 `FontFamily` 非空）、背景/插图文件落盘、预览图/GIF/JPG/TTF 的 MIME 与白名单供给、`manifest.json/install.json`/`../` 读取被拒、选项 B 重置、恢复默认与删除清理；薄荷主题确认无字体也可用 |
-| **小计（新增）** | **30** | **✅ 30/30** | `build/test-orange.log`（最后一次 `BUILD SUCCESSFUL in 1m 1s`） |
+| `OrangeThemeKoinTest`（Robolectric SDK 28，真机缺陷回归） | 1 | ✅ 全过 | 用 App 启动时的**真实 Koin modules**（app/viewModel/dataSource/repository/plugin）解析 `SettingsStore`、`OrangeThemeSettings`、`OrangeThemeManager`，断言接口绑定与 `SettingsStore` 是同一单例且 manager 可构造。修复前该用例会抛 `NoDefinitionFoundException`（见 §8） |
+| **小计（新增）** | **31** | **✅ 31/31** | `build/test-orange.log`（30 用例）、`build/test-koin.log`（新增 Koin 回归 1 用例）；`OrangeThemeKoinTest` 加入后全量主题套件应视为 31 个 |
 | `StrictJsonTest`（既有） | 25 | ✅ | v1 解析基础设施回归 |
 | `ThemePackageReaderTest`（既有 v1） | 25 | ✅ | v1 声明式主题包全部保留行为 |
 | `PackageThemeColorsTest`（既有 v1） | 9 | ✅ | v1 package token → 颜色回归 |
@@ -74,8 +75,8 @@
 | 项 | 值 |
 | --- | --- |
 | 文件 | `release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk` |
-| 大小 | 60,981,003 B |
-| SHA-256 | `1a8438f5bf6449b9cd8e14b9adc244e359664a2e8d20a95af243f75665f359af` |
+| 大小 | 60,980,483 B |
+| SHA-256 | `b6a5abf4b8cd36f85388263fa62be9f14173e70bedb4badb1d383cd9379f7391`（Koin 修复后重建；首版 `1a8438f5…` 已在真机暴露缺陷并废弃） |
 | applicationId | `me.rerere.orangechat.videogifts`（videoCoexist，可覆盖手机现有共存版） |
 | versionName / versionCode | `2.2.11` / `167` |
 | minSdk / targetSdk / compileSdk | 26 / 37 / 37 |
@@ -99,33 +100,41 @@
 
 ---
 
-## 5. 实机验证（阶段 3）— **尚未执行**
+## 5. 实机验证（阶段 3）— 第一轮已执行（发现并修复 1 个阻断缺陷），复测进行中
 
-当前环境证据：
+环境：OPPO PKZ110（Reno14 Pro），**Android 16 / SDK 36**；adb 经由「搞机助手」的 adb 服务（`127.0.0.1:<动态端口>`，首轮为 39064/47677；本机 `adb` 自带 daemon 会与它抢 USB 接口，已停用本地 daemon）。
+详细证据与修复见 **§8**。
 
-- `adb devices` → `List of devices attached`（无设备）；
-- `adb -H 127.0.0.1 -P 56317 devices` → `cannot connect to daemon at tcp:127.0.0.1:56317 ... 由于目标计算机积极拒绝`（旧「搞机助手」adb 服务未运行）；
-- 本机无 AVD（沿用阶段一结论）。
+**第一轮（2026-12-15 21:09–21:25）结果：**
 
-**因此阶段二交付 = 代码/构建/自动化测试完成；实机验收待用户连接手机后进行。下列项目尚未验证，不能视为通过：**
+| 项 | 状态 |
+| --- | --- |
+| `adb install -r` 覆盖共存版：2.2.10 (166) → 2.2.11 (167)，同 debug 证书 | ✅ 成功，`firstInstallTime` 保留、数据未清 |
+| 冷启动进入新聊天页（首版 APK） | ✅ 正常（截图 01） |
+| 打开「设置 → 主题」/ 主题管理插件页 | ❌ 首版崩溃：`NoDefinitionFoundException: No definition found for type 'OrangeThemeSettings'`（Koin 未按接口绑定）→ **已修复**：`DataSourceModule` 增 `single<OrangeThemeSettings> { get<SettingsStore>() }`、`AppModule` 显式 `get<OrangeThemeSettings>()`，并新增真实 modules 的 `OrangeThemeKoinTest` |
+| 首版重建后 APK 覆盖安装（21:34:59，`b6a5abf4…`）、冷启动 | ✅ 安装成功；`am force-stop` 后冷启动 6 秒内聚焦 `RouteActivity`，crash buffer 0 行 |
+| 用户手动导入 `theme-manager-1.0.0.zip` 为插件 | ✅ 插件导入成功（随后打开配置触发上面的崩溃，非插件包问题）；插件 ZIP manifest 含合法 `icon`/`entry` |
+| 用户在「插件管理 → 导入插件」选了 `sunset-citrus` / `mint-morning` 两个主题 ZIP | ⚠️ 预期失败：`Fields [icon, entry] are required for PluginManifest` —— 它们不是插件；正确入口是「设置 → 主题 → OrangeChat 主题包（新版 ZIP）」或「主题管理」插件页面。已向用户说明 |
 
-1. 安装/覆盖 `me.rerere.orangechat.videogifts`、冷启动无崩溃、Koin 图（`OrangeThemeManager`）实际可注入、`RikkahubTheme` 收集状态。
+**第二轮复测（修复后 APK 已装到手机，待用户/自动化完成）——以下项目尚未验证，不能视为通过：**
+
+1. 打开「设置 → 主题」不崩溃，顶部出现「OrangeChat 主题包（新版 ZIP）」卡片；`OrangeThemeImportSection` 的 `koinInject` 正常（Koin 修复的设备侧确认）。
 2. 从设置 → 主题导入 `sunset-citrus-1.0.0.zip`；真实系统字体加载（主/次字体在气泡与标题的实际渲染）；背景图/空状态/加载 GIF 在聊天界面呈现。
 3. 应用主题后：气泡/文字/思考链/代码块/引用/输入框/特殊卡片即时切换；选项 B 仅清 16 项、助手自定义背景/头像框/抽屉背景/模糊/透明度/字号保留。
-4. 浅/深色切换（跟随 App 模式）下两套 token 的表现；Android 版本对应的状态栏/导航栏表现（本机 OPPO 的 Android 版本待记录；Android 15+ 预期系统栏透明）。
-5. 主题管理插件：从设置 → 插件管理导入 ZIP 并启用、插件详情页/「打开主题管理」进入；已装列表/预览图；导入进度、错误与 warnings 展示；仅预览 ZIP；浅/深综合预览（含字体 `@font-face` 经 `https://theme.invalid` 拦截加载）；应用/删除/恢复默认确认；插件 SAF 选 ZIP 取消分支。
-6. `theme.manifest` 冲突/坏包（`invalid_package`/`too_large_or_unreadable`）提示与旧版保留；同 id 覆盖更新后重启仍生效。
+4. 浅/深色切换（跟随 App 模式）下两套 token 的表现；Android 16 下状态栏/导航栏（预期系统强制透明）实际观感。
+5. 主题管理插件页：列表/预览图；导入进度、错误与 warnings 展示；仅预览 ZIP；浅/深综合预览（含字体 `@font-face` 经 `https://theme.invalid` 拦截加载）；应用/删除/恢复默认确认；插件 SAF 选 ZIP 取消分支；`theme.manage` 权限与素材 URL 在真实 WebView 中的表现。
+6. 坏包（`invalid_package`/`too_large_or_unreadable`）提示与旧版保留；同 id 覆盖更新后重启仍生效。
 7. 删除当前主题 → 自动恢复樱花+动态取色；应用主题后重启持久化；损坏已装主题目录 → 回退默认并显示警告。
 8. 旧主题回归：预设主题、动态取色、v1 主题包导入/应用/恢复、自定义取色；聊天长图/通知/悬浮窗等使用 `RikkahubTheme` 的路径；原对话/模型/插件正常。
-9. 采集：`adb install -r` 输出、`am start`/冷启动、`logcat` 关键日志、每步截图、`dumpsys package` 确认版本/签名、`filesDir/themes` 目录结构（`run-as`/备份，若 debuggable=false 用其他方式）。
+9. 采集：每步截图、`logcat` 关键日志、`dumpsys package` 版本/签名、主题目录（`videogifts` 为 `isDebuggable=false`，`run-as` 不可用，可通过后续备份/文件管理器或 UI 验证）。
 
-连接手机并授权 USB 调试后（或启动可用的 adb 连接，如「搞机助手」adb 服务），可继续执行阶段三并回填本文件。若手机当前安装的是不同签名/包名版本，请先告知，不要直接卸载用户数据。
+> 安全模式：前三次崩溃后系统进入过一次「安全模式」页（`SafeModeActivity` 启动即清除 crash 标记）；修复版冷启动已确认不再进入/崩溃。
 
 ---
 
 ## 6. 已知限制与残余风险（诚实清单）
 
-1. **实机零验证**：以上全部为构建/单测/Robolectric/静态校验；UI 在真机上的排版、字体渲染、GIF 动图解码、WebView 桥接与 SAF 交互尚未经过设备验证（见 §5）。
+1. **实机仅完成第一轮（安装/冷启动/缺陷复现）**：首版 APK 的真实崩溃已定位并修复；修复版已装到手机且冷启动正常，但「设置→主题」、主题导入/预览/应用/删除/恢复默认、重启持久化、插件 WebView 桥接/SAF/素材 URL、字体与 GIF 真机渲染等**第二轮复测尚未完成**（见 §5、§8）。
 2. **插件 JS 未在真实 WebView 执行**：只做了 `node --check` 语法检查、构建审计与静态 HTTP-like 数据模型对齐；预览 mock 的 DOM/CSS 细节、字体加载时序、进度事件展示需实机确认（`onPageFinished` 后注入 bridge，`app.js` 有轮询/事件等待）。
 3. **未逐槽接入的 token**（规范 §6 矩阵）：`extended.menuBackground/dialogBackground/divider/timestampText/textPrimary`、`reasoning.collapsedBackground/expandedBackground`、`toolCall.background/text/border/running/success`、`illustrations.emptyChat/emptySearch` 已解析/校验/参与预览与 warnings，但原生组件暂未全部单独接槽（保持 Material/原逻辑回退，不强行造页面）。`toolCall.error` 已接工具错误文字；工具步骤容器继承 `reasoning`。
 4. **Android 15+ 状态栏/导航栏颜色**：系统强制 edge-to-edge，`window.statusBarColor/navigationBarColor` 被忽略；仅图标明暗仍按主题模式生效。旧系统上才可见 token 颜色。
@@ -133,10 +142,11 @@
 6. **`appearance: light/dark` 不锁定明暗**：两套 token 始终按 App 当前模式选；若未来需要强制模式需额外实现。
 7. **APK 仅 arm64-v8a + debug 签名（videoCoexist）**：不能覆盖正式版 `me.rerere.orangechat`；未构建 universal 或 release 签名包（无 keystore）。
 8. **子模块**：`material3/material-color-utilities` 为空；本机 Git 拉取子模块失败，用 codeload tarball 解压同一 commit `6fd88eb3e95ba1d457842e2a2bf847d06b3a018a` 到该目录完成构建。**未将该目录内容纳入提交**（gitlink 保持原值）；别人克隆后仍需按 AGENTS/README 初始化子模块。
-9. **测试范围**：未跑全量单测/仪器测试/lint；仅新增 30 用例 + 既有主题测试 72 + 聊天长图导出 9。`ApplicationStartupTest`（真实 App/Koin 启动）未运行——Koin 中 `OrangeThemeManager(get(), get())` 的解析依赖 `get<Application Context>` 与 `SettingsStore`（后者已实现接口），但真实 App 冷启动留待实机验证；建议阶段三安装后第一时间看冷启动。
+9. **测试范围**：未跑全量单测/仪器测试/lint；新增 31 用例（含真实 Koin modules 回归 `OrangeThemeKoinTest`）+ 既有主题测试 72 + 聊天长图导出 9。`ApplicationStartupTest` 未跑，但真机首次冷启动（首版/修复版）均成功，修复版 crash buffer 为空；`OrangeThemeKoinTest` 以 App 同款 modules 验证了 `OrangeThemeManager` / `OrangeThemeSettings` 的解析。**此前漏测的正是"真实 Koin modules 能否构造 manager"——已补该回归测试。**
 10. **`state` 首次加载**：管理器 `init` 异步扫描目录，应用启动首帧可能短暂按旧主题渲染再切到 v2 主题（预期极小闪烁；未在真机测量）。
 11. **预览 token 生命周期**：同一时间只保留最近一次 `previewZip` 暂存；`previewZip` 会清掉旧预览目录；重启后旧 token 失效（仅 cache）。已装主题预览不走 token。
 12. **文档中"已接入"矩阵**以代码为准；如后续改接更多槽位，需同步规范 §6 与本清单。
+13. **设备 adb 连接**：手机通过「搞机助手」暴露的 adb 服务（动态 localhost 端口，由 gaoji 的 adb.exe `-L tcp:<port> fork-server` 决定）连接；本机 SDK 自带 adb daemon 会与它争抢 USB 接口。测试脚本用 `-H 127.0.0.1 -P <port>` 直连 gaoji server，并停用本地 5037 daemon；端口变化时需重新发现。
 
 ---
 
@@ -150,7 +160,7 @@ $env:ANDROID_HOME='D:\DSH-Work\android-build-tools\android-sdk'
 $env:GRADLE_USER_HOME='D:\DSH-Work\android-build-tools\gradle-home'
 $env:TEMP='D:\DSH-Work\rt'; $env:HOME='D:\DSH-Work\rt'
 # 子模块（若空）：按 tools/README 或 AGENTS 的 git submodule init；本机用 codeload tarball 解压到 material3/material-color-utilities
-# 测试（30 个新用例 + 既有主题测试）
+# 测试（31 个新用例 + 既有主题测试）
 cmd /d /c 'gradlew.bat --no-daemon --console=plain :app:testDebugUnitTest --tests "me.rerere.rikkahub.theme.*" --tests "me.rerere.rikkahub.ui.theme.*" --init-script tools\robolectric-test-home.init.gradle -x :web:buildWebUi'
 # APK
 cmd /d /c 'gradlew.bat --no-daemon --console=plain :app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false -x :web:buildWebUi'
@@ -158,3 +168,58 @@ cmd /d /c 'gradlew.bat --no-daemon --console=plain :app:assembleVideoCoexist -Po
 python tools/build_demo_theme_packages.py
 python tools/build_theme_manager_plugin.py
 ```
+
+---
+
+## 8. 实机验证记录与缺陷修复（2026-12-15 第一轮）
+
+### 8.1 环境与连接
+
+- 设备：OPPO PKZ110（Reno14 Pro），Android 16 / SDK 36，序列号 `3B6F5FE6SA7W6R6Q`；屏幕 1080×2378。
+- adb：手机通过「搞机助手」的 adb 服务暴露（首轮发现于 `127.0.0.1:39064`，之后切换到 `127.0.0.1:47677`）；本地 SDK adb 自带 daemon 会与 gaoji server 争抢 USB 接口（表现为两边 `devices` 交替为空或有设备），测试脚本停掉本地 daemon，使用 `adb -H 127.0.0.1 -P <gaoji-port>`；端口由 gaoji `adb.exe -L tcp:<port> fork-server` 进程动态决定。
+- 安装前现状：`me.rerere.orangechat.videogifts` = 2.2.10 (166)，签名证书 SHA-256 `ff516315e577235b64ff356dbc856c053b7e589ae636dd8bc4301e528b46d116`（与本地构建 APK 完全一致）；`firstInstallTime 2026-11-10 17:57:07`。
+- 安装命令：`adb install -r release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk` → `Performing Streamed Install / Success`；安装后 `versionCode=167 versionName=2.2.11 lastUpdateTime=2026-12-15 21:09:46 firstInstallTime=2026-11-10 17:57:07`（覆盖升级保留数据）。
+- 共存版冷启动（`am start -n me.rerere.orangechat.videogifts/me.rerere.rikkahub.RouteActivity`）进入新聊天页，`mCurrentFocus=...videogifts/...RouteActivity`，无崩溃。
+
+### 8.2 缺陷 R1（阻断）：Koin 未按接口绑定 `OrangeThemeSettings` → 打开主题页/插件页崩溃
+
+**现象**（用户反馈 + logcat `crash-device.log`）：
+
+- 21:10:33 打开「设置 → 主题」时崩溃，栈顶落在 `SettingPageKt.OrangeThemeImportSection`；
+- 21:20:09、21:21:24 通过主题管理插件页（「打开配置」）进入时崩溃，栈顶落在 `PluginWebViewPage`；
+- 之后系统进入「安全模式」页（`SafeModeActivity`；其 `onCreate` 会 `CrashHandler.clearCrashed`，下次正常启动不再进入）。
+- 用户截图中的 `com.google.zxing.WriterException: Could not create instance for '[Singleton: 'me.rerere.rikkahub.theme.orange.OrangeThemeManager']'` 是 Koin/R8 包装后的外层信息；logcat 里真正的 `Caused by`：
+
+```
+E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
+  No definition found for type 'me.rerere.rikkahub.theme.orange.OrangeThemeSettings' on scope '['_root_']'..
+  at me.rerere.rikkahub.ui.pages.setting.SettingPageKt.OrangeThemeImportSection(...)
+```
+
+**根因**：`OrangeThemeManager` 构造参数类型改成了最小接口 `OrangeThemeSettings`，但 `AppModule` 仍写 `OrangeThemeManager(get(), get())` —— Koin 的 `get()` 按**构造参数静态类型**推断泛型，于是查找 `OrangeThemeSettings`；而 DI 中只注册了 `SettingsStore`，没有把接口绑定到该单例。结果任何 `koinInject<OrangeThemeManager>()` 都抛 `NoDefinitionFoundException`。冷启动没崩只是因为 `RikkahubTheme` 对 `getOrNull<OrangeThemeManager>()` 做了 `runCatching` 降级（也因此当时 v2 主题不会生效）。Robolectric 单测直接 `new OrangeThemeManager(fakeSettings)`，绕过了 Koin，故未提前发现。
+
+**修复**（提交见下一笔 `fix(theme): ...`）：
+
+1. `di/DataSourceModule.kt`：紧跟 `single { SettingsStore(...) }` 增加
+   `single<me.rerere.rikkahub.theme.orange.OrangeThemeSettings> { get<SettingsStore>() }`，保证接口绑定的就是同一个 `SettingsStore` 单例；
+2. `di/AppModule.kt`：`OrangeThemeManager(context = get(), settingsStore = get<OrangeThemeSettings>())` 显式按接口取参（不再依赖类型推断）；
+3. 新增 `app/src/test/java/me/rerere/rikkahub/theme/orange/OrangeThemeKoinTest.kt`：用 App 启动时**同一组真实 Koin modules**（`appModule, viewModelModule, dataSourceModule, repositoryModule, pluginModule`）`startKoin`，解析 `SettingsStore`/`OrangeThemeSettings`/`OrangeThemeManager` 并断言接口绑定是同一单例、manager 可构造、`state` 可读。
+   - 结果：`OrangeThemeKoinTest` 1/1 通过（`build/test-koin.log`，`tests=1 failures=0`，2026-12-15 21:28）。
+4. 重新构建 APK：`BUILD SUCCESSFUL in 5m 35s` → 大小 60,980,483 B，SHA-256 `b6a5abf4b8cd36f85388263fa62be9f14173e70bedb4badb1d383cd9379f7391`；21:34:59 已再次 `adb install -r` 覆盖安装成功；`am force-stop` 后冷启动聚焦 `RouteActivity`，`logcat -b crash` **0 行**。
+
+### 8.3 用户反馈的「两个主题包导入失败」= 用错了入口（非产品缺陷）
+
+- 报错：`导入失败: Fields [icon, entry] are required for type with serial name 'me.rerere.rikkahub.plugin.model.PluginManifest', but they were missing at path: $`（21:23、21:24 两次）。
+- 原因：在「插件管理 → 导入插件」里选择了 `sunset-citrus-1.0.0.zip` / `mint-morning-1.0.0.zip`。它们是 **OrangeChatTheme v2 主题包**（根 `manifest.json` 为 `format: orangechat-theme`，没有插件所需的 `icon`/`entry`），不是插件 ZIP；插件导入器按 `PluginManifest` 反序列化自然报缺字段。
+- 核对：`theme-manager-1.0.0.zip` 的 `manifest.json` 含 `icon: "🎨"`, `entry: "main.js"`, `permissions: ["theme.manage"]`, `allowedHosts: []`, `customPageWebView.entry: "ui/index.html"` —— 插件 ZIP 本身合法；用户已成功将其导入插件列表（随后打开配置时遇到的是 R1 崩溃，已修）。
+- 正确入口：
+  - 主题包：**设置 → 主题 → 「OrangeChat 主题包（新版 ZIP）」→ 导入 ZIP 主题包**；或安装/启用 `theme-manager` 后在「主题管理」页里「导入 ZIP 主题」。
+  - 插件：**设置 → 插件管理 → 导入插件**，只选 `theme-manager-1.0.0.zip`。
+
+### 8.4 第二轮复测待办（修复版 APK 已安装，等待继续）
+
+- 打开「设置 → 主题」→ 确认不再崩溃、顶部出现新卡片（验证 R1 修复的设备侧效果）。
+- 导入/应用 `sunset-citrus-1.0.0.zip`、查看聊天视觉/字体/背景/插图/GIF、切深色。
+- 打开「主题管理」插件页（或 设置→主题→打开主题管理）→ 列表/预览/导入/应用/删除/恢复默认。
+- 重启持久化、恢复默认、坏包与覆盖更新回滚、旧主题/聊天回归。
+- 采集截图与 logcat 并回填本节。

@@ -93,7 +93,10 @@ val appModule = module {
 
     // OrangeChat 原生主题系统 v2（OrangeChatTheme.zip）：隔离存储、安装/应用/删除/恢复默认、素材供给。
     single {
-        me.rerere.rikkahub.theme.orange.OrangeThemeManager(get(), get())
+        me.rerere.rikkahub.theme.orange.OrangeThemeManager(
+            context = get(),
+            settingsStore = get<me.rerere.rikkahub.theme.orange.OrangeThemeSettings>(),
+        )
     }
 
     single {

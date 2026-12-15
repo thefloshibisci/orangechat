@@ -9,7 +9,8 @@
 | --- | --- |
 | [OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk](OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk) | 测试/交付 APK（仅 arm64-v8a，可直接覆盖手机现有共存版） |
 
-- 大小：60,981,003 B（约 58.2 MiB）；SHA-256：`1a8438f5bf6449b9cd8e14b9adc244e359664a2e8d20a95af243f75665f359af`
+- 大小：60,980,483 B（约 58.2 MiB）；SHA-256：`b6a5abf4b8cd36f85388263fa62be9f14173e70bedb4badb1d383cd9379f7391`
+- （首版 `1a8438f5…` 在真机首轮测试中暴露 Koin 接口绑定缺失导致打开「设置→主题」/主题管理页崩溃，已修复并重新构建为当前这一版；见 [验收记录 §8](../docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md)。）
 - 包名：`me.rerere.orangechat.videogifts`；`versionName 2.2.11` / `versionCode 167`；`minSdk 26` / `targetSdk 37`
 - 签名：与仓库既有 `videoCoexist` 相同的 **debug 签名**（证书 SHA-256 `ff516315e577235b64ff356dbc856c053b7e589ae636dd8bc4301e528b46d116`），可与 `me.rerere.orangechat.videogifts` 现有安装覆盖升级；不能覆盖正式签名的 `me.rerere.orangechat`。
 - 构建：`:app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false -x :web:buildWebUi`（本机 r8 全量约 9.5 分钟）。
@@ -37,7 +38,13 @@
 
 ## 四、实机验证状态
 
-截至本交付：**阶段 3 实机验证尚未进行** —— 本机 `adb devices` 无设备，旧「搞机助手」adb 服务（127.0.0.1:56317）也未运行。需要把装有共存版（`me.rerere.orangechat.videogifts`）的 Android 手机通过 USB 连接并授权调试后，再按 [验收记录](../docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md) 执行安装/导入/预览/切换/删除/恢复/重启/坏包回滚/回归测试并补截图与 logcat。**在此之前不会声称已实机验收通过。**
+**第一轮（2026-12-15 21:09–21:25，OPPO PKZ110 / Android 16 / SDK 36）已执行**：
+
+- ✅ APK 覆盖安装成功：共存版 `2.2.10 (166)` → `2.2.11 (167)`，签名一致（证书 SHA-256 `ff516315…`），数据保留；冷启动、新聊天页正常。
+- ❌ 首版 APK 暴露 1 个阻断缺陷：**Koin 没有按接口类型绑定 `OrangeThemeSettings`**，导致打开「设置 → 主题」（`OrangeThemeImportSection`）与主题管理插件页（`PluginWebViewPage`）时在 `OrangeThemeManager` 注入处崩溃（`NoDefinitionFoundException: No definition found for type 'me.rerere.rikkahub.theme.orange.OrangeThemeSettings'`）。已在 `DataSourceModule` 补 `single<OrangeThemeSettings> { get<SettingsStore>() }`、`AppModule` 显式按接口取参，并新增真实 Koin modules 的回归测试 `OrangeThemeKoinTest`。**重建后的 APK 已覆盖安装到手机**（21:34:59 更新、冷启动无崩溃），等待第二轮人工复测「设置→主题」与插件页。
+- 说明：用户截图里「两个主题包导入失败：Fields [icon, entry] are required for PluginManifest」是因为在**插件管理 → 导入插件**里选择了 `sunset-citrus` / `mint-morning` —— 它们是 v2 **主题包**，应在「设置 → 主题 → OrangeChat 主题包（新版 ZIP）」或「主题管理」插件里导入；`theme-manager` 插件 ZIP 的 manifest 经核对含 `icon`/`entry`，可正常识别。
+
+完整记录、logcat 证据与剩余实机清单见 [docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md](../docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md) §5/§8。**第二轮复测（导入/预览/切换/删除/恢复/重启/坏包/回归）仍待完成，不会提前标记为通过。**
 
 ## 五、构建与复现
 
