@@ -1,4 +1,4 @@
-﻿/*
+/*
  * 橘瓣 OrangeChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -515,9 +515,16 @@ private fun HtmlCodeBlock(element: Element) {
 
 @Composable
 private fun HtmlBlockquote(element: Element, onClickCitation: (String) -> Unit) {
-    ProvideTextStyle(LocalTextStyle.current.copy(fontStyle = FontStyle.Italic)) {
-        val borderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-        val bgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+    // OrangeChatTheme v2：引用块 token；未启用主题包时为 null → 原 Material 回退。
+    val orangeQuote = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.quote
+    ProvideTextStyle(
+        LocalTextStyle.current.copy(
+            fontStyle = FontStyle.Italic,
+            color = orangeQuote?.text ?: LocalTextStyle.current.color,
+        ),
+    ) {
+        val borderColor = orangeQuote?.border ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+        val bgColor = orangeQuote?.background ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
         Column(
             modifier = Modifier
                 .drawWithContent {

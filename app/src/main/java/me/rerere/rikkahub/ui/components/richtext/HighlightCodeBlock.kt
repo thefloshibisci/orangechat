@@ -1,4 +1,4 @@
-﻿/*
+/*
  * 橘瓣 OrangeChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -101,7 +101,10 @@ fun HighlightCodeBlock(
     ),
 ) {
     val darkMode = LocalDarkMode.current
-    val colorPalette = if (darkMode) AtomOneDarkPalette else AtomOneLightPalette
+    // OrangeChatTheme v2：代码块背景/边框/文字/语法配色；未启用主题包时为 null → 原 Atom One 逻辑。
+    val orangeCode = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.code
+    val colorPalette = orangeCode?.let { me.rerere.rikkahub.theme.orange.OrangeThemeDefaults.syntaxPalette(it.syntax) }
+        ?: if (darkMode) AtomOneDarkPalette else AtomOneLightPalette
     val scrollState = rememberScrollState()
     val clipboardManager = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -165,14 +168,14 @@ fun HighlightCodeBlock(
 
     Column(
         modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+            .border(1.dp, orangeCode?.border ?: MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
             .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .background(orangeCode?.background ?: MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .background(orangeCode?.headerBackground ?: MaterialTheme.colorScheme.surfaceContainerHighest)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             HighlightCodeActions(
@@ -239,7 +242,9 @@ fun HighlightCodeBlock(
                     )
                 }
                 else -> {
-                    val textStyle = LocalTextStyle.current.merge(style)
+                    val textStyle = LocalTextStyle.current.merge(style).let { base ->
+                        if (orangeCode != null) base.copy(color = orangeCode.text) else base
+                    }
                     val codeLines = remember(code) { code.lines() }
                     val collapsedCode = remember(codeLines) { codeLines.take(COLLAPSE_LINES).joinToString("\n") }
                     val displayCode = if (isExpanded) code else collapsedCode

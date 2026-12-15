@@ -451,6 +451,39 @@ WebView 页面可以通过 `hookConfigs` 声明事件绑定：
 
 `customPage` 是已停用的历史字段，不会显示内置页面。新插件应使用自定义 WebView 页面或声明式 UI。
 
+### 7.5 主题管理接口（`theme.manage` 权限，OrangeChatTheme v2）
+
+声明 `"permissions": ["theme.manage"]` 的插件，可在 WebView 页面通过 `window.OrangeBridge.themes.*` 调用宿主原生主题管理器（`OrangeThemeManager`）。完整规范见 [docs/ORANGE_THEME_NATIVE_API.md](docs/ORANGE_THEME_NATIVE_API.md) 与 [docs/ORANGE_THEME_SPEC.md](docs/ORANGE_THEME_SPEC.md)，参考实现见 `plugins/theme-manager/`。
+
+```json
+{
+  "permissions": ["theme.manage"],
+  "customPageWebView": { "entry": "ui/index.html" }
+}
+```
+
+```javascript
+// 所有方法返回 Promise；错误以 {ok:false, code, message} 返回，不抛异常
+const list = await OrangeBridge.themes.list();            // 已安装主题 + 当前生效 id
+const prev = await OrangeBridge.themes.preview(id);       // 综合预览模型（不改当前主题）
+const imp  = await OrangeBridge.themes.importZip();       // 原生系统文件选择器选 ZIP → 校验安装（不自动应用）
+const pz   = await OrangeBridge.themes.previewZip();      // 原生选 ZIP → 仅校验/暂存预览（不安装）
+const res  = await OrangeBridge.themes.apply(id, { resetDisplayOverrides: true });
+const del  = await OrangeBridge.themes.remove(id);
+await OrangeBridge.themes.restoreDefault();
+await OrangeBridge.themes.clearPreview();
+```
+
+- 进度事件：`window.__orangeThemeProgress(stage)`，`stage` ∈ `validating` / `extracting` / `installing` / `completed` / `ready` / `""`；
+- 预览/素材模型见 `docs/ORANGE_THEME_NATIVE_API.md` 第 4 节；
+- **ZIP 只能由宿主用系统 SAF 选择器获取**：插件不能传路径、URI 或 base64 给宿主导入；
+- 主题素材（预览图、背景图、字体、插图）以只读受信 URL 提供：
+  `https://theme.invalid/installed/<themeId>/<相对路径>` 与 `https://theme.invalid/preview/<token>/<相对路径>`；
+  仅声明 `theme.manage` 的受信插件页可读，`manifest.json`/`theme.json` 等元数据不可读；插件无法访问真实文件路径；
+- 未声明 `theme.manage` 的插件调用这些方法会得到 `permission_denied`；
+- 导入只做校验并安装到应用私有隔离目录，不会自动切换；应用/删除/恢复默认均由宿主原子执行并校验；
+- 参考插件：`plugins/theme-manager`（打包：`python tools/build_theme_manager_plugin.py` → `build/theme-manager-plugin/theme-manager-1.0.0.zip`）。
+
 ---
 
 ## 八、声明式 UI（进阶）

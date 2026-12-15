@@ -114,6 +114,7 @@ fun PluginWebViewPage(
     val usageRecorder = koinInject<UsageRecorder>()
     val chatService = koinInject<ChatService>()
     val filesManager = koinInject<FilesManager>()
+    val orangeThemeManager = koinInject<me.rerere.rikkahub.theme.orange.OrangeThemeManager>()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pluginWebViewClient by remember { mutableStateOf<PluginWebViewClient?>(null) }
     var pendingImageCallback by remember { mutableStateOf<String?>(null) }
@@ -390,6 +391,10 @@ fun PluginWebViewPage(
     }
     var localPickerCallback by remember { mutableStateOf<((List<Uri>?) -> Unit)?>(null) }
     var localBackupCallback by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    var themeZipCallback by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    val themeZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val callback = themeZipCallback; themeZipCallback = null; callback?.invoke(uri)
+    }
     val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)) { uris ->
         val callback = localPickerCallback
         localPickerCallback = null
@@ -840,6 +845,15 @@ fun PluginWebViewPage(
                                             if (restore) localBackupRestore.launch(arrayOf("application/zip", "application/octet-stream"))
                                             else localBackupExport.launch("orangechat-localdata-backup.zip")
                                         } catch (_: Exception) { localBackupCallback = null; callback(null) }
+                                    }
+                                },
+                                themeManager = orangeThemeManager,
+                                onThemePickZip = { callback ->
+                                    if (themeZipCallback != null) callback(null) else {
+                                        themeZipCallback = callback
+                                        try {
+                                            themeZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                                        } catch (_: Exception) { themeZipCallback = null; callback(null) }
                                     }
                                 },
                                 chatService = chatService,

@@ -1,4 +1,4 @@
-﻿/*
+/*
  * 橘瓣 OrangeChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -89,6 +89,11 @@ val appModule = module {
 
     single {
         UpdateChecker(get(), get(), get())
+    }
+
+    // OrangeChat 原生主题系统 v2（OrangeChatTheme.zip）：隔离存储、安装/应用/删除/恢复默认、素材供给。
+    single {
+        me.rerere.rikkahub.theme.orange.OrangeThemeManager(get(), get())
     }
 
     single {

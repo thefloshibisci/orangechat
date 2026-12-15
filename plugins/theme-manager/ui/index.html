@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>主题管理</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="tm-app">
+    <header class="tm-header">
+      <div>
+        <p class="tm-eyebrow">ORANGECHAT THEME</p>
+        <h1>主题管理</h1>
+      </div>
+      <div class="tm-header-actions">
+        <button id="btnImport" class="tm-btn tm-btn-primary" type="button">导入 ZIP 主题</button>
+        <button id="btnPreviewZip" class="tm-btn" type="button">仅预览 ZIP</button>
+        <button id="btnRefresh" class="tm-btn" type="button">刷新</button>
+      </div>
+    </header>
+
+    <section id="activeCard" class="tm-card tm-active" hidden>
+      <div>
+        <p class="tm-active-label">当前生效的 v2 主题包</p>
+        <p class="tm-active-name" id="activeName"></p>
+        <p class="tm-active-meta" id="activeMeta"></p>
+      </div>
+      <button id="btnRestore" class="tm-btn tm-btn-small" type="button">恢复默认主题</button>
+    </section>
+
+    <div id="progress" class="tm-progress" hidden>
+      <span class="tm-spinner" aria-hidden="true"></span>
+      <span id="progressText">正在处理…</span>
+    </div>
+
+    <div id="notice" class="tm-notice" hidden></div>
+
+    <section>
+      <div class="tm-section-head">
+        <h2>已安装主题</h2>
+        <span id="count" class="tm-muted"></span>
+      </div>
+      <div id="themeList" class="tm-list"></div>
+      <div id="emptyList" class="tm-empty" hidden>
+        还没有安装新版主题包。点上方「导入 ZIP 主题」选择 OrangeChatTheme.zip。
+      </div>
+    </section>
+
+    <section class="tm-card tm-help" style="margin-top:14px">
+      <strong>说明</strong><br>
+      · 本页管理的是 <code>OrangeChatTheme.zip</code>（v2 原生主题包：配色、气泡、思考链、代码块、聊天背景、字体、插图）。旧版 JSON 声明式主题包与预设主题仍在「设置 → 主题」里，互不影响。<br>
+      · 导入只做校验并安装到应用私有隔离目录，<b>不会自动切换</b>；选中主题点「预览」可先看整套聊天效果，只有「应用」才会改当前主题。<br>
+      · 应用时会清理之前手动调过的<b>主题外观级单点覆盖</b>（气泡色/背景色/文字色/输入框色/圆角/透明度/字体选择等）；助手自定义背景图、头像框、抽屉背景等设置不受影响。「恢复默认主题」会回到原生默认外观。<br>
+      · 主题包不含任何可执行代码；文件类型白名单为 json / ttf / otf / png / jpg / jpeg / webp / gif。所有主题操作都由宿主原生主题管理器执行，插件不直接读写主题存储。
+    </section>
+  </div>
+
+  <!-- 综合预览浮层：不修改当前生效主题 -->
+  <div id="previewOverlay" class="tm-overlay" hidden>
+    <div class="tm-preview-panel" role="dialog" aria-modal="true" aria-labelledby="pvName">
+      <div class="tm-preview-head">
+        <div>
+          <h2 id="pvName">主题预览</h2>
+          <p class="tm-preview-sub" id="pvMeta"></p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="tm-pv-modes" role="group" aria-label="浅色 / 深色预览">
+            <button id="pvModeLight" type="button" class="is-on">浅色</button>
+            <button id="pvModeDark" type="button">深色</button>
+          </div>
+          <button id="pvClose" class="tm-btn tm-btn-small" type="button">关闭</button>
+        </div>
+      </div>
+      <div id="pvNotice" class="tm-notice is-info" hidden></div>
+      <div class="tm-pv-stage">
+        <div id="pvChat" class="tm-mock-chat">
+          <div id="pvBg" class="tm-mock-bg"></div>
+          <div id="pvBgOverlay" class="tm-mock-bg-overlay"></div>
+          <div class="tm-mock-layer">
+            <div class="tm-mock-topbar"><span id="pvTopTitle">橘瓣</span><small id="pvTopSub">主题预览</small></div>
+            <div id="pvMsgs" class="tm-mock-messages"></div>
+            <div id="pvInput" class="tm-mock-input">
+              <span id="pvPlaceholder">说点什么…</span>
+              <span id="pvSend" class="tm-mock-send">发送</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="tm-preview-actions">
+        <button id="pvCancel" class="tm-btn" type="button">返回列表</button>
+        <button id="pvApply" class="tm-btn tm-btn-primary" type="button">应用此主题</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通用确认框 -->
+  <div id="dialogOverlay" class="tm-overlay" hidden>
+    <div class="tm-dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+      <h3 id="dlgTitle"></h3>
+      <p id="dlgBody"></p>
+      <div class="tm-dialog-actions">
+        <button id="dlgCancel" class="tm-btn" type="button">取消</button>
+        <button id="dlgOk" class="tm-btn tm-btn-primary" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

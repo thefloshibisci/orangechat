@@ -1,4 +1,4 @@
-﻿/*
+/*
  * 橘瓣 OrangeChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -23,15 +23,22 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
+import me.rerere.rikkahub.theme.orange.OrangeThemeDefaults
+import me.rerere.rikkahub.theme.orange.OrangeThemeManager
+import me.rerere.rikkahub.theme.orange.OrangeThemeUiState
 import me.rerere.rikkahub.ui.components.ui.toComposeColor
 import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
 import me.rerere.rikkahub.ui.hooks.rememberColorMode
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
+import org.koin.core.context.GlobalContext
 
 private val ExtendLightColors = lightExtendColors()
 private val ExtendDarkColors = darkExtendColors()
@@ -72,12 +79,33 @@ fun RikkahubTheme(
     }
     val amoledDarkMode by rememberAmoledDarkMode()
 
+    // OrangeChat 原生主题系统 v2：activeOrangeTheme 非空时，由主题包解析结果接管整套视觉；
+    // 为空时保持原有 预设 / 自定义取色 / v1 声明式主题包 的全部行为不变。
+    // 注意：聊天长图导出等独立渲染/预览路径可能没有启动 Koin —— 拿不到管理器时按"未启用 v2 主题"处理，
+    // 不能因为主题管理器不可用而让这些既有功能崩溃。
+    val orangeThemeManager: OrangeThemeManager? = remember {
+        val koin = GlobalContext.getOrNull()
+        if (koin == null) {
+            null
+        } else {
+            runCatching { koin.getOrNull<OrangeThemeManager>(OrangeThemeManager::class) }.getOrNull()
+        }
+    }
+    val fallbackOrangeState = remember { MutableStateFlow(OrangeThemeUiState()) }
+    val orangeThemeState by (orangeThemeManager?.state ?: fallbackOrangeState)
+        .collectAsStateWithLifecycle()
+    val activeOrangeTheme = orangeThemeState.activeSpec
+    val orangeMode = remember(activeOrangeTheme, darkTheme) {
+        (activeOrangeTheme ?: OrangeThemeDefaults.defaultTheme()).mode(darkTheme)
+    }
+
     val selectedTheme = findThemeById(settings.themeId, settings.customThemes)
         ?: findPresetTheme(settings.themeId)
     val packageTokens = settings.customThemes.firstOrNull { it.id == settings.themeId }
-        ?.packageTokens.takeUnless { settings.dynamicColor }
+        ?.packageTokens.takeUnless { settings.dynamicColor || activeOrangeTheme != null }
 
     val colorScheme = when {
+        activeOrangeTheme != null -> orangeMode.scheme
         settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -146,13 +174,37 @@ fun RikkahubTheme(
 
     // 包主题额外 surface 角色：仅在实际由包配色驱动时存在，动态色/预设主题保持 null。
     // 全局文字色优先于 mutedText，避免用户显式文字覆盖被包覆盖。
-    val packageSurfaceTokens = remember(packageTokens, darkTheme, explicitGlobalTextColor) {
-        runCatching {
-            packageTokens?.toPackageSurfaceTokens(
-                darkMode = darkTheme,
-                mutedTextOverride = explicitGlobalTextColor,
+    // v2 原生主题包生效时，这些共享 surface 角色直接来自 v2 extended token。
+    val packageSurfaceTokens = remember(packageTokens, activeOrangeTheme, darkTheme, explicitGlobalTextColor) {
+        if (activeOrangeTheme != null) {
+            val extended = orangeMode.extended
+            PackageSurfaceTokens(
+                cardBackground = extended.cardBackground,
+                cardBorder = extended.cardBorder,
+                mutedText = explicitGlobalTextColor ?: extended.textSecondary,
+                selected = extended.selected,
+                shadow = extended.shadow,
             )
-        }.getOrNull()
+        } else {
+            runCatching {
+                packageTokens?.toPackageSurfaceTokens(
+                    darkMode = darkTheme,
+                    mutedTextOverride = explicitGlobalTextColor,
+                )
+            }.getOrNull()
+        }
+    }
+
+    // v2 主题字体：主/次字体加载成功后驱动 Material Typography；未启用或加载失败保持静态 Typography。
+    val orangeTypography = remember(activeOrangeTheme?.id, activeOrangeTheme?.typography) {
+        if (activeOrangeTheme == null) Typography else buildOrangeTypography(activeOrangeTheme.typography)
+    }
+    val orangeShapes = remember(activeOrangeTheme, packageTokens) {
+        when {
+            activeOrangeTheme != null -> activeOrangeTheme.shapes.toShapes()
+            packageTokens != null -> packageTokens.toShapes()
+            else -> androidx.compose.material3.Shapes()
+        }
     }
 
     val resolvedMaterialMode = when (settings.displaySetting.materialMode) {
@@ -162,14 +214,26 @@ fun RikkahubTheme(
         else -> settings.displaySetting.materialMode
     }
 
-    // 更新状态栏图标颜色
+    // 更新状态栏图标颜色（并应用 v2 主题的状态栏/导航栏颜色 token）。
+    //
+    // 说明：targetSdk 37 在 Android 15+ 上系统强制 edge-to-edge，状态栏/导航栏区域透明、
+    // 由页面内容透出（window.statusBarColor 被系统忽略）；< Android 15 时下面的颜色真正生效。
+    // 两种情况下图标明暗都按主题的浅/深色模式正确设置，保证可读性。
     val view = LocalView.current
+    val statusBarColorArgb = orangeMode.extended.statusBar.toArgb()
+    val navigationBarColorArgb = orangeMode.extended.navigationBar.toArgb()
+    val hasOrangeTheme = activeOrangeTheme != null
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !darkTheme
                 isAppearanceLightNavigationBars = !darkTheme
+            }
+            @Suppress("DEPRECATION")
+            run {
+                window.statusBarColor = if (hasOrangeTheme) statusBarColorArgb else android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = if (hasOrangeTheme) navigationBarColorArgb else android.graphics.Color.TRANSPARENT
             }
         }
     }
@@ -180,12 +244,14 @@ fun RikkahubTheme(
         LocalPopupSurfaceOpacity provides settings.displaySetting.popupSurfaceOpacity,
         LocalPackageSurfaceTokens provides packageSurfaceTokens,
         LocalExtendColors provides extendColors,
+        LocalOrangeThemeSpec provides activeOrangeTheme,
+        LocalOrangeModeTokens provides if (activeOrangeTheme != null) orangeMode else null,
         LocalOverscrollFactory provides null
     ) {
         MaterialExpressiveTheme(
             colorScheme = finalColorScheme,
-            typography = Typography,
-            shapes = packageTokens?.toShapes() ?: androidx.compose.material3.Shapes(),
+            typography = orangeTypography,
+            shapes = orangeShapes,
             content = content,
             motionScheme = MotionScheme.expressive()
         )

@@ -127,6 +127,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            OrangeThemeImportSection()
             ThemePackageImport(
                 onApply = { imported, selected ->
                     if (!settings.themeId.startsWith("package:") || !themeRestorePreferences.contains("themeId")) {

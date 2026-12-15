@@ -1,0 +1,27 @@
+# 主题管理（OrangeChat 插件）
+
+给 `OrangeChatTheme.zip`（v2 原生主题包）用的管理界面：
+
+- 列出已安装主题（预览图、名称、作者、版本、简介、当前使用标记、配置提示数）；
+- 导入 ZIP：原生 SAF 选择 → 安全校验/解压/兼容性检查 → 进度与成功/失败/警告提示；
+- 综合预览：浅色/深色两套 token 的聊天 mock（用户/AI 气泡、思考链、工具调用、代码块、引用、特殊消息、聊天背景、主/次字体、空状态/加载插图），**预览不改当前生效主题**；
+- 应用（确认后清理主题外观级单点覆盖，助手个性化设置保留）、删除（当前主题先回退默认）、恢复默认主题、刷新。
+
+## 权限与安全
+
+- manifest 只声明 `permissions: ["theme.manage"]`，`allowedHosts: []`；
+- 插件不直接读写文件系统：所有操作走 `window.OrangeBridge.themes.*` → 宿主 `ThemeWebBridge` → `OrangeThemeManager`；
+- 导入/预览 ZIP 由宿主用系统文件选择器（SAF）拿 Uri，插件无法指定任意路径；
+- 主题素材通过 `https://theme.invalid/...` 的宿主受信拦截 URL 只读提供（仅 `theme.manage` 插件页可访问）；
+- `main.js` 不注册模型工具、不发起网络请求。
+
+## 构建
+
+```bash
+python tools/build_theme_manager_plugin.py            # 生成并校验 ZIP
+python tools/build_theme_manager_plugin.py --check    # 只校验已生成 ZIP
+```
+
+输出：`release/theme-manager-plugin/theme-manager-1.0.0.zip`（确定性打包，可复现）。
+
+在「设置 → 插件管理」导入该 ZIP，启用后进入详情页的「主题管理」页面；或在「设置 → 主题」里点「打开主题管理」。
