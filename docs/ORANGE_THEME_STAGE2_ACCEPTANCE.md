@@ -49,7 +49,8 @@
 | `OrangeThemeManagerTest`（Robolectric SDK 28） | 12 | ✅ 全过 | 隔离目录导入不自动应用、应用重置+保留、`resetDisplayOverrides=false`、恢复默认（樱花+动态取色）、同 id 原子更新与非法更新保留旧版、删除当前主题先回退、内置/不存在错误码、ZIP 预览仅写 cache+token 素材+穿越拒绝+清理、损坏主题回退+警告、重启从磁盘恢复、非法包不落盘、字体缺失 warning+回退 |
 | `OrangeThemeDemoPackagesTest`（Robolectric SDK 28） | 2 | ✅ 全过 | 对 `release/orangechat-themes/` **真实发布 ZIP**：SHA-256 校验、解析零 warning、字体真实加载（主/次字体 `FontFamily` 非空）、背景/插图文件落盘、预览图/GIF/JPG/TTF 的 MIME 与白名单供给、`manifest.json/install.json`/`../` 读取被拒、选项 B 重置、恢复默认与删除清理；薄荷主题确认无字体也可用 |
 | `OrangeThemeKoinTest`（Robolectric SDK 28，真机缺陷回归） | 1 | ✅ 全过 | 用 App 启动时的**真实 Koin modules**（app/viewModel/dataSource/repository/plugin）解析 `SettingsStore`、`OrangeThemeSettings`、`OrangeThemeManager`，断言接口绑定与 `SettingsStore` 是同一单例且 manager 可构造。修复前该用例会抛 `NoDefinitionFoundException`（见 §8） |
-| **小计（新增）** | **31** | **✅ 31/31** | `build/test-orange.log`（30 用例）、`build/test-koin.log`（新增 Koin 回归 1 用例）；`OrangeThemeKoinTest` 加入后全量主题套件应视为 31 个 |
+| `AssistantBackgroundUsabilityTest`（Robolectric SDK 28，真机缺陷回归） | 2 | ✅ 全过 | 助手背景图指向失效本地路径（绝对路径 / `file://`）时被判不可用、让位主题背景；存在的本地文件、http(s)、content URI、未知格式保持可用（R3，`build/test-bg-usability.log`） |
+| **小计（新增）** | **33** | **✅ 33/33** | `build/test-orange.log`（含 Koin 的 31 用例：14 reader + 2 reset + 12 manager + 2 demo + 1 Koin）、`build/test-bg-usability.log`（2 用例）；R2/R3 均为插件/背景 UI 相关，未新增主题解析用例 |
 | `StrictJsonTest`（既有） | 25 | ✅ | v1 解析基础设施回归 |
 | `ThemePackageReaderTest`（既有 v1） | 25 | ✅ | v1 声明式主题包全部保留行为 |
 | `PackageThemeColorsTest`（既有 v1） | 9 | ✅ | v1 package token → 颜色回归 |
@@ -57,7 +58,7 @@
 | `WebThemeTokensTest`（既有） | 8 | ✅ | Web 主题 token 回归 |
 | `PagedChatImageExportTest`（聊天长图导出） | 9 | ✅ | 验证 `RikkahubTheme` 在没有 Koin 的独立渲染路径不会崩（theme.kt 安全取值生效）；`BUILD SUCCESSFUL in 3m 35s` |
 
-- 说明：`PagedChatImageExportTest` 9/9 是在 `Theme.kt` 改为 `GlobalContext.getOrNull()` 安全取值**之后**、`OrangeThemeManager` 加 `withContext(Dispatchers.IO)` 之前跑的；该测试不经过管理器（无 Koin 时返回 null），故不受管理器 IO 调度改动影响。最终代码下新增 30 用例已全量重跑通过。
+- 说明：`PagedChatImageExportTest` 9/9 是在 `Theme.kt` 改为 `GlobalContext.getOrNull()` 安全取值**之后**、`OrangeThemeManager` 加 `withContext(Dispatchers.IO)` 之前跑的；该测试不经过管理器（无 Koin 时返回 null），故不受管理器 IO 调度改动影响。最终代码下 31 个 Orange 主题用例（含 Koin 回归）全量重跑通过；R3 另新增 `AssistantBackgroundUsabilityTest` 2/2 通过（未重跑既有 72 个 v1 回归，因 R3 只改 `Background.kt` 的助手背景可用性判断，不涉及 v1/解析层；如要绝对稳妥可再跑一次 `me.rerere.rikkahub.theme.*`）。
 - 未运行仓库**全量** `testDebugUnitTest`（数千用例、耗时很长，且与本改动无关）；只跑了主题相关 + 受 `RikkahubTheme` 影响的无 Koin 渲染路径。
 - 构建日志：`build/compile-stage2.log`、`build/test-orange.log`、`build/test-demo.log`、`build/test-theme-regression-final.log`、`build/assemble-videocoexist.log`。
 
@@ -75,8 +76,8 @@
 | 项 | 值 |
 | --- | --- |
 | 文件 | `release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk` |
-| 大小 | 60,980,483 B |
-| SHA-256 | `b6a5abf4b8cd36f85388263fa62be9f14173e70bedb4badb1d383cd9379f7391`（Koin 修复后重建；首版 `1a8438f5…` 已在真机暴露缺陷并废弃） |
+| 大小 | 60,980,475 B |
+| SHA-256 | `28a0ca1fb26f1456003732881982724ba8cdccfcc113d66a227b96d951196129`（R3 修复 + 去掉诊断日志的最终版；沿革：`1a8438f5…` 首版 → `b6a5abf4…` R1 修复 → `0217d2ea…` 诊断版 → 当前版） |
 | applicationId | `me.rerere.orangechat.videogifts`（videoCoexist，可覆盖手机现有共存版） |
 | versionName / versionCode | `2.2.11` / `167` |
 | minSdk / targetSdk / compileSdk | 26 / 37 / 37 |
@@ -116,33 +117,42 @@
 | 用户手动导入 `theme-manager-1.0.0.zip` 为插件 | ✅ 插件导入成功（随后打开配置触发上面的崩溃，非插件包问题）；插件 ZIP manifest 含合法 `icon`/`entry` |
 | 用户在「插件管理 → 导入插件」选了 `sunset-citrus` / `mint-morning` 两个主题 ZIP | ⚠️ 预期失败：`Fields [icon, entry] are required for PluginManifest` —— 它们不是插件；正确入口是「设置 → 主题 → OrangeChat 主题包（新版 ZIP）」或「主题管理」插件页面。已向用户说明 |
 
-**第二轮复测（修复后 APK 已装到手机，待用户/自动化完成）——以下项目尚未验证，不能视为通过：**
+**第二轮 / R3 修复后（2026-12-15 21:48–22:27）已取得的进展：**
 
-1. 打开「设置 → 主题」不崩溃，顶部出现「OrangeChat 主题包（新版 ZIP）」卡片；`OrangeThemeImportSection` 的 `koinInject` 正常（Koin 修复的设备侧确认）。
-2. 从设置 → 主题导入 `sunset-citrus-1.0.0.zip`；真实系统字体加载（主/次字体在气泡与标题的实际渲染）；背景图/空状态/加载 GIF 在聊天界面呈现。
-3. 应用主题后：气泡/文字/思考链/代码块/引用/输入框/特殊卡片即时切换；选项 B 仅清 16 项、助手自定义背景/头像框/抽屉背景/模糊/透明度/字号保留。
-4. 浅/深色切换（跟随 App 模式）下两套 token 的表现；Android 16 下状态栏/导航栏（预期系统强制透明）实际观感。
-5. 主题管理插件页：列表/预览图；导入进度、错误与 warnings 展示；仅预览 ZIP；浅/深综合预览（含字体 `@font-face` 经 `https://theme.invalid` 拦截加载）；应用/删除/恢复默认确认；插件 SAF 选 ZIP 取消分支；`theme.manage` 权限与素材 URL 在真实 WebView 中的表现。
-6. 坏包（`invalid_package`/`too_large_or_unreadable`）提示与旧版保留；同 id 覆盖更新后重启仍生效。
-7. 删除当前主题 → 自动恢复樱花+动态取色；应用主题后重启持久化；损坏已装主题目录 → 回退默认并显示警告。
-8. 旧主题回归：预设主题、动态取色、v1 主题包导入/应用/恢复、自定义取色；聊天长图/通知/悬浮窗等使用 `RikkahubTheme` 的路径；原对话/模型/插件正常。
-9. 采集：每步截图、`logcat` 关键日志、`dumpsys package` 版本/签名、主题目录（`videogifts` 为 `isDebuggable=false`，`run-as` 不可用，可通过后续备份/文件管理器或 UI 验证）。
+| 项 | 状态 |
+| --- | --- |
+| 主题管理插件页打开（R1 修复后） | ✅ 可进入；暴露 R2（见下） |
+| R2（`[hidden]` 被 CSS 覆盖）修复：插件 1.0.1 重新导入 | ✅ 用户已导入 1.0.1；22:26 截图（`11-final-r3.png`）显示插件页正常：当前生效「落日橘光 · v1.0.0」、已装 2 个主题、两张预览缩略图（经 `https://theme.invalid` 成功加载）、卡片/按钮/说明正常；预览层与确认框不再常驻 |
+| 导入并应用 `sunset-citrus-1.0.0.zip` | ✅ 用户完成；暖橘配色、主字体（站酷小薇）、气泡/思考链/输入框、通话互动卡片、加载/空状态等生效；用户反馈"非常完美" |
+| 聊天背景图显示 | ❌→✅ 首轮应用后表现为纯色（R3）：失效的助手单独背景图（旧备份路径）抢占了背景层 → 诊断日志确认主题 `imagePath`/`themeFile` 正常、`assistant.background` 失效；加可用性回退后，诊断版截图 `10-diag.png` 显示暖橘渐变+云+飞鸟+山丘；**用户确认"可以正常显示背景图片了"**；最终版（去日志）已安装并冷启动正常，`11-final-r3.png` 为插件页 |
+| 浅/深色、删除/重新应用、恢复默认、重启持久化、坏包、旧主题回归、导入进度/警告/仅预览 ZIP 等 | ⏳ 尚未逐项验证，见下方清单 |
 
-> 安全模式：前三次崩溃后系统进入过一次「安全模式」页（`SafeModeActivity` 启动即清除 crash 标记）；修复版冷启动已确认不再进入/崩溃。
+**仍待验证（不能视为通过）：**
+
+1. 打开「设置 → 主题」不崩溃且顶部卡片可见（Koin 修复后用户主要走了插件路线；设备侧待确认）。
+2. 浅/深色切换下两套 token 的表现；Android 16 状态栏/导航栏实际观感。
+3. 主题管理：仅预览 ZIP、导入进度/失败/warnings 展示、删除（当前主题自动回退默认）、恢复默认（樱花+动态取色）、重开预览浅/深按钮复位。
+4. 坏包（`invalid_package`/`too_large_or_unreadable`）提示与旧版保留；同 id 覆盖更新后重启仍生效。
+5. 应用主题后重启持久化；损坏已装主题目录 → 回退默认并显示警告。
+6. 旧主题回归：预设主题、动态取色、v1 主题包导入/应用/恢复、自定义取色；聊天长图/通知/悬浮窗等；原对话/模型/插件正常。
+7. 加载/空状态插图（主题 `loading.gif` 替换默认兔子、`emptyState` 在扩展空态显示）；`toolCall.error`、代码块/引用块在真实聊天中的渲染（用户截图已确认字体、气泡、思考链/互动卡片等，但代码块/引用/插图尚未逐一截图确认）。
+8. 说明：用户手机里"深屿"的助手单独背景是失效旧路径（R3 根因）；选项 B 保留后"恢复默认主题"仍可能显示纯底色，可在助手设置里重选/清除。
+
+> 安全模式：首版崩溃后系统进入过一次「安全模式」页（`SafeModeActivity` 启动即清除 crash 标记）；后续修复版冷启动均正常。
 
 ---
 
 ## 6. 已知限制与残余风险（诚实清单）
 
-1. **实机仅完成第一轮（安装/冷启动/缺陷复现）**：首版 APK 的真实崩溃已定位并修复；修复版已装到手机且冷启动正常，但「设置→主题」、主题导入/预览/应用/删除/恢复默认、重启持久化、插件 WebView 桥接/SAF/素材 URL、字体与 GIF 真机渲染等**第二轮复测尚未完成**（见 §5、§8）。
-2. **插件 JS 未在真实 WebView 执行**：只做了 `node --check` 语法检查、构建审计与静态 HTTP-like 数据模型对齐；预览 mock 的 DOM/CSS 细节、字体加载时序、进度事件展示需实机确认（`onPageFinished` 后注入 bridge，`app.js` 有轮询/事件等待）。
+1. **实机验证部分完成**：真实设备上已确认：APK 覆盖安装/冷启动、主题管理插件页（列表/缩略图/当前生效卡片）、导入/应用 `sunset-citrus`、主题配色/字体/气泡/互动卡片、聊天背景图（修复 R3 后）、用户通过插件重新导入 1.0.1。**尚未逐项验证**：`设置→主题` 新页面、深色模式、代码块/引用/思考链完整渲染、加载/空状态插图、删除/恢复默认/重新应用、重启持久化、坏包/回滚、旧主题回归（见 §5、§8）。
+2. **插件 JS 已真机运行（1.0.1）**：页面加载、列表、缩略图（theme.invalid 素材 URL）、当前生效卡片、确认/预览弹层已实际工作；但综合预览的 mock 渲染（含 `@font-face`）、删除/恢复默认/仅预览 ZIP/导入进度与 warnings、SAF 取消等交互仍需逐项确认（之前 1.0.0 的 R2 正是只做静态检查遗漏 CSS 层叠的教训）。
 3. **未逐槽接入的 token**（规范 §6 矩阵）：`extended.menuBackground/dialogBackground/divider/timestampText/textPrimary`、`reasoning.collapsedBackground/expandedBackground`、`toolCall.background/text/border/running/success`、`illustrations.emptyChat/emptySearch` 已解析/校验/参与预览与 warnings，但原生组件暂未全部单独接槽（保持 Material/原逻辑回退，不强行造页面）。`toolCall.error` 已接工具错误文字；工具步骤容器继承 `reasoning`。
 4. **Android 15+ 状态栏/导航栏颜色**：系统强制 edge-to-edge，`window.statusBarColor/navigationBarColor` 被忽略；仅图标明暗仍按主题模式生效。旧系统上才可见 token 颜色。
 5. **v2 与 `materialMode` 交互**：`GLASS`/`TRANSLUCENT` 材质叠加仍生效（主题不重置 `materialMode`），最终观感会与 FLAT 不同；需实机确认。
 6. **`appearance: light/dark` 不锁定明暗**：两套 token 始终按 App 当前模式选；若未来需要强制模式需额外实现。
 7. **APK 仅 arm64-v8a + debug 签名（videoCoexist）**：不能覆盖正式版 `me.rerere.orangechat`；未构建 universal 或 release 签名包（无 keystore）。
 8. **子模块**：`material3/material-color-utilities` 为空；本机 Git 拉取子模块失败，用 codeload tarball 解压同一 commit `6fd88eb3e95ba1d457842e2a2bf847d06b3a018a` 到该目录完成构建。**未将该目录内容纳入提交**（gitlink 保持原值）；别人克隆后仍需按 AGENTS/README 初始化子模块。
-9. **测试范围**：未跑全量单测/仪器测试/lint；新增 31 用例（含真实 Koin modules 回归 `OrangeThemeKoinTest`）+ 既有主题测试 72 + 聊天长图导出 9。`ApplicationStartupTest` 未跑，但真机首次冷启动（首版/修复版）均成功，修复版 crash buffer 为空；`OrangeThemeKoinTest` 以 App 同款 modules 验证了 `OrangeThemeManager` / `OrangeThemeSettings` 的解析。**此前漏测的正是"真实 Koin modules 能否构造 manager"——已补该回归测试。**
+9. **测试范围**：未跑全量单测/仪器测试/lint；新增 33 用例（31 Orange 主题 + 2 助手背景可用性 `AssistantBackgroundUsabilityTest`，含真实 Koin modules 回归 `OrangeThemeKoinTest`）+ 既有主题测试 72 + 聊天长图导出 9。`ApplicationStartupTest` 未跑，但真机多次冷启动均成功、修复版 crash buffer 为空；`OrangeThemeKoinTest` 以 App 同款 modules 验证了 `OrangeThemeManager` / `OrangeThemeSettings` 的解析。**两个真机阻断缺陷（R1 Koin 接口绑定、R2 插件 CSS `[hidden]`）均补了对应的回归测试/静态兜底；R3 补了 `AssistantBackgroundUsabilityTest`。**
 10. **`state` 首次加载**：管理器 `init` 异步扫描目录，应用启动首帧可能短暂按旧主题渲染再切到 v2 主题（预期极小闪烁；未在真机测量）。
 11. **预览 token 生命周期**：同一时间只保留最近一次 `previewZip` 暂存；`previewZip` 会清掉旧预览目录；重启后旧 token 失效（仅 cache）。已装主题预览不走 token。
 12. **文档中"已接入"矩阵**以代码为准；如后续改接更多槽位，需同步规范 §6 与本清单。
@@ -241,3 +251,45 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 3. 版本 `1.0.1`（manifest / main.js / README）；重新构建并审计：`release/theme-manager-plugin/theme-manager-1.0.1.zip`，16,771 B，SHA-256 `cbbb603aa350a4587b1e98ba0d56ec49b87599bc2be662c73d8e43b2c4099a3f`；`node --check` 通过；旧 1.0.0 文件已从 release 移除；
 4. 已 `adb push` 到手机 `/sdcard/Download/theme-manager-1.0.1.zip`（16,771 B，21:50）；同 id 再导入即更新（`PluginManager.importPlugin` 同 id 为 update，保留授权/数据）。用户需在 插件管理 → 导入插件 里再次选择它，然后重开「主题管理」。
 5. 追加自检：`styles.css` 不再有会覆盖 `[hidden]` 的 display 规则（由全局 `!important` 兜底）；`node --check` 通过。该修复仍待真机确认。
+
+### 8.6 缺陷 R3（阻断背景展示）：失效的助手单独背景图抢占背景层 → 主题聊天背景永远不显示
+
+**现象**（用户 22:08 截图 + 反馈）：插件 1.0.1 修复后主题应用成功（暖橘配色、字体、气泡、通话卡片等均生效），但聊天页背景是一整块极淡暖色，看不到落日/山丘；用户问"主题包背景是纯色的吗"。
+
+**证据与诊断**：
+
+1. 对用户截图做像素采样：所有无控件区域稳定为 `(255,246,239)` ≈ `#FFF7EF`，即 **Material `scheme.background`**，既不是主题 `chatBackground.color`（`#FFF2E4` = 255,242,228）也不是背景图渐变——说明 `AssistantBackground` 的 v2 主题分支根本没执行。
+2. 打包一个带 `OrangeChatBg` 诊断日志的 APK（`app-bgdiag.apk`，sha256 `0217d2ea…`）覆盖安装，重新打开共存版（未点任何 UI），logcat 得到：
+   ```
+   D/OrangeChatBg: spec=com.orangechat.demo.sunset
+     dir=/data/data/me.rerere.orangechat.videogifts/files/themes/com.orangechat.demo.sunset
+     tokens=true imagePath=backgrounds/sunset-light.jpg bgColor=Color(...) opacity=1.0 scale=CROP
+     themeFile=/data/data/me.rerere.orangechat.videogifts/files/themes/com.orangechat.demo.sunset/backgrounds/sunset-light.jpg
+     assistantBgPresent=true assistantBgUsable=false chatBgColor=null dark=false scrollCapture=false
+   ```
+   → 主题解析完全正确、`imagePath` 与 `themeFile` 都存在；**真正的问题是 `assistant.background` 非空但指向的文件已不存在**（`assistantBgPresent=true`、`assistantBgUsable=false`）：该助手"深屿"的单独背景图是从旧备份/主应用带过来的绝对路径，在 `me.rerere.orangechat.videogifts` 包内已失效。
+3. 旧逻辑（上游原有优先级）：`when { assistant.background != null -> 加载助手图 + 渐变遮罩; chatBackgroundColor != null -> ...; 主题背景 -> ... }`。一旦 `assistant.background != null` 就永远走第一支；图片加载失败后，**light 模式渐变遮罩 alpha=0（top/bottom 都是 0f）→ 什么都不画** → 露出 `Surface` 的 scheme 背景，看起来就是纯色；v2 主题背景分支永远没有机会执行。且选项 B 保留了该失效设置，所以问题稳定复现。
+
+**修复**（`ui/pages/chat/Background.kt`）：
+
+- 新增 `isAssistantBackgroundUsable(path)`：
+  - 本地绝对路径（`/…`）/ `file://…` → 检查 `File.isFile`；不存在 → 视为**不可用**，跳过助手背景分支，继续按 `chatBackgroundColor > 主题 chatBackground` 回退；
+  - `http(s)://` / `content://` / 未知格式（资源名等）→ 保持可用，仍按原逻辑优先（网络图不因本地检查被误杀）。
+- 分支条件加 `&& assistantBackgroundUsable`；同时在主题背景 `AsyncImage` 的 `onError` 记一条 `Log.w("OrangeChatBg", …)` 便于以后排查。
+- 不修改/不删除 `assistant.background` 的设置值（选项 B 的"保留"承诺不变；只是失效时不抢占背景）。
+- 新增 `AssistantBackgroundUsabilityTest`（Robolectric 2 用例）覆盖：失效绝对路径 / `file://` → 不可用；存在文件 / http(s) / content URI / 未知格式 → 可用。
+
+**验证**：
+
+- 诊断版安装后打开共存版，截图显示**暖橘渐变 + 云朵 + 飞鸟 + 层叠山丘**主题背景（`D:\DSH-Work\rt\shots\10-diag.png`，1080×2378）；说明主题背景链路（解析→文件→Coil File 加载→绘制）本身正常。
+- 正式版去掉调试日志（仅保留出错 warning）重建：`BUILD SUCCESSFUL` → 大小/哈希见 §3；已覆盖安装并冷启动验证（见 §8.7）。
+- 说明：若助手背景是**有效**图片，仍按原设计优先于主题背景（保留用户个性化）；用户若想让主题背景显示在自己的有效助手背景之上，可在助手设置里清除该背景图；失效的旧路径现在自动让位，无需手动清理。
+- 附带发现（非缺陷）：用户当前共存版里"深屿"的单独背景图设置是失效的旧路径；选项 B 没有删除它，因此"恢复默认主题"后仍可能看到纯 scheme 底色而看不到旧背景图（这是原本就存在的失效设置）。可在助手设置里重新选择/清除该背景。
+
+### 8.7 R3 最终版验证与当前状态（2026-12-15 22:25–22:27）
+
+- 正式版（去掉 `OrangeChatBg` 调试日志，仅保留背景加载失败 `Log.w`）重新构建：`BUILD SUCCESSFUL in 5m 43s` → `release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk`，60,980,475 B，SHA-256 `28a0ca1fb26f1456003732881982724ba8cdccfcc113d66a227b96d951196129`；`adb install -r` → `Success`。
+- 冷启动：`am start` 后 `mCurrentFocus=...videogifts/...RouteActivity`；截图 `11-final-r3.png` 显示 **主题管理插件页** 正常：当前生效「落日橘光 · v1.0.0」，已装主题 2 个（落日橘光=当前使用、薄荷晨露），预览缩略图正常显示，按钮/说明卡片正常；crash buffer 无 `FATAL EXCEPTION`。
+- 用户反馈：**"可以正常显示背景图片了欸！"**（R3 修复确认；诊断版截图 `10-diag.png` 与最终版同逻辑，仅少调试日志）。
+- 用户随后提出：演示背景是程序化自绘、不够精致；希望制作主题包时能直接用自己的图片。→ 主题系统本身支持任意图片（`backgrounds/…` jpg/png/webp/gif ≤8MB），后续可由用户提供图片生成主题 ZIP（见 §9 自定义图片工作流）。
+- 截至本记录：**R1/R2/R3 三个真机阻断缺陷均已修复并在设备上确认主链路可用**；§5 列出的剩余项（设置→主题页、深色、删除/恢复默认、重启持久化、坏包/旧主题回归等）仍待逐项复测。

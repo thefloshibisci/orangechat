@@ -9,8 +9,8 @@
 | --- | --- |
 | [OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk](OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk) | 测试/交付 APK（仅 arm64-v8a，可直接覆盖手机现有共存版） |
 
-- 大小：60,980,483 B（约 58.2 MiB）；SHA-256：`b6a5abf4b8cd36f85388263fa62be9f14173e70bedb4badb1d383cd9379f7391`
-- （首版 `1a8438f5…` 在真机首轮测试中暴露 Koin 接口绑定缺失导致打开「设置→主题」/主题管理页崩溃，已修复并重新构建为当前这一版；见 [验收记录 §8](../docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md)。）
+- 大小：60,980,475 B（约 58.2 MiB）；SHA-256：`28a0ca1fb26f1456003732881982724ba8cdccfcc113d66a227b96d951196129`
+- 版本沿革：首版 `1a8438f5…`（真机暴露 R1 Koin 崩溃）→ `b6a5abf4…`（修 R1，真机暴露 R2/R3）→ 诊断版 `0217d2ea…`（带背景诊断日志）→ **当前 `28a0ca1f…`（R3 修复 + 去掉诊断日志，最终版）**。详见 [验收记录 §8](../docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md)。
 - 包名：`me.rerere.orangechat.videogifts`；`versionName 2.2.11` / `versionCode 167`；`minSdk 26` / `targetSdk 37`
 - 签名：与仓库既有 `videoCoexist` 相同的 **debug 签名**（证书 SHA-256 `ff516315e577235b64ff356dbc856c053b7e589ae636dd8bc4301e528b46d116`），可与 `me.rerere.orangechat.videogifts` 现有安装覆盖升级；不能覆盖正式签名的 `me.rerere.orangechat`。
 - 构建：`:app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false -x :web:buildWebUi`（本机 r8 全量约 9.5 分钟）。

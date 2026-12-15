@@ -252,7 +252,7 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 | `overlayColor` | 颜色，可空；默认 null | 图片之上的叠加遮罩（可做暗化/暖色滤镜） |
 | `blurRadiusDp` | 0..40，默认 0 | 背景图模糊（Android 12+ 生效；低版本自动忽略） |
 
-**显示优先级**：助手单独背景图（`assistant.background`，且非滚动截屏中）> 用户显式 `chatBackgroundColor` > 主题 `chatBackground` > 页面底色。v2 主题生效时不再绘制旧 `pearltide` 预设自带背景图。助手背景图的透明度/渐变逻辑保持不变。
+**显示优先级**：助手单独背景图（`assistant.background`，且**本地文件存在/可用**、非滚动截屏中）> 用户显式 `chatBackgroundColor` > 主题 `chatBackground` > 页面底色。若 `assistant.background` 是失效的本地路径（例如恢复旧备份或换应用包名后绝对路径不存在），会自动跳过该助手背景并让位给主题/纯色背景（`isAssistantBackgroundUsable`；真机 R3），不会"吞掉"主题背景；网络图/content URI/未知格式仍按原逻辑优先。v2 主题生效时不再绘制旧 `pearltide` 预设自带背景图。助手背景图的透明度/渐变逻辑保持不变。
 
 ### 3.10 `typography` — 主/次字体
 

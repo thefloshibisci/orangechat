@@ -35,6 +35,7 @@ import me.rerere.rikkahub.ui.components.ui.toComposeColor
 import me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens
 import me.rerere.rikkahub.ui.theme.LocalOrangeThemeSpec
 import java.io.File
+import android.util.Log
 
 /**
  * 聊天图片背景的共享视觉参数。
@@ -89,6 +90,10 @@ fun AssistantBackground(
     val orangeSpec = LocalOrangeThemeSpec.current
     val orangeMode = LocalOrangeModeTokens.current
     val themeBackground = orangeMode?.chatBackground
+    val assistantBackground = assistant.background
+    val assistantBackgroundUsable = remember(assistantBackground) {
+        isAssistantBackgroundUsable(assistantBackground)
+    }
     val themeImageFile = remember(orangeSpec?.directory, themeBackground?.imagePath) {
         val dir = orangeSpec?.directory ?: return@remember null
         val rel = themeBackground?.imagePath ?: return@remember null
@@ -109,10 +114,10 @@ fun AssistantBackground(
         }
 
         when {
-            !isScrollCaptureInProgress && assistant.background != null -> {
-                // 用户手动为助手设置的背景图，优先级最高
+            !isScrollCaptureInProgress && assistantBackground != null && assistantBackgroundUsable -> {
+                // 用户手动为助手设置的背景图，优先级最高（但若本地文件已失效/不存在，则让位给主题背景）
                 AsyncImage(
-                    model = assistant.background,
+                    model = assistantBackground,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -159,6 +164,9 @@ fun AssistantBackground(
                     contentScale = themeBackground.scale.toContentScale(),
                     alignment = themeBackground.alignment.toAlignment(),
                     modifier = imageModifier,
+                    onError = { error ->
+                        Log.w("OrangeChatBg", "theme background image failed to load", error.result.throwable)
+                    },
                 )
                 themeBackground.overlayColor?.let { overlay ->
                     Box(Modifier.fillMaxSize().background(overlay))
@@ -177,8 +185,28 @@ fun AssistantBackground(
     }
 }
 
-private fun OrangeBackgroundScale.toContentScale(): ContentScale = when (this) {
-    OrangeBackgroundScale.CROP -> ContentScale.Crop
+/**
+ * 助手单独背景图是否可用：本地路径/ file:// 指向的文件不存在（例如换包名恢复备份后路径失效）时视为不可用，
+ * 让 v2 主题或用户纯色背景接管，避免"设置过旧背景图 → 主题背景永远看不到"。
+ * 网络/content URI 与未知格式保持原有加载逻辑（返回 true）。
+ */
+internal fun isAssistantBackgroundUsable(path: String?): Boolean {
+    if (path.isNullOrBlank()) return false
+    val trimmed = path.trim()
+    return when {
+        trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("content://", ignoreCase = true) -> true
+        trimmed.startsWith("file://", ignoreCase = true) -> runCatching {
+            val parsed = android.net.Uri.parse(trimmed).path ?: return@runCatching false
+            File(parsed).isFile
+        }.getOrDefault(true)
+        trimmed.startsWith("/") -> runCatching { File(trimmed).isFile }.getOrDefault(true)
+        else -> true
+    }
+}
+
+private fun OrangeBackgroundScale.toContentScale(): ContentScale = when (this) {    OrangeBackgroundScale.CROP -> ContentScale.Crop
     OrangeBackgroundScale.FIT -> ContentScale.Fit
     OrangeBackgroundScale.FILL -> ContentScale.FillBounds
     OrangeBackgroundScale.INSIDE -> ContentScale.Inside
