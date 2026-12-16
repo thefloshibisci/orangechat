@@ -69,11 +69,11 @@ object OrangeThemeDefaults {
         reasoning = OrangeReasoningTokens(
             background = scheme.surfaceContainer,
             text = scheme.onSurfaceVariant,
-            title = scheme.onSurfaceVariant,
+            title = scheme.primary,
             collapsedBackground = scheme.surfaceContainer,
             expandedBackground = scheme.surfaceContainer,
             border = scheme.outlineVariant,
-            cornerRadiusDp = 12f,
+            cornerRadiusDp = 16f,
             opacity = 1f,
         ),
         code = OrangeCodeTokens(

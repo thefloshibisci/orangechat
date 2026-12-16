@@ -91,7 +91,7 @@ def audit_manifest(manifest: Dict, problems: list[str]) -> None:
     if set(manifest.get('permissions', [])) != EXPECTED_PERMISSIONS:
         problems.append(f"permissions must be exactly {sorted(EXPECTED_PERMISSIONS)}")
     if manifest.get('allowedHosts') != []:
-        problems.append('allowedHosts must be [] (no direct network access)')
+        problems.append('allowedHosts must be [] (no QuickJS fetch; theme.manage WebView pages also block non-theme network subresources)')
     page = manifest.get('customPageWebView') or {}
     if page.get('entry') != 'ui/index.html':
         problems.append('customPageWebView.entry must be ui/index.html')
@@ -109,8 +109,8 @@ def audit_sources(problems: list[str]) -> None:
         size = path.stat().st_size
         if size > MAX_ENTRY_BYTES:
             problems.append(f'{rel} too large: {size} bytes')
-    js_files = [PLUGIN / 'main.js', PLUGIN / 'ui/app.js']
-    for path in js_files:
+    text_files = [PLUGIN / 'main.js', PLUGIN / 'ui/app.js', PLUGIN / 'ui/index.html', PLUGIN / 'ui/styles.css']
+    for path in text_files:
         if not path.is_file():
             continue
         text = path.read_text(encoding='utf-8')
@@ -177,13 +177,21 @@ def audit_zip(zip_path: Path) -> None:
             problems.append('total uncompressed size exceeds limit')
         manifest = json.loads(zf.read('manifest.json').decode('utf-8'))
         audit_manifest(manifest, problems)
-        for rel in ('main.js', 'ui/app.js'):
+        # ZIP 必须与仓库源文件逐字节一致（防止构建产物里混入未审计内容），并扫描全部文本条目。
+        for rel in ENTRIES:
+            if rel in names:
+                data = zf.read(rel)
+                src = PLUGIN / rel
+                if not src.is_file() or src.read_bytes() != data:
+                    problems.append(f'{rel}: ZIP content differs from source file')
+        for rel in ('main.js', 'ui/app.js', 'ui/index.html', 'ui/styles.css'):
+            if rel not in names:
+                continue
             text = zf.read(rel).decode('utf-8')
             for label, pattern in FORBIDDEN_PATTERNS:
                 if pattern.search(text):
                     problems.append(f'{rel}: forbidden {label}')
         app_js = zf.read('ui/app.js').decode('utf-8')
-        bridge_methods = {'themeList', 'themePreview', 'themeImport', 'themeApply', 'themeDelete', 'themeRestoreDefault', 'themePreviewZip'}
         # The JS wrapper names are list/preview/importZip/...; ensure every bridge wrapper exists in app.js.
         for method in ('list', 'preview', 'importZip', 'apply', 'remove', 'restoreDefault', 'previewZip'):
             if f"callBridge('{method}'" not in app_js:

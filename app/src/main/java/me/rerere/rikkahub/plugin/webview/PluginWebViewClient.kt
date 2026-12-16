@@ -140,9 +140,14 @@ internal class PluginWebViewClient(
             }
             val segments = url.pathSegments
             val asset = when {
-                segments.size >= 3 && segments[0] == "installed" ->
+                // 深防御：themeId 必须是合法 id、token 必须是 12 位 hex；manager 侧还要求命中已加载主题/当前预览。
+                // Chromium 保留 %2F，pathSegments 会把 `..%2F..%2Fplugins%2Fx` 解码成一个含斜杠的 segment，
+                // 正则校验可挡住这类逃出 themes 目录的素材 URL。
+                segments.size >= 3 && segments[0] == "installed" &&
+                    ThemeWebBridge.ID_REGEX.matches(segments[1]) ->
                     themeManager.assetForInstalled(segments[1], segments.drop(2).joinToString("/"))
-                segments.size >= 3 && segments[0] == "preview" ->
+                segments.size >= 3 && segments[0] == "preview" &&
+                    ThemeWebBridge.TOKEN_REGEX.matches(segments[1]) ->
                     themeManager.assetForPreview(segments[1], segments.drop(2).joinToString("/"))
                 else -> null
             }
@@ -161,6 +166,17 @@ internal class PluginWebViewClient(
                     ByteArrayInputStream(asset.bytes),
                 )
             }
+        }
+        // 主题管理类插件（theme.manage）按设计完全离线：除 theme.invalid 素材外，WebView 子资源也不允许访问网络。
+        // （allowedHosts=[] 在 QuickJS fetch 已生效；这里补上 WebView 侧，防止页面被注入后外联/加载远程资源。）
+        // 普通插件保持原行为（其 allowedHosts 仍只约束 QuickJS fetch），避免影响既有插件。
+        if ((url.scheme.equals("http", ignoreCase = true) || url.scheme.equals("https", ignoreCase = true)) &&
+            "theme.manage" in pluginInfo.manifest.permissions
+        ) {
+            return WebResourceResponse(
+                "text/plain", "utf-8", 403, "Forbidden",
+                mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)),
+            )
         }
         if (isLocalDataMediaRequest(url.toString())) {
             val referer = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value

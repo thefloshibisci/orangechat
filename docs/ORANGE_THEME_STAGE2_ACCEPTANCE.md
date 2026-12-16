@@ -21,9 +21,9 @@
 | 主题管理插件（列表/导入/进度/警告/浅深综合预览/应用/删除/恢复默认） | `plugins/theme-manager/`（manifest、main.js、ui/{index.html,styles.css,app.js}、README） |
 | 演示主题（2 套，自绘素材 + OFL 字体） | `release/orangechat-themes/`；生成脚本 `tools/build_demo_theme_packages.py`；素材源 `tools/theme-assets/` |
 | 文档 | `docs/ORANGE_THEME_SPEC.md`、`docs/ORANGE_THEME_NATIVE_API.md`、`PLUGINS_GUIDE.md` §7.5、`release/README.md`、本文件 |
-| 测试 | `app/src/test/java/me/rerere/rikkahub/theme/orange/`（5 个测试类 31 个用例） |
+| 测试 | `app/src/test/java/me/rerere/rikkahub/theme/orange/`（6 个测试类 42 个用例）+ `ui/pages/chat/AssistantBackgroundUsabilityTest`（2）= 新增 44 用例 |
 | APK | `release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk` |
-| 构建产物 | `release/theme-manager-plugin/theme-manager-1.0.1.zip`、`release/orangechat-themes/*.zip` |
+| 构建产物 | `release/theme-manager-plugin/theme-manager-1.0.2.zip`、`release/orangechat-themes/*.zip` |
 
 > 实现过程中通过测试抓到并修复了 3 个实质缺陷：① `Mutex` 不可重入导致 `importZip/deleteTheme` 在持锁时再取同一 `Mutex` 自锁（已拆出 `refreshRegistryLocked/restoreDefaultLocked`）；② `readInstalledDirectory` 把 `manifest.json/theme.json` 当非法文件（已放行并正确计算 sha）；③ `RikkahubTheme` 直接 `koinInject` 会在未启动 Koin 的独立渲染路径（聊天长图导出）崩溃（已改 `GlobalContext.getOrNull()?.getOrNull(...)` 安全降级，并用 `PagedChatImageExportTest` 回归）。另外所有管理器公开 `suspend` 方法已切到 `Dispatchers.IO`，避免主线程做 4.7MB ZIP 校验/字体加载。
 
@@ -44,13 +44,14 @@
 
 | 测试类 | 用例数 | 结果 | 说明 |
 | --- | ---: | --- | --- |
-| `OrangeThemeZipReaderTest`（纯 JVM） | 14 | ✅ 全过 | 最小/完整包解析全部 token 组与明暗两套、installed 目录回读、format/schema/id/版本兼容拒绝、重复键、zip slip/绝对路径/反斜杠/白名单外文件、体积/条目上限、资源 hash 不符回退、非法颜色/越界数值/缺素材/未声明文件 warning、appearance 回退 |
+| `OrangeThemeZipReaderTest`（纯 JVM） | 17 | ✅ 全过 | 最小/完整包解析全部 token 组与明暗两套、installed 目录回读、format/schema/id/版本兼容拒绝、重复键、zip slip/绝对路径/反斜杠/白名单外文件、体积/条目上限、资源 hash 不符回退、非法颜色/越界数值/缺素材/未声明文件 warning、appearance 回退；**R4 新增**：保留 id `orangechat.default` 拒绝、未声明/非图片背景引用拒绝、license 121–300 保留、installed 目录大小限制与列表一致 |
 | `OrangeThemeDisplayResetTest`（纯 JVM） | 2 | ✅ 全过 | 16 项外观覆盖重置；头像框/背景图/抽屉/模糊/透明度/字号/代码与显示设置保留；幂等；重置字段清单与"绝不重置"清单 |
-| `OrangeThemeManagerTest`（Robolectric SDK 28） | 12 | ✅ 全过 | 隔离目录导入不自动应用、应用重置+保留、`resetDisplayOverrides=false`、恢复默认（樱花+动态取色）、同 id 原子更新与非法更新保留旧版、删除当前主题先回退、内置/不存在错误码、ZIP 预览仅写 cache+token 素材+穿越拒绝+清理、损坏主题回退+警告、重启从磁盘恢复、非法包不落盘、字体缺失 warning+回退 |
+| `OrangeThemeManagerTest`（Robolectric SDK 28） | 16 | ✅ 全过 | 隔离目录导入不自动应用、应用重置+保留、`resetDisplayOverrides=false`、恢复默认（樱花+动态取色）、同 id 原子更新与非法更新保留旧版、删除当前主题先回退、内置/不存在错误码、ZIP 预览仅写 cache+token 素材+穿越拒绝+清理、损坏主题回退+警告、重启从磁盘恢复、非法包不落盘、字体缺失 warning+回退；**R4 新增**：垃圾字体字节 warning+回退、`apply` 重新校验磁盘损坏、`registryLoaded`、素材端点只供 spec 引用素材/拒绝穿越 themeId、中断备份恢复+残留暂存清理 |
+| `OrangeThemeTypographyTest`（纯 JVM，R4 新增） | 4 | ✅ 全过 | 无字体+scale=1 原样返回；无字体时 scale 生效且覆盖 Emphasized；仅次字体只作用于 label 系；主字体驱动正文/Emphasized 标题、label 回退主字体 |
 | `OrangeThemeDemoPackagesTest`（Robolectric SDK 28） | 2 | ✅ 全过 | 对 `release/orangechat-themes/` **真实发布 ZIP**：SHA-256 校验、解析零 warning、字体真实加载（主/次字体 `FontFamily` 非空）、背景/插图文件落盘、预览图/GIF/JPG/TTF 的 MIME 与白名单供给、`manifest.json/install.json`/`../` 读取被拒、选项 B 重置、恢复默认与删除清理；薄荷主题确认无字体也可用 |
 | `OrangeThemeKoinTest`（Robolectric SDK 28，真机缺陷回归） | 1 | ✅ 全过 | 用 App 启动时的**真实 Koin modules**（app/viewModel/dataSource/repository/plugin）解析 `SettingsStore`、`OrangeThemeSettings`、`OrangeThemeManager`，断言接口绑定与 `SettingsStore` 是同一单例且 manager 可构造。修复前该用例会抛 `NoDefinitionFoundException`（见 §8） |
 | `AssistantBackgroundUsabilityTest`（Robolectric SDK 28，真机缺陷回归） | 2 | ✅ 全过 | 助手背景图指向失效本地路径（绝对路径 / `file://`）时被判不可用、让位主题背景；存在的本地文件、http(s)、content URI、未知格式保持可用（R3，`build/test-bg-usability.log`） |
-| **小计（新增）** | **33** | **✅ 33/33** | `build/test-orange.log`（含 Koin 的 31 用例：14 reader + 2 reset + 12 manager + 2 demo + 1 Koin）、`build/test-bg-usability.log`（2 用例）；R2/R3 均为插件/背景 UI 相关，未新增主题解析用例 |
+| **小计（新增）** | **44** | **✅ 44/44** | R4 后重跑：`build/test-r4.log`（`BUILD SUCCESSFUL in 3m 2s`）：Orange 42（17 reader + 2 reset + 16 manager + 4 typography + 2 demo + 1 Koin）+ AssistantBackground 2；同轮运行既有 `StrictJsonTest` 25 + `ThemePackageReaderTest` 25，合计 94 通过 |
 | `StrictJsonTest`（既有） | 25 | ✅ | v1 解析基础设施回归 |
 | `ThemePackageReaderTest`（既有 v1） | 25 | ✅ | v1 声明式主题包全部保留行为 |
 | `PackageThemeColorsTest`（既有 v1） | 9 | ✅ | v1 package token → 颜色回归 |
@@ -58,16 +59,16 @@
 | `WebThemeTokensTest`（既有） | 8 | ✅ | Web 主题 token 回归 |
 | `PagedChatImageExportTest`（聊天长图导出） | 9 | ✅ | 验证 `RikkahubTheme` 在没有 Koin 的独立渲染路径不会崩（theme.kt 安全取值生效）；`BUILD SUCCESSFUL in 3m 35s` |
 
-- 说明：`PagedChatImageExportTest` 9/9 是在 `Theme.kt` 改为 `GlobalContext.getOrNull()` 安全取值**之后**、`OrangeThemeManager` 加 `withContext(Dispatchers.IO)` 之前跑的；该测试不经过管理器（无 Koin 时返回 null），故不受管理器 IO 调度改动影响。最终代码下 31 个 Orange 主题用例（含 Koin 回归）全量重跑通过；R3 另新增 `AssistantBackgroundUsabilityTest` 2/2 通过（未重跑既有 72 个 v1 回归，因 R3 只改 `Background.kt` 的助手背景可用性判断，不涉及 v1/解析层；如要绝对稳妥可再跑一次 `me.rerere.rikkahub.theme.*`）。
+- 说明：R3 之前 31 个 Orange 用例 + 既有 72 个 v1/主题 token 用例 + `PagedChatImageExportTest` 9 曾全量通过。R4 严格自审修复后重跑：**新 44 用例（42 Orange + 2 background）+ 既有 `StrictJsonTest` 25 + `ThemePackageReaderTest` 25 = 94/94 通过**（`build/test-r4.log`，`BUILD SUCCESSFUL in 3m 2s`）；另跑既有 `PackageThemeColorsTest` 9 + `PackageThemeSurfaceTest` 5 + `WebThemeTokensTest` 8 + `PagedChatImageExportTest` 9 = 31/31 通过（`build/test-r4-legacy.log`，`BUILD SUCCESSFUL in 35s`）。合计 **125/125 通过**。
 - 未运行仓库**全量** `testDebugUnitTest`（数千用例、耗时很长，且与本改动无关）；只跑了主题相关 + 受 `RikkahubTheme` 影响的无 Koin 渲染路径。
-- 构建日志：`build/compile-stage2.log`、`build/test-orange.log`、`build/test-demo.log`、`build/test-theme-regression-final.log`、`build/assemble-videocoexist.log`。
+- 构建日志：`build/compile-stage2.log`、`build/test-orange.log`、`build/test-demo.log`、`build/test-theme-regression-final.log`、`build/assemble-videocoexist.log`、`build/test-r4.log`、`build/test-r4-legacy.log`、`build/assemble-videocoexist-r4.log`。
 
 ### 插件/主题包的静态与端到端校验
 
-- `python tools/build_theme_manager_plugin.py`：审计通过（仅 `theme.manage` 权限、`allowedHosts: []`、无 localStorage/fetch/XHR/eval、无外链资源、桥接方法均在 `ui/app.js` 出现）；当前为 **1.0.1**（修复 R2：[hidden] 被 display:flex 覆盖）`release/theme-manager-plugin/theme-manager-1.0.1.zip`（16,771 B，SHA-256 `cbbb603aa350a4587b1e98ba0d56ec49b87599bc2be662c73d8e43b2c4099a3f`）；首版 1.0.0（16,221 B，`a0f9a1e8…`）已在真机暴露 R2 并废弃。
-- 插件 JS：Node 22 `node --check` 对 `main.js`、`ui/app.js` 语法检查通过。
-- `python tools/build_demo_theme_packages.py`：两次运行输出逐字节一致（确定性 ZIP）；发布 ZIP 被 `OrangeThemeDemoPackagesTest` 真实解析、字体加载、管理器导入/应用/素材供给全链路通过，零 warning。
-- 展示用的 `previews/*.png` 已人工目视检查（720×960，标题/色板/模拟气泡/思考链/代码块/输入框/深色条），自绘背景、空状态插图（480×300 睡觉小太阳）、16 帧加载 GIF（96×96）亦已抽取目视检查。
+- `python tools/build_theme_manager_plugin.py`：审计通过（仅 `theme.manage` 权限、`allowedHosts: []`、无 localStorage/fetch/XHR/eval、无外链资源、桥接方法均在 `ui/app.js` 出现；R4 起还逐字节比对 ZIP 与源文件，并扫描 `index.html`/`styles.css`）；当前为 **1.0.2**（R2 `[hidden]` 修复 + R4 并发/取消/预览提示修复）`release/theme-manager-plugin/theme-manager-1.0.2.zip`（17,417 B，SHA-256 `080a693b142ee5596e30808291ac846259c4cfbadb7f51843fd43cf2108e7a21`）；历史 1.0.1（16,771 B，`cbbb603a…`）已完成真机 R2 验证，1.0.0（16,221 B）已在真机暴露 R2 并废弃。
+- 插件 JS：Node `node --check` 对 `main.js`、`ui/app.js` 语法检查通过（R4 后重新通过）。
+- `python tools/build_demo_theme_packages.py`：两次运行输出逐字节一致（确定性 ZIP）；发布 ZIP 被 `OrangeThemeDemoPackagesTest` 真实解析、字体加载、管理器导入/应用/素材供给全链路通过，零 warning。R4 后 demo ZIP 未改，哈希不变。
+- `tools/build_theme_from_image.py`（R4 修过校验/`--keep-illustrations`）：用真实背景图生成 ZIP，资源 bytes/sha256 自检通过，非法 id/保留 id/非法 version 被拒。
 
 ---
 
@@ -76,14 +77,14 @@
 | 项 | 值 |
 | --- | --- |
 | 文件 | `release/OrangeChat-2.2.11-theme-videoCoexist-arm64-v8a.apk` |
-| 大小 | 60,980,475 B |
-| SHA-256 | `28a0ca1fb26f1456003732881982724ba8cdccfcc113d66a227b96d951196129`（R3 修复 + 去掉诊断日志的最终版；沿革：`1a8438f5…` 首版 → `b6a5abf4…` R1 修复 → `0217d2ea…` 诊断版 → 当前版） |
+| 大小 | 60,986,111 B |
+| SHA-256 | `98bfc4c68ce538d279261519d4f052143356dd2143aa83e8869ff5e5329068e5`（R4 严格自审修复 + 插件 1.0.2 对应版，最新；沿革：`1a8438f5…` 首版 → `b6a5abf4…` R1 → `0217d2ea…` 诊断 → `28a0ca1f…` R3 → 当前 `98bfc4c6…`） |
 | applicationId | `me.rerere.orangechat.videogifts`（videoCoexist，可覆盖手机现有共存版） |
 | versionName / versionCode | `2.2.11` / `167` |
 | minSdk / targetSdk / compileSdk | 26 / 37 / 37 |
 | native-code | `arm64-v8a`（`-PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false`，未含 universal/x86_64） |
 | 签名 | debug 签名，证书 DN `CN=Android Debug, O=Android, C=US`，SHA-256 `ff516315e577235b64ff356dbc856c053b7e589ae636dd8bc4301e528b46d116`（与仓库既有共存版一致） |
-| 构建 | `:app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false -x :web:buildWebUi`，`BUILD SUCCESSFUL in 9m 31s` |
+| 构建 | `:app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false -x :web:buildWebUi`，R4：`BUILD SUCCESSFUL in 6m 8s`（历史全量 9m 31s / R1 重建 5m 37s / R3 5m 43s） |
 | 校验 | `aapt dump badging`、`apksigner verify --print-certs` 已执行通过 |
 
 > 该 APK 是 `videoCoexist`（release 优化/R8、debug 签名、`.videogifts` 后缀、arm64-v8a）。无法覆盖正式签名版 `me.rerere.orangechat`；若手机装的是正式版需先卸载/换装对应签名包，或另用正式 keystore 构建（本机没有正式 keystore，按阶段确认使用 videoCoexist）。
@@ -152,7 +153,7 @@
 6. **`appearance: light/dark` 不锁定明暗**：两套 token 始终按 App 当前模式选；若未来需要强制模式需额外实现。
 7. **APK 仅 arm64-v8a + debug 签名（videoCoexist）**：不能覆盖正式版 `me.rerere.orangechat`；未构建 universal 或 release 签名包（无 keystore）。
 8. **子模块**：`material3/material-color-utilities` 为空；本机 Git 拉取子模块失败，用 codeload tarball 解压同一 commit `6fd88eb3e95ba1d457842e2a2bf847d06b3a018a` 到该目录完成构建。**未将该目录内容纳入提交**（gitlink 保持原值）；别人克隆后仍需按 AGENTS/README 初始化子模块。
-9. **测试范围**：未跑全量单测/仪器测试/lint；新增 33 用例（31 Orange 主题 + 2 助手背景可用性 `AssistantBackgroundUsabilityTest`，含真实 Koin modules 回归 `OrangeThemeKoinTest`）+ 既有主题测试 72 + 聊天长图导出 9。`ApplicationStartupTest` 未跑，但真机多次冷启动均成功、修复版 crash buffer 为空；`OrangeThemeKoinTest` 以 App 同款 modules 验证了 `OrangeThemeManager` / `OrangeThemeSettings` 的解析。**两个真机阻断缺陷（R1 Koin 接口绑定、R2 插件 CSS `[hidden]`）均补了对应的回归测试/静态兜底；R3 补了 `AssistantBackgroundUsabilityTest`。**
+9. **测试范围**：未跑全量单测/仪器测试/lint；R4 后新增 44 用例（42 Orange 主题 + 2 助手背景可用性 `AssistantBackgroundUsabilityTest`，含真实 Koin modules 回归 `OrangeThemeKoinTest` 与 4 个 typography 用例）+ 既有主题测试 72 + 聊天长图导出 9 = 125/125 通过（两轮日志 `build/test-r4.log`、`build/test-r4-legacy.log`）。`ApplicationStartupTest` 未跑，但真机多次冷启动均成功、修复版 crash buffer 为空；`OrangeThemeKoinTest` 以 App 同款 modules 验证了 `OrangeThemeManager` / `OrangeThemeSettings` 的解析。**三个真机阻断缺陷（R1 Koin、R2 插件 CSS `[hidden]`、R3 失效助手背景）均补了对应回归/静态兜底；R4 审查修复全部补了测试（新增 11 个用例）。**
 10. **`state` 首次加载**：管理器 `init` 异步扫描目录，应用启动首帧可能短暂按旧主题渲染再切到 v2 主题（预期极小闪烁；未在真机测量）。
 11. **预览 token 生命周期**：同一时间只保留最近一次 `previewZip` 暂存；`previewZip` 会清掉旧预览目录；重启后旧 token 失效（仅 cache）。已装主题预览不走 token。
 12. **文档中"已接入"矩阵**以代码为准；如后续改接更多槽位，需同步规范 §6 与本清单。
@@ -224,7 +225,7 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 - 核对：`theme-manager-1.0.0.zip` 的 `manifest.json` 含 `icon: "🎨"`, `entry: "main.js"`, `permissions: ["theme.manage"]`, `allowedHosts: []`, `customPageWebView.entry: "ui/index.html"` —— 插件 ZIP 本身合法；用户已成功将其导入插件列表（随后打开配置时遇到的是 R1 崩溃，已修）。
 - 正确入口：
   - 主题包：**设置 → 主题 → 「OrangeChat 主题包（新版 ZIP）」→ 导入 ZIP 主题包**；或安装/启用 `theme-manager` 后在「主题管理」页里「导入 ZIP 主题」。
-  - 插件：**设置 → 插件管理 → 导入插件**，只选 `theme-manager-1.0.1.zip`（当前版本；1.0.0 为真机首测旧版）。
+  - 插件：**设置 → 插件管理 → 导入插件**，只选 `theme-manager-1.0.2.zip`（当前版本；1.0.1 为历史真机验证版，1.0.0 为首测旧版）。
 
 ### 8.4 第二轮（修复 R1 后）复测进展
 
@@ -250,7 +251,7 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 2. `ui/app.js`：`openPreview()` 由 `renderMock()` 改为 `setPreviewMode('light')`，确保重开预览时浅/深按钮选中态复位（上次预览可能停在深色）；
 3. 版本 `1.0.1`（manifest / main.js / README）；重新构建并审计：`release/theme-manager-plugin/theme-manager-1.0.1.zip`，16,771 B，SHA-256 `cbbb603aa350a4587b1e98ba0d56ec49b87599bc2be662c73d8e43b2c4099a3f`；`node --check` 通过；旧 1.0.0 文件已从 release 移除；
 4. 已 `adb push` 到手机 `/sdcard/Download/theme-manager-1.0.1.zip`（16,771 B，21:50）；同 id 再导入即更新（`PluginManager.importPlugin` 同 id 为 update，保留授权/数据）。用户需在 插件管理 → 导入插件 里再次选择它，然后重开「主题管理」。
-5. 追加自检：`styles.css` 不再有会覆盖 `[hidden]` 的 display 规则（由全局 `!important` 兜底）；`node --check` 通过。该修复仍待真机确认。
+5. 追加自检：`styles.css` 不再有会覆盖 `[hidden]` 的 display 规则（由全局 `!important` 兜底）；`node --check` 通过。**真机确认（22:26 `11-final-r3.png`：主题管理页列表/缩略图/当前生效卡片正常显示，无预览层/弹窗常驻）→ R2 修复已验证。** R4 后升级插件 1.0.2（见 §10），需在插件管理再次导入同 id 更新。
 
 ### 8.6 缺陷 R3（阻断背景展示）：失效的助手单独背景图抢占背景层 → 主题聊天背景永远不显示
 
@@ -304,10 +305,55 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
   ```bash
   python tools/build_theme_from_image.py --light my-light.jpg --dark my-dark.jpg \
     --name "我的主题" --id com.example.mytheme --author "我" --base sunset
-  # 可选 --no-fonts / --keep-illustrations / --scale / --alignment / --tagline / --out
+  # 可选 --no-fonts / --scale / --alignment / --tagline / --out（演示插图不随自定义包打包）
   ```
   流程：校验 id/name → 读取用户图片（EXIF 旋转、长边 ≤1920、JPEG ≤8MB）→ `backgrounds/<slug>-light.jpg` + `-dark.jpg` → 生成 720×960 海报 `preview.png` → 基于 `sunset`/`mint` 预设的完整 token（配色/气泡/思考链/代码/引用/输入框/圆角/字体）→ 资源 `bytes/sha256` 写入 manifest → 确定性 ZIP 到 `release/custom-themes/` 并留 `previews/`。单图时同一张用于浅/深色（深色叠 `#33000000` 遮罩）。
 - **冒烟验证**：用演示背景图跑通生成（`release/custom-themes` 之外的临时目录），ZIP 含 `backgrounds/*-light.jpg`、`-dark.jpg`、`preview.png`、2 个字体；`resources` 的 bytes/sha256 与文件一致；`chatBackground.light.overlayColor=null`、`dark=#33000000`、`alignment=center`；预览海报正常（白字+底部暗渐变）。已用同一 schema 的演示 ZIP 端到端测试覆盖解析器行为（新脚本生成物字段完全同构）；未单独为它加 Kotlin 解析测试，若长期使用建议把脚本输出纳入 `OrangeThemeDemoPackagesTest`。
 - **对话内流程**：用户直接发图片 + 想要的风格（浅/深色、配色冷暖、是否保留主题字体）→ 模型用脚本生成 ZIP → 给出预览图、SHA-256、可放到手机 Download 的路径 → 用户在「设置→主题」或「主题管理」导入应用。若要从图片取主色，可再调 `theme.json` 的 `colors/extended`（脚本默认沿用 `--base` 预设）。
 - **版权与许可**：只使用用户有权使用的图片；`manifest.license` 写明背景图由主题作者提供；字体仍为 OFL（保留时附 OFL 原文于 `release/orangechat-themes/licenses/` 与 `tools/theme-assets/licenses/`）。
 - 演示包背景为程序化自绘的占位美术；已被真机确认"能正常显示"（R3 修复后），精细度有限，用户可用上述流程替换为自己的图片。
+
+---
+
+## 10. R4 — 严格代码自审记录（2026-12-15 22:35–23:25）
+
+用户要求"严格审核一下自己的代码"。除了逐文件自查，另开 3 个**只读独立审查**（核心/解析与持久化、Compose UI 接入、桥接/插件/构建脚本），要求给出 file:line、证据、严重级别与最小修法；随后对确认项逐条修复、补测试并重建验证。以下为**确认问题**与处置（不含主观风格意见）。
+
+### 10.1 已修复的确认问题
+
+**P1（必须修）**
+1. **素材 URL 可用编码斜杠 `themeId` 逃出 themes 目录（读取其他 app 私有目录白名单形状文件）**。`PluginWebViewClient` 把 `Uri.pathSegments[1]` 当 themeId；Chromium 保留 `%2F`，`..%2F..%2Fplugins%2Fx` 解码成含斜杠的 segment；旧 `assetForInstalled` 只对 `relativePath` 做相对该 dir 的 canonical 检查。修复：`assetForInstalled` 只接受**当前 registry 中合法主题**（`loaded` 精确匹配 id）且仅提供其 spec 实际引用的素材；`PluginWebViewClient` 再校验 `ThemeWebBridge.ID_REGEX`（`[a-z0-9][a-z0-9._-]{1,63}`）与 `TOKEN_REGEX`（`[a-f0-9]{12}`）双重防御。回归：`OrangeThemeManagerTest` 新增 `../…`/`../../plugins/…` themeId 与 `../../files` token 均返回 null。
+2. **代码块 `code.text` 从未生效**：`HighlightCodeBlock` 算出的 `textStyle.color` 只把 fontSize/lineHeight 传给 `HighlightText`，普通 token 继承气泡内容色；薄荷晨露（用户气泡 `#FFFFFF`、代码底 `#F3FAF6`）用户气泡里代码近乎白底白字。修复：`HighlightText` 新增 `color: Color = Color.Unspecified` 并传给 `Text`；`HighlightCodeBlock` 两处调用传 `textStyle.color`；用户显式 `chatTextColor` 时不再被 `code.text` 覆盖。
+3. **v2 生效时选旧预设/旧主题包/旧插件主题"没反应"且旧"使用中"标记错位**。旧入口只写 `themeId`，`orangeThemeId` 仍优先。修复：`SettingThemePage`（旧预设/自定义/旧版 v1 包导入/恢复/旧主题包/「不启用主题包」）、`SettingDisplayThemePage`、`PluginViewModel` 应用插件 Web UI 主题时均清 `orangeThemeId = null`；"使用中/当前"标记仅在 `orangeThemeId == null` 时高亮；设置页文案说明"选择旧主题会自动退出 v2"。
+
+**P2（真实功能/安全/稳定性）**
+4. 保留 id `orangechat.default` 可被安装但永远无法应用/删除 → `parseManifest` 明确拒绝（测试）。
+5. `readInstalledDirectory` 未执行 `read()` 的字体/JSON/总量/条目上限，且 manifest/theme 未做 canonical 检查 → 按同规则补全（含 `.ttf` 12MB、JSON 512KB、总量 80MB、200 项、所有文件 canonical 在目录内）；测试超限拒绝。
+6. 声明"未声明文件不被引用/供给"与实现不符：`resolveResource` 未检查 declared；`assetForInstalled/Preview` 可供给任意白名单文件（含 hash 不符/未引用文件）。修复：`resolveResource` 必须命中 `manifest.resources`；背景图/插图改用 `resolveImage` 校验图片扩展名；素材端点只允许 spec 实际引用（preview/字体/插图/浅深背景）的路径；测试。
+7. 冷启动 `loaded` 为空 + 已持久化 `orangeThemeId` → 首帧短暂误报"主题不存在或已损坏"红字；`apply()` 未如注释所说重新校验磁盘。修复：UiState 新增 `registryLoaded`，首次扫描完成前不产生 `activeWarning`；`apply()` 在 IO 锁内重新 `loadInstalled`（失败则刷新 registry 并返回 `not_found`）；测试。
+8. 仅次字体/无主字体时 `scale`、次字体全被忽略；`Typography` 漏掉 Material3 1.5 全部 15 个 `*Emphasized` 样式（App 在用 `titleSmallEmphasized` 等，会混入系统字体）→ 重写 `buildOrangeTypography`：30 个样式、scale 不依赖字体、仅次字体只作用于 label、label 缺省回退主字体；新增纯 JVM `OrangeThemeTypographyTest` 4 用例。
+9. `previewZip`/`clearPreviews`/`latestPreviewToken` 无同步：并发"仅预览 ZIP"可互删暂存/返回错误 token；桥接在 await 后取 latest 也存在竞态 → `previewLock` 串行化 previewZip/clearPreviews/assetForPreview/latestPreviewToken；桥接优先用本次 `preview.stagingDir` 目录名作 token；插件 JS 加 `busy/applying` 守卫。
+10. `settingsStore.update` 异常从 `apply/restoreDefault` 直接抛出（原生 UI `scope.launch` 未捕获 → 崩溃；与 OpResult 契约不符）→ 统一 `try/catch` 返回 `settings_write_failed`（CancellationException 继续抛出）；`deleteTheme` 中先回退默认失败则中止删除；`OrangeThemeImportSection` 的 apply/restore 也加 `runCatching`。
+11. 预览/导入流程的 UX 缺陷：取消选 ZIP 后进度条不消失（JS `!ok` 分支漏 `hideProgress`，native cancel 未 `progress("")`）；预览浮层盖住主页面，应用失败/进行中提示被遮住；`reasoning.bgOpacity` 不存在；`scale: inside` 落成 cover；预览未展示 emptyChat/emptySearch → 全部修复并升级插件 **1.0.2**。
+12. 主题确认图标明暗固定 `!darkTheme`（浅色主题配深色 bar 时深图标看不清）；非 v2 路径现在强制把窗口栏写透明（上游不写，影响未 edge-to-edge 的 AppLock 等页面）→ v2 按 bar token 亮度决定图标；仅 v2 生效时写窗口颜色，退出 v2 时恢复透明一次；非 v2 不再触碰窗口颜色。
+13. 显式 `chatTextColor` 被引用/代码 token 覆盖 → 引用块与代码块均先尊重已指定的 `LocalTextStyle.color`，再回退主题 token。
+14. 缺失主题时（`activeSpec=null` + warning）唯一"恢复原生默认主题"按钮被隐藏，用户无法清掉失效 `orangeThemeId` → 有 warning 时也显示恢复按钮。
+15. 回退默认值违背规范/旧逻辑：`reasoning.title` 用 onSurfaceVariant（应为 primary）、`reasoning.cornerRadiusDp` 12（应为 16）→ 对齐（`OrangeThemeDefaults`）。
+
+**P3 / 加固与契约一致性**
+16. `install.json.installedAtMs` 为非原始 JSON 时 `jsonPrimitive` 抛出导致整主题从注册表消失 → `as? JsonPrimitive` 安全取值。
+17. 更新替换窗口（旧目录→`.backup-*`、staging→正式）进程被杀后旧主题被遗留隐藏目录、正式目录缺失 → `refreshRegistryLocked` 启动时恢复仍是合法主题的 `.backup-*`（目标缺失时 rename 回去，否则清理）、清理 `.staging-*`；测试模拟中断恢复。
+18. 垃圾 `.ttf` 可能被 Compose 静默接受 → `withFonts` 加载前校验字体魔数（TTF/OTF/TrueType/TTC），非字体 → warning + 回退；测试 `garbage font bytes`。
+19. `manifest.license` >120 字符被静默丢弃（演示 126 / 自定义 199 字符的 OFL 说明都因此变空）→ 上限提高到 300；测试 121..300 保留。
+20. `theme.json.name` >80 静默回退 manifest → 加 warning；`resolveImage` 拒绝字体/非图片背景；`OrangeThemeJson.scheme` 补 `scrim/inverseSurface/inverseOnSurface/inversePrimary` 4 个角色。
+21. 构建脚本 `build_theme_from_image.py`：`--keep-illustrations` 声称保留插图却未打包插图资源（会生成悬空引用+warning）→ 移除该选项、自定义包不引用/不打包演示插图；`--id` 末尾空段（`com.example.`）会生成非法素材名、保留 id 未拒、`--version`/空白 `--name`/`--alignment` 未校验 → 全部校验并冒烟测试。
+22. 审计脚本 `build_theme_manager_plugin.py`：只扫两个 JS、不比较 ZIP 与源码 → 扫描 `main.js/ui/app.js/ui/index.html/ui/styles.css` 并逐字节比对 ZIP 与 `plugins/theme-manager` 源；`allowedHosts: []` 文案澄清；宿主侧新增：声明 `theme.manage` 的插件 WebView 除 `theme.invalid` 外**禁止所有 http(s) 子资源**（离线；普通插件行为不变）。
+23. 文档与实现不一致处修正：单点气泡/思考链颜色覆盖的真实范围（整体回退原样式，不是只换色）；`special` 覆盖只限 `RichChatCards`（部分通话/礼物专用界面仍用旧色板）；输入框 `inputBorder` 仅 GLASS/TRANSLUCENT 生效；`preview` 允许 gif；字体只接受 `fonts/`（`assets/` 仅图片）；`typography` 30 样式与仅次字体/scale 语义；AMOLED/globalTextColor 作用范围；`LocalOrangeModeTokens` 未启用时为 null 的 KDoc 修正。
+
+### 10.2 已验证与未验证（诚实边界）
+
+- **自动化**：R4 后 `build/test-r4.log` → `BUILD SUCCESSFUL in 3m 2s`；新 44 用例（42 Orange：17 reader + 2 reset + 16 manager + 4 typography + 2 demo + 1 Koin；2 background）+ 既有 `StrictJsonTest` 25 + `ThemePackageReaderTest` 25 = **94/94 通过**；`build/test-r4-legacy.log` → `BUILD SUCCESSFUL in 35s`，既有 `PackageThemeColorsTest` 9 + `PackageThemeSurfaceTest` 5 + `WebThemeTokensTest` 8 + `PagedChatImageExportTest` 9 = **31/31 通过**。两轮合计 **125/125**。
+- **构建**：`build/assemble-videocoexist-r4.log` → `BUILD SUCCESSFUL in 6m 8s`；APK 60,986,111 B，SHA-256 `98bfc4c68ce538d279261519d4f052143356dd2143aa83e8869ff5e5329068e5`；`adb install -r` → `Success`（`lastUpdateTime=2026-12-15 23:18:57`，versionCode 167）。安装后尝试启动时用户正在使用 QQ，焦点被 QQ 抢走，**未截取/查看 R4 版界面**；logcat 无本应用 FATAL。R4 版界面观感（尤其代码块 `code.text`、状态栏图标、旧主题退出 v2）待用户真机确认。
+- **插件 1.0.2**：`theme-manager-1.0.2.zip`（17,417 B，`080a693b…`）已 `adb push` 到手机 `/sdcard/Download/`（旧的 1.0.1 已从 Download 移除）；需在 设置→插件管理 再导入同 id 更新。插件 JS 仅 `node --check` + 静态审计，R4 改动的取消/并发/浮层提示未逐一真机复测。
+- **未修、已写入 SPEC 的已知限制**：GLASS+实时气泡模糊的取样片段不含主题背景图/overlay；`special` 少数专用界面仍用旧色板；输入框 `inputBorder` 仅 GLASS/TRANSLUCENT 生效；启动首帧可能短暂显示旧主题；`globalTextColor` 不覆盖 v2 专用 token；损坏 GIF/插图可能解码为空；有效助手背景仍优先于主题背景；用户显式气泡/思考链颜色整体回退旧样式；`materialMode` 仍保留不重置。
+- **结论**：三份独立审查未发现剩余 P0；已确认的 3 个 P1 与主要 P2 全部修复并尽量补了回归；未能修复的均如实列为限制，不声称"完美"。

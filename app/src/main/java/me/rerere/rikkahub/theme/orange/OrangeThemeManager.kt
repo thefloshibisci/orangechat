@@ -11,6 +11,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +54,8 @@ data class OrangeThemeUiState(
     val activeSpec: OrangeThemeSpec? = null,
     /** 例如"当前生效的主题包已损坏/被删除，已回退默认"提示。 */
     val activeWarning: String? = null,
+    /** 是否已完成首次已安装主题扫描；为 false 时不要报"主题不存在/已损坏"的假警告。 */
+    val registryLoaded: Boolean = false,
 )
 
 data class ThemeAsset(
@@ -81,6 +84,10 @@ class OrangeThemeManager(
     private val ioMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val previewDirs = ConcurrentHashMap<String, File>()
+    /** 每个预览 token 允许通过受信 URL 读取的素材相对路径（来自校验后的 spec 实际引用）。 */
+    private val previewAllowed = ConcurrentHashMap<String, Set<String>>()
+    /** 预览暂存的创建/清理/读取用同一把锁，避免并发 previewZip/clearPreviews 互删目录。 */
+    private val previewLock = Any()
 
     private val themesDir: File
         get() = File(appContext.filesDir, "themes").apply { if (!exists()) mkdirs() }
@@ -94,19 +101,21 @@ class OrangeThemeManager(
     )
 
     private val loaded = MutableStateFlow<List<LoadedTheme>>(emptyList())
+    private val registryReady = MutableStateFlow(false)
 
     /** 当前生效 v2 主题 + 已安装列表。RikkahubTheme 订阅它实现即时切换。 */
     val state: StateFlow<OrangeThemeUiState> =
-        combine(settingsStore.settingsFlow, loaded) { settings, themes ->
+        combine(settingsStore.settingsFlow, loaded, registryReady) { settings, themes, ready ->
             val requestedId = settings.orangeThemeId?.takeIf { it.isNotBlank() }
             val active = requestedId?.let { id -> themes.firstOrNull { it.spec.id == id } }
             OrangeThemeUiState(
                 installed = themes.map { summary(it, active?.spec?.id == it.spec.id) },
                 activeId = if (active != null) active.spec.id else null,
                 activeSpec = active?.spec,
-                activeWarning = if (requestedId != null && active == null) {
+                activeWarning = if (ready && requestedId != null && active == null) {
                     "当前主题包“$requestedId”不存在或已损坏，已回退内置默认主题"
                 } else null,
+                registryLoaded = ready,
             )
         }.stateIn(scope, SharingStarted.Eagerly, OrangeThemeUiState())
 
@@ -127,16 +136,44 @@ class OrangeThemeManager(
 
     /** 重新扫描已安装主题；调用方必须已持有 [ioMutex]。 */
     private suspend fun refreshRegistryLocked() {
+        recoverInterruptedInstallsLocked()
         val dirs = themesDir.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
         val result = dirs.mapNotNull { dir -> runCatching { loadInstalled(dir) }.getOrNull() }
             .sortedBy { it.spec.name.lowercase() }
         loaded.value = result
+        registryReady.value = true
+    }
+
+    /**
+     * 崩溃恢复：安装/覆盖更新在"旧目录改名为 .backup-* → 暂存改名为正式目录"之间进程被杀时，
+     * 下次启动把仍是合法主题的备份恢复到缺失的正式目录；其余残留暂存/备份清理掉。
+     * 仅在持有 [ioMutex] 的扫描开始时调用（此时没有进行中的导入）。
+     */
+    private fun recoverInterruptedInstallsLocked() {
+        val hidden = themesDir.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith(".") }
+        for (dir in hidden) {
+            when {
+                dir.name.startsWith(".staging-") -> runCatching { dir.deleteRecursively() }
+                dir.name.startsWith(".backup-") -> {
+                    val backupId = runCatching { reader().readInstalledDirectory(dir).manifest.id }.getOrNull()
+                    val target = backupId?.takeIf { ID_PATTERN.matches(it) }?.let { File(themesDir, it) }
+                    if (target != null && !target.exists()) {
+                        if (!runCatching { dir.renameTo(target) }.getOrDefault(false)) {
+                            Log.w(TAG, "cannot restore interrupted theme backup: ${dir.name}")
+                        }
+                    } else {
+                        runCatching { dir.deleteRecursively() }
+                    }
+                }
+            }
+        }
     }
 
     private fun loadInstalled(dir: File): LoadedTheme {
         val draft = reader().readInstalledDirectory(dir)
         val spec = withFonts(draft.theme)
-        val installedAt = readInstallMeta(dir)?.get("installedAtMs")?.jsonPrimitive?.longOrNull ?: dir.lastModified()
+        val meta = readInstallMeta(dir)
+        val installedAt = (meta?.get("installedAtMs") as? JsonPrimitive)?.longOrNull ?: dir.lastModified()
         return LoadedTheme(spec = spec, manifest = draft.manifest, installedAtMs = installedAt)
     }
 
@@ -164,6 +201,10 @@ class OrangeThemeManager(
             val file = File(dir, rel)
             if (!file.isFile) {
                 warnings += "$label 字体文件不存在：$rel，已回退默认字体"
+                return null
+            }
+            if (!looksLikeFontFile(file)) {
+                warnings += "$label 字体文件格式无效（非 TTF/OTF）：$rel，已回退默认字体"
                 return null
             }
             return runCatching { FontFamily(Font(file)) }
@@ -227,44 +268,51 @@ class OrangeThemeManager(
      */
     suspend fun previewZip(uri: Uri, onProgress: ((String) -> Unit)? = null): Result<OrangeThemePreview> =
         withContext(Dispatchers.IO) {
-            runCatching {
-        onProgress?.invoke("validating")
-        val token = UUID.randomUUID().toString().replace("-", "").take(12)
-        clearPreviewsInternal()
-        val staging = File(previewRoot, token)
-        val tempZip = File.createTempFile("orange-theme-preview-", ".zip", appContext.cacheDir)
-        try {
-            copyBounded(uri, tempZip, OrangeThemeZipReader.MAX_ARCHIVE_BYTES)
-            val draft = reader().read(tempZip, staging)
-            val spec = withFonts(draft.theme)
-            previewDirs[token] = staging
-            onProgress?.invoke("ready")
-            OrangeThemePreview(
-                manifest = draft.manifest,
-                theme = spec.copy(directory = staging.absolutePath),
-                stagingDir = staging.absolutePath,
-                source = "zip",
-                compatible = true,
-                compatibilityMessage = "版本兼容：当前橙瓣 ${BuildConfig.VERSION_NAME}",
-                warnings = spec.warnings,
-            )
-        } catch (error: Exception) {
-            runCatching { staging.deleteRecursively() }
-            throw error
-        } finally {
-            runCatching { tempZip.delete() }
-        }
+            synchronized(previewLock) {
+                runCatching {
+                    onProgress?.invoke("validating")
+                    val token = UUID.randomUUID().toString().replace("-", "").take(12)
+                    clearPreviewsInternal()
+                    val staging = File(previewRoot, token)
+                    val tempZip = File.createTempFile("orange-theme-preview-", ".zip", appContext.cacheDir)
+                    try {
+                        copyBounded(uri, tempZip, OrangeThemeZipReader.MAX_ARCHIVE_BYTES)
+                        val draft = reader().read(tempZip, staging)
+                        val spec = withFonts(draft.theme)
+                        previewDirs[token] = staging
+                        previewAllowed[token] = referencedAssetPaths(spec)
+                        onProgress?.invoke("ready")
+                        OrangeThemePreview(
+                            manifest = draft.manifest,
+                            theme = spec.copy(directory = staging.absolutePath),
+                            stagingDir = staging.absolutePath,
+                            source = "zip",
+                            compatible = true,
+                            compatibilityMessage = "版本兼容：当前橙瓣 ${BuildConfig.VERSION_NAME}",
+                            warnings = spec.warnings,
+                        )
+                    } catch (error: Exception) {
+                        runCatching { staging.deleteRecursively() }
+                        throw error
+                    } finally {
+                        runCatching { tempZip.delete() }
+                    }
+                }
             }
         }
 
-    /** 最近一次 previewZip 的 token → 目录（供桥接素材 URL 使用）。 */
-    fun latestPreviewToken(): String? = previewDirs.keys.lastOrNull()
+    /**
+     * 最近一次 previewZip 的 token。并发预览被 [previewLock] 串行化且每次 previewZip 先清理旧暂存，
+     * 所以正常情况下最多只有一个 token；桥接优先直接用 `preview.stagingDir` 的目录名作为 token。
+     */
+    fun latestPreviewToken(): String? = synchronized(previewLock) { previewDirs.keys.lastOrNull() }
 
-    fun clearPreviews() = clearPreviewsInternal()
+    fun clearPreviews() = synchronized(previewLock) { clearPreviewsInternal() }
 
     private fun clearPreviewsInternal() {
         previewDirs.values.forEach { runCatching { it.deleteRecursively() } }
         previewDirs.clear()
+        previewAllowed.clear()
         runCatching { previewRoot.listFiles()?.forEach { it.deleteRecursively() } }
     }
 
@@ -362,25 +410,43 @@ class OrangeThemeManager(
     suspend fun apply(id: String, resetDisplayOverrides: Boolean = true): OrangeThemeOpResult =
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
-        if (id == OrangeThemeSpec.DEFAULT_THEME_ID) return@withLock restoreDefaultLocked()
-        val theme = loaded.value.firstOrNull { it.spec.id == id }
-            ?: return@withLock OrangeThemeOpResult(ok = false, code = "not_found", message = "主题不存在或已损坏：$id")
-        // 应用前再做一次可解析检查（目录/字体等）：解析结果已缓存；此处确认不是空壳。
-        if (theme.spec.name.isBlank()) {
-            return@withLock OrangeThemeOpResult(ok = false, code = "invalid_theme", message = "主题数据不完整")
-        }
-        settingsStore.update { settings ->
-            settings.copy(
-                orangeThemeId = id,
-                dynamicColor = false,
-                displaySetting = if (resetDisplayOverrides) {
-                    settings.displaySetting.resetOrangeThemeAppearanceOverrides()
+                if (id == OrangeThemeSpec.DEFAULT_THEME_ID) return@withLock restoreDefaultLocked()
+                // 应用前重新从磁盘校验：缓存可能在启动后被删除/改动（SPEC §5：启动/切换时都需验证）。
+                val fresh = runCatching { loadInstalled(File(themesDir, id)) }.getOrNull()
+                if (fresh == null || fresh.spec.name.isBlank()) {
+                    refreshRegistryLocked()
+                    return@withLock OrangeThemeOpResult(ok = false, code = "not_found", message = "主题不存在或已损坏，已回退默认：$id")
+                }
+                val current = loaded.value
+                loaded.value = if (current.any { it.spec.id == id }) {
+                    current.map { if (it.spec.id == id) fresh else it }
                 } else {
-                    settings.displaySetting
-                },
-            )
-        }
-        OrangeThemeOpResult(ok = true, code = "applied", message = "已应用主题「${theme.spec.name}」", themeId = id)
+                    current + fresh
+                }
+                try {
+                    settingsStore.update { settings ->
+                        settings.copy(
+                            orangeThemeId = id,
+                            dynamicColor = false,
+                            displaySetting = if (resetDisplayOverrides) {
+                                settings.displaySetting.resetOrangeThemeAppearanceOverrides()
+                            } else {
+                                settings.displaySetting
+                            },
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.e(TAG, "apply theme: settings write failed", error)
+                    return@withLock OrangeThemeOpResult(
+                        ok = false,
+                        code = "settings_write_failed",
+                        message = "保存主题设置失败，当前主题未切换：${error.message ?: "未知错误"}",
+                        themeId = id,
+                    )
+                }
+                OrangeThemeOpResult(ok = true, code = "applied", message = "已应用主题「${fresh.spec.name}」", themeId = id)
             }
         }
 
@@ -394,15 +460,26 @@ class OrangeThemeManager(
 
     /** 恢复默认主题的核心实现；调用方必须已持有 [ioMutex]（避免 Mutex 不可重入导致自锁）。 */
     private suspend fun restoreDefaultLocked(): OrangeThemeOpResult {
-        settingsStore.update { settings ->
-            settings.copy(
-                orangeThemeId = null,
-                themeId = PresetThemes[0].id,
-                dynamicColor = true,
-                displaySetting = settings.displaySetting.resetOrangeThemeAppearanceOverrides(),
+        return try {
+            settingsStore.update { settings ->
+                settings.copy(
+                    orangeThemeId = null,
+                    themeId = PresetThemes[0].id,
+                    dynamicColor = true,
+                    displaySetting = settings.displaySetting.resetOrangeThemeAppearanceOverrides(),
+                )
+            }
+            OrangeThemeOpResult(ok = true, code = "restored", message = "已恢复原生默认主题")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e(TAG, "restore default theme: settings write failed", error)
+            OrangeThemeOpResult(
+                ok = false,
+                code = "settings_write_failed",
+                message = "保存主题设置失败，主题未恢复默认：${error.message ?: "未知错误"}",
             )
         }
-        return OrangeThemeOpResult(ok = true, code = "restored", message = "已恢复原生默认主题")
     }
 
     /**
@@ -423,7 +500,10 @@ class OrangeThemeManager(
             return@withLock OrangeThemeOpResult(ok = false, code = "not_found", message = "主题不存在：$id")
         }
         val wasActive = settingsStore.settingsFlow.value.orangeThemeId == id
-        if (wasActive) restoreDefaultLocked()
+        if (wasActive) {
+            val restored = restoreDefaultLocked()
+            if (!restored.ok) return@withLock restored
+        }
         val deleted = runCatching { dir.deleteRecursively() }.getOrDefault(false)
         refreshRegistryLocked()
         if (deleted) {
@@ -443,19 +523,43 @@ class OrangeThemeManager(
     // Assets（供插件 WebView 受信 URL 拦截使用）
     // ------------------------------------------------------------------
 
+    /**
+     * 已安装主题素材读取：只允许读取**当前 registry 中合法主题**实际引用、且通过校验的素材
+     * （preview / 主次字体 / 插图 / 浅深色聊天背景）；主题 id 必须精确命中已加载主题，
+     * 因此 URL 里的编码斜杠/../ 无法逃逸到其他目录。
+     */
     fun assetForInstalled(themeId: String, relativePath: String): ThemeAsset? {
-        val dir = File(themesDir, themeId)
-        if (!dir.isDirectory) return null
-        return readAsset(dir, relativePath)
+        val theme = loaded.value.firstOrNull { it.spec.id == themeId } ?: return null
+        val rel = runCatching { OrangeThemeZipReader.normalizeZipName(relativePath) }.getOrNull() ?: return null
+        if (rel !in referencedAssetPaths(theme.spec)) return null
+        return readAsset(File(themesDir, themeId), rel)
     }
 
     fun assetForPreview(token: String, relativePath: String): ThemeAsset? {
-        val dir = previewDirs[token] ?: return null
-        return readAsset(dir, relativePath)
+        synchronized(previewLock) {
+            val dir = previewDirs[token] ?: return null
+            val allowed = previewAllowed[token] ?: return null
+            val rel = runCatching { OrangeThemeZipReader.normalizeZipName(relativePath) }.getOrNull() ?: return null
+            if (rel !in allowed) return null
+            return readAsset(dir, rel)
+        }
     }
 
-    private fun readAsset(dir: File, relativePath: String): ThemeAsset? {
-        val rel = runCatching { OrangeThemeZipReader.normalizeZipName(relativePath) }.getOrNull() ?: return null
+    /** 主题 spec 实际引用、且已通过 reader 校验的素材相对路径（预览/已安装受信 URL 的白名单）。 */
+    private fun referencedAssetPaths(spec: OrangeThemeSpec): Set<String> = buildSet {
+        spec.previewPath?.let(::add)
+        spec.typography.mainFontPath?.let(::add)
+        spec.typography.secondaryFontPath?.let(::add)
+        spec.illustrations.emptyState?.let(::add)
+        spec.illustrations.emptyChat?.let(::add)
+        spec.illustrations.emptySearch?.let(::add)
+        spec.illustrations.loading?.let(::add)
+        spec.light.chatBackground.imagePath?.let(::add)
+        spec.dark.chatBackground.imagePath?.let(::add)
+    }
+
+    private fun readAsset(dir: File, normalizedRelativePath: String): ThemeAsset? {
+        val rel = normalizedRelativePath
         if (!OrangeThemeZipReader.isAllowedResourcePath(rel)) return null
         val file = File(dir, rel)
         if (!file.isFile) return null
@@ -484,6 +588,29 @@ class OrangeThemeManager(
     // ------------------------------------------------------------------
     // IO helpers
     // ------------------------------------------------------------------
+
+    /** 粗略校验字体文件魔数（TTF/OTF/TTC）；避免垃圾 .ttf 被 Compose 静默当成空字体而无 warning。 */
+    private fun looksLikeFontFile(file: File): Boolean = runCatching {
+        val header = ByteArray(4)
+        file.inputStream().use { input ->
+            var read = 0
+            while (read < 4) {
+                val n = input.read(header, read, 4 - read)
+                if (n < 0) break
+                read += n
+            }
+            if (read < 4) return@runCatching false
+        }
+        val b0 = header[0].toInt() and 0xFF
+        val b1 = header[1].toInt() and 0xFF
+        val b2 = header[2].toInt() and 0xFF
+        val b3 = header[3].toInt() and 0xFF
+        (b0 == 0x00 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) || // TrueType
+            (b0 == 0x4F && b1 == 0x54 && b2 == 0x54 && b3 == 0x4F) || // "OTTO" CFF OpenType
+            (b0 == 0x74 && b1 == 0x72 && b2 == 0x75 && b3 == 0x65) || // "true"
+            (b0 == 0x74 && b1 == 0x79 && b2 == 0x70 && b3 == 0x31) || // "typ1"
+            (b0 == 0x74 && b1 == 0x74 && b2 == 0x63 && b3 == 0x66) // "ttcf" collection
+    }.getOrDefault(false)
 
     private fun copyBounded(uri: Uri, target: File, maxBytes: Long) {
         val input: InputStream = appContext.contentResolver.openInputStream(uri)
@@ -522,5 +649,6 @@ class OrangeThemeManager(
 
     companion object {
         private const val TAG = "OrangeThemeManager"
+        private val ID_PATTERN = Regex("[a-z0-9][a-z0-9._-]{1,63}")
     }
 }

@@ -171,6 +171,8 @@ object OrangeThemeJson {
         put("outline", hex(s.outline)); put("outlineVariant", hex(s.outlineVariant))
         put("error", hex(s.error)); put("onError", hex(s.onError))
         put("errorContainer", hex(s.errorContainer)); put("onErrorContainer", hex(s.onErrorContainer))
+        put("scrim", hex(s.scrim)); put("inverseSurface", hex(s.inverseSurface))
+        put("inverseOnSurface", hex(s.inverseOnSurface)); put("inversePrimary", hex(s.inversePrimary))
     }
 
     private fun bubble(b: OrangeBubbleStyle): JSONObject = JSONObject().apply {

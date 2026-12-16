@@ -205,6 +205,7 @@ class OrangeThemeManagerTest {
         assertTrue(themesDir().listFiles()!!.none { it.name.startsWith(".") })
 
         val state = awaitState { it.installed.any { theme -> theme.id == "com.orangechat.managed.demo" } }
+        assertTrue(state.registryLoaded)
         val summary = state.installed.single()
         assertEquals("Managed Demo", summary.name)
         assertEquals("1.0.0", summary.version)
@@ -424,6 +425,10 @@ class OrangeThemeManagerTest {
         assertNull(manager.assetForInstalled("com.orangechat.theme.active", "manifest.json"))
         assertNull(manager.assetForInstalled("com.orangechat.theme.active", "../com.orangechat.theme.active/preview.png"))
         assertNull(manager.assetForInstalled("com.orangechat.missing", "preview.png"))
+        // 编码斜杠/路径穿越的 themeId 不得读到其他目录（R4 P1 回归）
+        assertNull(manager.assetForInstalled("../com.orangechat.theme.active", "preview.png"))
+        assertNull(manager.assetForInstalled("../../plugins/com.orangechat.theme.manager", "assets/x.png"))
+        assertNull(manager.assetForPreview("../../files", "preview.png"))
 
         manager.clearPreviews()
         assertNull(manager.assetForPreview(token, "preview.png"))
@@ -517,5 +522,78 @@ class OrangeThemeManagerTest {
         val state = awaitState { it.activeSpec != null }
         assertNull(state.activeSpec!!.typography.mainFamily)
         assertTrue(state.activeSpec!!.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun `garbage font bytes degrade with warning instead of silently claiming a font`() = runBlocking {
+        val override = """
+        {
+          "id":"com.orangechat.managed.demo",
+          "name":"Managed Demo",
+          "colors":{"light":{"primary":"#E56B2C"}},
+          "typography":{"mainFont":"fonts/bad.ttf","scale":1.0},
+          "chatBackground":{"light":{"color":"#FFFFFF"}}
+        }
+        """.trimIndent()
+        val result = install(themeZip(extraResources = mapOf("fonts/bad.ttf" to "this is not a font".toByteArray()), themeOverride = override))
+        assertTrue(result.message, result.ok)
+        assertTrue(result.warnings.any { it.contains("字体") && (it.contains("格式") || it.contains("无效")) })
+        manager.apply("com.orangechat.managed.demo")
+        val state = awaitState { it.activeSpec != null }
+        assertNull(state.activeSpec!!.typography.mainFamily)
+        assertTrue(state.activeSpec!!.warnings.any { it.contains("字体") })
+    }
+
+    @Test
+    fun `apply after on-disk corruption revalidates and falls back with warning`() = runBlocking {
+        install(themeZip())
+        assertTrue(manager.apply("com.orangechat.managed.demo").ok)
+        val state1 = awaitState { it.activeSpec?.id == "com.orangechat.managed.demo" }
+        assertTrue(state1.registryLoaded)
+
+        // 模拟主题目录在启动扫描后被破坏：apply 必须重新校验磁盘，不能直接返回成功。
+        val dir = File(themesDir(), "com.orangechat.managed.demo")
+        assertTrue(File(dir, "theme.json").delete())
+        val result = manager.apply("com.orangechat.managed.demo")
+        assertFalse(result.ok)
+        assertEquals("not_found", result.code)
+        val state2 = awaitState { it.activeSpec == null && it.registryLoaded }
+        assertTrue(state2.installed.none { it.id == "com.orangechat.managed.demo" })
+        assertNotNull(state2.activeWarning)
+        // 设置值保留以便显示警告；用户可一键恢复默认
+        assertEquals("com.orangechat.managed.demo", settings.settingsFlow.value.orangeThemeId)
+    }
+
+    @Test
+    fun `asset endpoint serves only resources referenced by the validated spec`() = runBlocking {
+        val result = install(themeZip(extraResources = mapOf("backgrounds/extra.png" to pngBytes)))
+        assertTrue(result.message, result.ok)
+        awaitState { it.installed.any { t -> t.id == "com.orangechat.managed.demo" } }
+        assertNotNull(manager.assetForInstalled("com.orangechat.managed.demo", "preview.png"))
+        assertNotNull(manager.assetForInstalled("com.orangechat.managed.demo", "backgrounds/bg.png"))
+        assertNotNull(manager.assetForInstalled("com.orangechat.managed.demo", "illustrations/loading.gif"))
+        // 已声明但未被主题 spec 引用的素材不再通过 theme.invalid 暴露（R4 P2）
+        assertNull(manager.assetForInstalled("com.orangechat.managed.demo", "backgrounds/extra.png"))
+    }
+
+    @Test
+    fun `startup recovers interrupted backup swap and cleans stale staging`() = runBlocking {
+        install(themeZip(id = "com.orangechat.theme.keep", name = "Keep"))
+        awaitState { it.installed.any { t -> t.id == "com.orangechat.theme.keep" } }
+        val keepDir = File(themesDir(), "com.orangechat.theme.keep")
+        val backupDir = File(themesDir(), ".backup-interrupted-test")
+        assertTrue(keepDir.renameTo(backupDir))
+        val staleStaging = File(themesDir(), ".staging-stale-test").apply { mkdirs() }
+        File(staleStaging, "junk.txt").writeText("junk")
+
+        // 下一次 refresh（由 importZip 触发）应先恢复 .backup-*，并清掉 .staging-*。
+        val other = install(themeZip(id = "com.orangechat.theme.other", name = "Other"))
+        assertTrue(other.message, other.ok)
+        val state = awaitState { s -> s.installed.any { it.id == "com.orangechat.theme.keep" } && s.installed.any { it.id == "com.orangechat.theme.other" } }
+        assertTrue(keepDir.isDirectory)
+        assertTrue(File(keepDir, "theme.json").isFile)
+        assertFalse(backupDir.exists())
+        assertFalse(staleStaging.exists())
+        assertEquals(2, state.installed.size)
     }
 }

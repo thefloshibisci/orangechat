@@ -520,7 +520,10 @@ private fun HtmlBlockquote(element: Element, onClickCitation: (String) -> Unit) 
     ProvideTextStyle(
         LocalTextStyle.current.copy(
             fontStyle = FontStyle.Italic,
-            color = orangeQuote?.text ?: LocalTextStyle.current.color,
+            // 用户显式 chatTextColor 优先（此时 LocalTextStyle.color 已指定）；否则用主题 quote.text。
+            color = LocalTextStyle.current.color.takeIf { it != Color.Unspecified }
+                ?: orangeQuote?.text
+                ?: LocalTextStyle.current.color,
         ),
     ) {
         val borderColor = orangeQuote?.border ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)

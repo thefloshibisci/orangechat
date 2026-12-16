@@ -50,6 +50,7 @@ class OrangeThemeZipReaderTest {
         maxApp: String? = null,
         resources: List<String> = emptyList(),
         extra: String = "",
+        license: String = "MIT",
     ): String {
         val previewPart = if (preview != null) ""","preview":"$preview"""" else ""
         val compat = buildList {
@@ -57,7 +58,7 @@ class OrangeThemeZipReaderTest {
             if (maxApp != null) add(""""maxAppVersion":"$maxApp"""")
         }.joinToString(",")
         val resourcesPart = resources.joinToString(",")
-        return """{"format":"$format","schemaVersion":$schemaVersion,"id":"$id","name":"$name","version":"$version","author":"Tester","description":"demo","license":"MIT"$previewPart,"compatibility":{$compat},"resources":[$resourcesPart]$extra}"""
+        return """{"format":"$format","schemaVersion":$schemaVersion,"id":"$id","name":"$name","version":"$version","author":"Tester","description":"demo","license":"$license"$previewPart,"compatibility":{$compat},"resources":[$resourcesPart]$extra}"""
     }
 
     private fun writeZip(
@@ -273,6 +274,8 @@ class OrangeThemeZipReaderTest {
     fun `rejects invalid manifest ids and missing required fields`() {
         assertRejected(manifest(id = "Bad_ID"))
         assertRejected(manifest(id = "a"))
+        val reserved = assertRejected(manifest(id = "orangechat.default"))
+        assertTrue(reserved.message!!.contains("保留"))
         assertRejected(manifest(name = ""))
         assertRejected(manifest(version = ""))
         assertRejected("""{"format":"orangechat-theme","schemaVersion":2,"id":"com.x.y","name":"N"}""")
@@ -421,6 +424,55 @@ class OrangeThemeZipReaderTest {
     fun `manifest version v prefixes are accepted in compatibility range`() {
         val draft = reader.read(writeZip(manifest(minApp = "v2.0.0"), """{"name":"X"}"""), dest())
         assertEquals("v2.0.0", draft.manifest.minAppVersion)
+    }
+
+    @Test
+    fun `license up to 300 chars is preserved for bundled and custom themes`() {
+        val longLicense = "Fonts: ZCOOL XiaoWei & ZCOOL KuaiLe (SIL OFL 1.1). " + "x".repeat(160)
+        assertTrue(longLicense.length in 121..300)
+        val draft = reader.read(writeZip(manifest(license = longLicense), """{"name":"X"}"""), dest())
+        assertEquals(longLicense, draft.manifest.license)
+    }
+
+    @Test
+    fun `undeclared and non-image background references are rejected with warnings`() {
+        // 1) 文件在 ZIP 里但未在 manifest.resources 声明 → 不能作为背景引用
+        val ghost = "JPG".toByteArray()
+        val undeclared = reader.read(
+            writeZip(
+                manifest(),
+                """{"chatBackground":{"light":{"image":"backgrounds/ghost.jpg","color":"#FFFFFF"}}}""",
+                extraEntries = listOf("backgrounds/ghost.jpg" to ghost),
+            ),
+            dest(),
+        )
+        assertNull(undeclared.theme.light.chatBackground.imagePath)
+        assertTrue(undeclared.theme.warnings.any { it.contains("ghost.jpg") && it.contains("未在 manifest.resources") })
+        // 2) 已声明但类型不是图片（字体）→ 不能当背景图
+        val fakeFont = "not-a-font".toByteArray()
+        val nonImage = reader.read(
+            writeZip(
+                manifest(resources = listOf(resource("fonts/fake.ttf", fakeFont, type = "font"))),
+                """{"chatBackground":{"light":{"image":"fonts/fake.ttf","color":"#FFFFFF"}}}""",
+                extraEntries = listOf("fonts/fake.ttf" to fakeFont),
+            ),
+            dest(),
+        )
+        assertNull(nonImage.theme.light.chatBackground.imagePath)
+        assertTrue(nonImage.theme.warnings.any { it.contains("必须是图片素材") })
+    }
+
+    @Test
+    fun `installed directory enforces the same size limits as zip import`() {
+        val root = dest()
+        root.mkdirs()
+        File(root, "manifest.json").writeText(manifest())
+        File(root, "theme.json").writeText("""{"name":"X"}""")
+        File(root, "backgrounds").mkdirs()
+        File(root, "backgrounds/big.png").writeBytes(ByteArray((OrangeThemeZipReader.MAX_IMAGE_BYTES + 1).toInt()))
+        val error = assertThrows(OrangeThemeFormatException::class.java) { reader.readInstalledDirectory(root) }
+        val msg = error.message ?: ""
+        assertTrue(msg, msg.contains("过大") || msg.contains("不允许"))
     }
 }
 

@@ -19,8 +19,8 @@ Notes / limits (same as the v2 spec):
     (we resize to max 1920px on the long edge and re-encode if the file is larger);
   * only use pictures you have the right to use — they end up inside the theme ZIP;
   * palette comes from --base (sunset = warm, mint = fresh); fonts are the bundled
-    OFL ZCOOL fonts unless --no-fonts; demo illustrations are omitted unless
-    --keep-illustrations (they belong to the demo themes);
+    OFL ZCOOL fonts unless --no-fonts; demo illustrations/loading GIF are demo-only
+    and are never included in custom themes (use --no-fonts to drop fonts too);
   * output: release/custom-themes/<slug>-<version>.zip (deterministic-ish ZIP).
 """
 from __future__ import annotations
@@ -215,32 +215,38 @@ def main() -> None:
     p.add_argument('--base', choices=['sunset', 'mint'], default='sunset',
                    help='base palette/tokens: sunset (warm) or mint (fresh)')
     p.add_argument('--no-fonts', action='store_true', help='do not bundle the OFL ZCOOL fonts; use app default typography')
-    p.add_argument('--keep-illustrations', action='store_true', help='(demo only) keep the demo empty-state/loading illustrations')
     p.add_argument('--scale', choices=['crop', 'fit', 'fill', 'inside', 'none'], default='crop')
     p.add_argument('--alignment', default='center',
-                   help='center/top/bottom/start/end/top_start/top_end/bottom_start/bottom_end')
+                   choices=['center', 'top', 'bottom', 'start', 'end', 'top_start', 'top_end', 'bottom_start', 'bottom_end'],
+                   help='how the background image is aligned inside the chat viewport')
     p.add_argument('--out', type=Path, default=ROOT / 'release/custom-themes')
     args = p.parse_args()
 
     import re
     if not re.match(r'^[a-z0-9][a-z0-9._-]{1,63}$', args.id):
         raise SystemExit('--id must match [a-z0-9][a-z0-9._-]{1,63}, e.g. com.example.starrynight')
-    if len(args.name) > 80:
-        raise SystemExit('--name must be <= 80 chars')
+    if args.id == 'orangechat.default':
+        raise SystemExit('--id orangechat.default is reserved for the built-in default theme')
+    slug = args.id.split('.')[-1]
+    if not re.match(r'^[a-z0-9][a-z0-9._-]{0,63}$', slug):
+        raise SystemExit('the last dot-segment of --id must be a valid file slug ([a-z0-9][a-z0-9._-]*), e.g. com.example.starrynight')
+    args.name = args.name.strip()
+    if not args.name or len(args.name) > 80:
+        raise SystemExit('--name must be 1..80 characters and not blank')
+    if not re.match(r'^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$', args.version):
+        raise SystemExit('--version must be 1..40 chars of [0-9A-Za-z._+-], e.g. 1.0.0')
 
     base = demo.sunset_theme() if args.base == 'sunset' else demo.mint_theme()
-    slug = args.id.split('.')[-1]
     base['id'] = args.id
     base['slug'] = slug
     base['name'] = args.name
-    base['author'] = args.author[:80]
+    base['author'] = args.author.strip()[:80] or 'OrangeChat User'
     base['version'] = args.version
     base['tagline'] = args.tagline.strip() or f"{args.name} · 我的自定义背景主题"
     base['description'] = f"{args.name}：使用自定义背景图片的 OrangeChatTheme v2 主题（底色系沿用 {args.base} 预设；背景图由制作者提供）。"
     base['license'] = ('Theme configuration: MIT. Background image(s): provided by the theme author — '
                        'only use pictures you have the right to use. '
                        'Fonts (if bundled): ZCOOL XiaoWei & ZCOOL KuaiLe, SIL Open Font License 1.1.')
-    base['preview_bg'] = base['preview_bg']
 
     light_rel = f'backgrounds/{slug}-light.jpg'
     dark_rel = f'backgrounds/{slug}-dark.jpg'
@@ -256,8 +262,8 @@ def main() -> None:
         bg['color'] = base['tokens'][mode]['scheme']['background']
     if args.no_fonts:
         base['typography'] = None
-    if not args.keep_illustrations:
-        base['illustrations'] = {}
+    # 演示插图/加载 GIF 属于演示主题素材；自定义包不引用也不打包（避免悬空引用 warning）。
+    base['illustrations'] = {}
 
     out = build_custom_zip(base, args.light, args.dark or args.light, args.out, args)
     digest = hashlib.sha256(out.read_bytes()).hexdigest()

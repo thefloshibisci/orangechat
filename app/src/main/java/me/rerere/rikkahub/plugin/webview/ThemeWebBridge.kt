@@ -126,6 +126,7 @@ internal class ThemeWebBridge(
 
                 "themePreviewZip" -> pickZip { uri ->
                     if (uri == null) {
+                        progress("")
                         reply(error("cancelled", "已取消选择 ZIP"))
                     } else scope.launch {
                         try {
@@ -135,7 +136,11 @@ internal class ThemeWebBridge(
                                 reply(error("invalid_package", error.message ?: "主题包校验失败"))
                                 return@launch
                             }
-                            val token = manager.latestPreviewToken()
+                            // 直接用本次预览暂存目录名作 token（与 previewZip 串行化配合，避免被并发预览换掉）。
+                            val token = preview.stagingDir
+                                ?.substringAfterLast('/')
+                                ?.takeIf { TOKEN_REGEX.matches(it) }
+                                ?: manager.latestPreviewToken()
                             if (token == null) {
                                 reply(error("unavailable", "无法暂存主题预览"))
                                 return@launch
@@ -157,10 +162,11 @@ internal class ThemeWebBridge(
 
                 "themeImport" -> pickZip { uri ->
                     if (uri == null) {
+                        progress("")
                         reply(error("cancelled", "已取消选择 ZIP"))
                     } else scope.launch {
                         try {
-                            progress("importing")
+                            progress("validating")
                             val result = manager.importZip(uri) { stage -> progress(stage) }
                             reply(OrangeThemeJson.opResult(result).apply { put("ok", result.ok) })
                         } catch (e: CancellationException) {
@@ -244,6 +250,10 @@ internal class ThemeWebBridge(
     companion object {
         private const val TAG = "ThemeWebBridge"
         const val THEME_ASSET_HOST = "theme.invalid"
+        /** 与 OrangeThemeZipReader 的主题 id 规则一致；素材 URL 的 installed 段必须是合法 id。 */
+        val ID_REGEX = Regex("[a-z0-9][a-z0-9._-]{1,63}")
+        /** previewZip 生成的 12 位小写十六进制 token。 */
+        val TOKEN_REGEX = Regex("[a-f0-9]{12}")
 
         fun assetBaseInstalled(themeId: String): String = "https://$THEME_ASSET_HOST/installed/$themeId/"
         fun assetBasePreview(token: String): String = "https://$THEME_ASSET_HOST/preview/$token/"

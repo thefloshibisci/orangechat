@@ -147,8 +147,9 @@ fun AssistantBackground(
                 )
             }
 
-            themeImageFile != null && themeBackground != null -> {
+            !isScrollCaptureInProgress && themeImageFile != null && themeBackground != null -> {
                 // v2 主题包聊天背景图：底色 → 图片（可设透明度/模糊）→ 叠加遮罩。
+                // 滚动长图合成窗口（MIUI）内不绘制图片，只保留纯色回退（与上面两条图片分支一致）。
                 themeBackground.color?.let { color ->
                     Box(Modifier.fillMaxSize().background(color))
                 }
@@ -206,7 +207,8 @@ internal fun isAssistantBackgroundUsable(path: String?): Boolean {
     }
 }
 
-private fun OrangeBackgroundScale.toContentScale(): ContentScale = when (this) {    OrangeBackgroundScale.CROP -> ContentScale.Crop
+private fun OrangeBackgroundScale.toContentScale(): ContentScale = when (this) {
+    OrangeBackgroundScale.CROP -> ContentScale.Crop
     OrangeBackgroundScale.FIT -> ContentScale.Fit
     OrangeBackgroundScale.FILL -> ContentScale.FillBounds
     OrangeBackgroundScale.INSIDE -> ContentScale.Inside

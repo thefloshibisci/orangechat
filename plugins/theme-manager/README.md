@@ -22,8 +22,10 @@ python tools/build_theme_manager_plugin.py            # 生成并校验 ZIP
 python tools/build_theme_manager_plugin.py --check    # 只校验已生成 ZIP
 ```
 
-输出：`release/theme-manager-plugin/theme-manager-1.0.1.zip`（确定性打包，可复现）。
+输出：`release/theme-manager-plugin/theme-manager-1.0.2.zip`（确定性打包，可复现）。
 
+> 1.0.2：安全审查修复——取消选择 ZIP 后立即隐藏进度条；仅预览 ZIP / 导入 / 应用加并发保护；应用失败/进行中的提示显示在预览浮层内（不再被遮罩挡住）；`scale: inside` 映射为 contain；预览展示 emptyChat/emptySearch 插图；移除不存在的 `reasoning.bgOpacity` 读取。
+>
 > 1.0.1：修复真机 WebView 中 `[hidden]` 被 `.tm-overlay { display:flex }` 覆盖，导致预览层与确认弹窗从进入页面起就显示且点「取消/确定」关不掉的问题（R2，见 `docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md` §8）。同 id 再次导入即更新，授权与数据保留。
 
 在「设置 → 插件管理」导入该 ZIP，启用后进入详情页的「主题管理」页面；或在「设置 → 主题」里点「打开主题管理」。

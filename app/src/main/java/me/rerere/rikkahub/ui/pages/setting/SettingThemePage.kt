@@ -95,6 +95,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
         } ?: "sakura"
         vm.updateSettings(settings.copy(
             themeId = validId,
+            orangeThemeId = null,
             dynamicColor = themeRestorePreferences.getBoolean("dynamicColor", false),
         ))
     }
@@ -105,7 +106,16 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                 .putBoolean("dynamicColor", settings.dynamicColor)
                 .apply()
         }
-        vm.updateSettings(settings.copy(themeId = theme.id, dynamicColor = false))
+        // 选择旧版主题包 = 退出 v2 原生主题包，避免 orangeThemeId 继续抢占而界面看起来"没反应"。
+        vm.updateSettings(settings.copy(themeId = theme.id, orangeThemeId = null, dynamicColor = false))
+    }
+    // 旧版"不启用主题包"：v2 生效时也视为退出 v2（保留原 themeId 预设），否则沿用原恢复逻辑。
+    fun selectNoPackageTheme() {
+        if (settings.orangeThemeId != null) {
+            vm.updateSettings(settings.copy(orangeThemeId = null))
+        } else if (settings.themeId.startsWith("package:")) {
+            restorePreviousTheme()
+        }
     }
 
     Scaffold(
@@ -138,6 +148,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                     vm.updateSettings(settings.copy(
                         customThemes = settings.customThemes.filterNot { it.id in ids } + imported,
                         themeId = selected,
+                        orangeThemeId = null,
                         dynamicColor = false,
                     ))
                 },
@@ -147,6 +158,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                         PresetThemes.any { it.id == id } || settings.customThemes.any { it.id == id }
                     } ?: "sakura"
                     vm.updateSettings(settings.copy(themeId = validId,
+                        orangeThemeId = null,
                         dynamicColor = themeRestorePreferences.getBoolean("dynamicColor", false)))
                 },
             )
@@ -171,13 +183,13 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                         Column {
                             Row(
                                 modifier = Modifier.fillMaxWidth()
-                                    .clickable { if (settings.themeId.startsWith("package:")) restorePreviousTheme() }
+                                    .clickable { selectNoPackageTheme() }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(
-                                    selected = !settings.themeId.startsWith("package:"),
-                                    onClick = { if (settings.themeId.startsWith("package:")) restorePreviousTheme() },
+                                    selected = settings.orangeThemeId == null && !settings.themeId.startsWith("package:"),
+                                    onClick = { selectNoPackageTheme() },
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Text("不启用主题包", style = MaterialTheme.typography.bodyMedium)
@@ -198,7 +210,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     RadioButton(
-                                        selected = settings.themeId == theme.id,
+                                        selected = settings.orangeThemeId == null && settings.themeId == theme.id,
                                         onClick = { selectPackageTheme(theme) },
                                     )
                                     Column(Modifier.weight(1f)) {
@@ -209,7 +221,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    if (settings.themeId == theme.id) {
+                                    if (settings.orangeThemeId == null && settings.themeId == theme.id) {
                                         Text(
                                             "使用中",
                                             style = MaterialTheme.typography.labelSmall,
@@ -218,7 +230,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                                     }
                                     TextButton(
                                         onClick = {
-                                            if (settings.themeId == theme.id) restorePreviousTheme()
+                                            if (settings.orangeThemeId == null && settings.themeId == theme.id) restorePreviousTheme()
                                             vm.deleteCustomTheme(theme.id)
                                         },
                                         contentPadding = PaddingValues(horizontal = 8.dp),
@@ -271,8 +283,8 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     PresetThemes.forEach { preset ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { vm.updateSettings(settings.copy(themeId = preset.id)) }) {
-                            Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(preset.standardLight.primary).then(if (settings.themeId == preset.id) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { vm.updateSettings(settings.copy(themeId = preset.id, orangeThemeId = null)) }) {
+                            Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(preset.standardLight.primary).then(if (settings.orangeThemeId == null && settings.themeId == preset.id) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)))
                             Spacer(Modifier.height(4.dp))
                             Text(text = preset.id, style = MaterialTheme.typography.labelSmall, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
@@ -295,7 +307,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                             editableCustomThemes.forEachIndexed { index, custom ->
                                 if (index > 0) { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
                                 val lightScheme = remember(custom) { custom.generateColorScheme(dark = false) }
-                                Row(modifier = Modifier.fillMaxWidth().clickable { vm.updateSettings(settings.copy(themeId = custom.id)) }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(modifier = Modifier.fillMaxWidth().clickable { vm.updateSettings(settings.copy(themeId = custom.id, orangeThemeId = null)) }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box {
                                         Box(Modifier.offset(x = 0.dp).size(20.dp).clip(CircleShape).background(lightScheme.primary).border(1.dp, MaterialTheme.colorScheme.surface, CircleShape))
                                         Box(Modifier.offset(x = 13.dp).size(20.dp).clip(CircleShape).background(lightScheme.secondary).border(1.dp, MaterialTheme.colorScheme.surface, CircleShape))
@@ -303,7 +315,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                                     }
                                     Spacer(Modifier.width(52.dp))
                                     Text(custom.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    if (settings.themeId == custom.id) {
+                                    if (settings.orangeThemeId == null && settings.themeId == custom.id) {
                                         Surface(shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)) {
                                             Text("当前", style = MaterialTheme.typography.labelSmall, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                         }

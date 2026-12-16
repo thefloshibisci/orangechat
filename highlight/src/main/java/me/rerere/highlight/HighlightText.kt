@@ -1,4 +1,4 @@
-﻿/*
+/*
  * 橘瓣 OrangeChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
@@ -40,6 +40,7 @@ fun HighlightText(
     language: String,
     modifier: Modifier = Modifier,
     colors: HighlightTextColorPalette = HighlightTextColorPalette.Default,
+    color: Color = Color.Unspecified,
     fontSize: TextUnit = 12.sp,
     fontFamily: FontFamily = FontFamily.Monospace,
     fontStyle: FontStyle = FontStyle.Normal,
@@ -76,6 +77,7 @@ fun HighlightText(
     Text(
         modifier = modifier,
         text = annotatedString,
+        color = color,
         fontSize = fontSize,
         fontFamily = fontFamily,
         fontStyle = fontStyle,

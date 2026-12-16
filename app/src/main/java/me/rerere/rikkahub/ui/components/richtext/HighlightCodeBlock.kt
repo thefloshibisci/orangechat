@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -243,7 +244,8 @@ fun HighlightCodeBlock(
                 }
                 else -> {
                     val textStyle = LocalTextStyle.current.merge(style).let { base ->
-                        if (orangeCode != null) base.copy(color = orangeCode.text) else base
+                        // 用户显式 chatTextColor（显式颜色）优先；否则普通 token 使用主题 code.text。
+                        if (orangeCode != null && base.color == Color.Unspecified) base.copy(color = orangeCode.text) else base
                     }
                     val codeLines = remember(code) { code.lines() }
                     val collapsedCode = remember(codeLines) { codeLines.take(COLLAPSE_LINES).joinToString("\n") }
@@ -345,6 +347,7 @@ private fun CodeBlockWithLineNumbersWrapped(
                         language = language,
                         fontSize = textStyle.fontSize,
                         lineHeight = textStyle.lineHeight,
+                        color = textStyle.color,
                         colors = colorPalette,
                         overflow = TextOverflow.Visible,
                         softWrap = true,
@@ -406,6 +409,7 @@ private fun CodeBlockDefault(
                 modifier = Modifier.animateContentSize(),
                 fontSize = textStyle.fontSize,
                 lineHeight = textStyle.lineHeight,
+                color = textStyle.color,
                 colors = colorPalette,
                 overflow = TextOverflow.Visible,
                 softWrap = autoWrap,

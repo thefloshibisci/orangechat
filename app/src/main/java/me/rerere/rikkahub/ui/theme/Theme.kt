@@ -21,6 +21,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -223,17 +224,34 @@ fun RikkahubTheme(
     val statusBarColorArgb = orangeMode.extended.statusBar.toArgb()
     val navigationBarColorArgb = orangeMode.extended.navigationBar.toArgb()
     val hasOrangeTheme = activeOrangeTheme != null
+    // v2 主题按 token 亮度决定图标明暗（允许浅色主题配深色状态栏等）；非 v2 保持上游的 !darkTheme。
+    fun barLuminance(argb: Int): Float {
+        val c = Color(argb)
+        return 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+    }
+    val statusBarLightIcons = if (hasOrangeTheme) barLuminance(statusBarColorArgb) > 0.5f else !darkTheme
+    val navigationBarLightIcons = if (hasOrangeTheme) barLuminance(navigationBarColorArgb) > 0.5f else !darkTheme
+    // 上游在非 v2 路径不写 window.statusBarColor/navigationBarColor（由 enableEdgeToEdge/系统决定）；
+    // 这里仅在 v2 生效时写入 token 颜色，并在退出 v2（切换回默认/旧主题）时把之前改过的窗口颜色恢复为透明。
+    val orangeBarsApplied = remember { mutableStateOf(false) }
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightStatusBars = statusBarLightIcons
+                isAppearanceLightNavigationBars = navigationBarLightIcons
             }
             @Suppress("DEPRECATION")
             run {
-                window.statusBarColor = if (hasOrangeTheme) statusBarColorArgb else android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = if (hasOrangeTheme) navigationBarColorArgb else android.graphics.Color.TRANSPARENT
+                if (hasOrangeTheme) {
+                    window.statusBarColor = statusBarColorArgb
+                    window.navigationBarColor = navigationBarColorArgb
+                    orangeBarsApplied.value = true
+                } else if (orangeBarsApplied.value) {
+                    window.statusBarColor = android.graphics.Color.TRANSPARENT
+                    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    orangeBarsApplied.value = false
+                }
             }
         }
     }

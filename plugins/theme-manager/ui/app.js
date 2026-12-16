@@ -12,6 +12,7 @@
     previewCanApply: false,
     previewMode: 'light',
     busy: false,
+    applying: false,
     initialized: false
   };
 
@@ -81,6 +82,7 @@
   /* ---------- 进度 ---------- */
   var PROGRESS_TEXT = {
     validating: '正在校验主题包（格式、版本兼容性、安全和体积检查）…',
+    importing: '正在导入主题包到隔离目录…',
     extracting: '正在解压并解析主题配置与素材…',
     installing: '正在写入隔离目录并原子替换…',
     completed: '安装完成',
@@ -222,16 +224,20 @@
 
   function previewZip() {
     if (state.busy) return;
+    state.busy = true;
     clearNotice();
     showProgress('请选择要预览的 OrangeChatTheme.zip（不会安装）…');
     callBridge('previewZip').then(function (res) {
+      state.busy = false;
+      hideProgress();
       if (!res || !res.ok) {
+        if (res && res.code === 'cancelled') { showNotice('info', res.message || '已取消选择 ZIP'); return; }
         showNotice('error', (res && res.message) || 'ZIP 预览失败');
         return;
       }
-      hideProgress();
       openPreview(res.preview, false, 'zip');
     }).catch(function (e) {
+      state.busy = false;
       hideProgress();
       showNotice('error', e.message || String(e));
     });
@@ -337,7 +343,9 @@
     var bgImage = bg.image ? assetUrl(model.assetBase, bg.image) : null;
     if (bgImage) {
       bgLayer.style.backgroundImage = 'url("' + bgImage + '")';
-      bgLayer.style.backgroundSize = bg.scale === 'fit' ? 'contain' : (bg.scale === 'fill' ? '100% 100%' : (bg.scale === 'none' ? 'auto' : 'cover'));
+      bgLayer.style.backgroundSize = bg.scale === 'fit' ? 'contain'
+      : (bg.scale === 'inside' ? 'contain'
+        : (bg.scale === 'fill' ? '100% 100%' : (bg.scale === 'none' ? 'auto' : 'cover')));
       bgLayer.style.backgroundPosition = alignToCss(bg.alignment);
       bgLayer.style.opacity = String(typeof bg.opacity === 'number' ? bg.opacity : 1);
       if (bg.blurRadiusDp && window.CSS && CSS.supports && CSS.supports('filter', 'blur(2px)')) {
@@ -402,7 +410,7 @@
 
     // AI：思考链
     var think = el('div', 'tm-mock-think');
-    think.style.background = cssColor(reasoning.background || '#f3ede8', reasoning.bgOpacity);
+    think.style.background = cssColor(reasoning.background || '#f3ede8');
     think.style.color = cssColor(reasoning.text || '#6b5b4f');
     think.style.borderRadius = px(reasoning.cornerRadiusDp, 12);
     if (reasoning.border) think.style.border = '1px solid ' + cssColor(reasoning.border);
@@ -500,6 +508,19 @@
       lBox.appendChild(lText);
       addRow(lBox);
     }
+    [['emptyChat', '聊天空状态插图（illustrations.emptyChat）'], ['emptySearch', '搜索空状态插图（illustrations.emptySearch）']].forEach(function (pair) {
+      if (!assets[pair[0]]) return;
+      var box = el('div', 'tm-mock-empty');
+      var img = document.createElement('img');
+      img.className = 'tm-mock-illus';
+      img.src = assets[pair[0]];
+      img.alt = pair[1];
+      box.appendChild(img);
+      var txt = el('div', '', pair[1]);
+      txt.style.color = cssColor(ext.textSecondary || '#7d746c');
+      box.appendChild(txt);
+      addRow(box);
+    });
 
     // 输入框
     var input = $('pvInput');
@@ -543,7 +564,17 @@
   });
   $('dialogOverlay').addEventListener('click', function (e) { if (e.target === $('dialogOverlay')) closeDialog(); });
 
+  /* 预览浮层盖住了主页面 #progress/#notice；应用失败/进行中的信息要显示在浮层内的 #pvNotice。 */
+  function setPreviewNotice(kind, text) {
+    var pv = $('pvNotice');
+    if (!pv || $('previewOverlay').hidden) return;
+    pv.className = 'tm-notice is-' + kind;
+    pv.textContent = text;
+    pv.hidden = false;
+  }
+
   function askApply(id, name) {
+    if (state.applying) return;
     showDialog(
       '应用主题「' + name + '」？',
       '将立即切换整套视觉：配色、聊天气泡、思考链、代码块、聊天背景、字体与插图。\n\n应用时会清理你之前手动调过的主题外观单点覆盖（气泡色/背景色/文字色/输入框色/圆角/透明度/字体选择等）；每个助手单独设置的头像/背景图、头像框、抽屉背景等个性化设置不受影响。\n\n之后可随时「恢复默认主题」回到原生默认外观。',
@@ -554,19 +585,28 @@
   }
 
   function doApply(id) {
+    if (state.applying) return;
+    state.applying = true;
+    setPreviewNotice('info', '正在应用主题并刷新界面…');
     showProgress('正在应用主题并刷新界面…');
     callBridge('apply', [id, { resetDisplayOverrides: true }]).then(function (res) {
+      state.applying = false;
       hideProgress();
       if (!res || !res.ok) {
-        showNotice('error', (res && res.message) || '应用主题失败');
+        var msg = (res && res.message) || '应用主题失败';
+        showNotice('error', msg);
+        setPreviewNotice('error', msg + '（当前主题未切换，可重试或关闭预览）');
         return;
       }
       closePreview();
       showNotice('success', (res.message || '已应用主题') + '。当前聊天界面已即时刷新。');
       return loadThemes();
     }).catch(function (e) {
+      state.applying = false;
       hideProgress();
-      showNotice('error', e.message || String(e));
+      var msg = e.message || String(e);
+      showNotice('error', msg);
+      setPreviewNotice('error', msg + '（当前主题未切换，可重试或关闭预览）');
     });
   }
 
@@ -632,6 +672,7 @@
     callBridge('importZip').then(function (res) {
       if (!res || !res.ok) {
         hideProgress();
+        if (res && res.code === 'cancelled') { showNotice('info', res.message || '已取消选择 ZIP'); return null; }
         showNotice('error', (res && res.message) || '导入失败');
         return null;
       }

@@ -474,15 +474,16 @@ await OrangeBridge.themes.restoreDefault();
 await OrangeBridge.themes.clearPreview();
 ```
 
-- 进度事件：`window.__orangeThemeProgress(stage)`，`stage` ∈ `validating` / `extracting` / `installing` / `completed` / `ready` / `""`；
+- 进度事件：`window.__orangeThemeProgress(stage)`，`stage` ∈ `validating` / `extracting` / `installing` / `completed` / `ready` / `""`；取消选 ZIP 时会收到 `""` 隐藏进度条；
 - 预览/素材模型见 `docs/ORANGE_THEME_NATIVE_API.md` 第 4 节；
 - **ZIP 只能由宿主用系统 SAF 选择器获取**：插件不能传路径、URI 或 base64 给宿主导入；
 - 主题素材（预览图、背景图、字体、插图）以只读受信 URL 提供：
   `https://theme.invalid/installed/<themeId>/<相对路径>` 与 `https://theme.invalid/preview/<token>/<相对路径>`；
   仅声明 `theme.manage` 的受信插件页可读，`manifest.json`/`theme.json` 等元数据不可读；插件无法访问真实文件路径；
+  `themeId` 必须是合法 id 且命中已加载主题、`token` 必须是当前 12 位预览 token；**只供给该主题 spec 实际引用且通过校验的素材**（未声明/未引用/hash 不符 → 404，R4）；声明 `theme.manage` 的插件 WebView 除 `theme.invalid` 外禁止加载任何 http(s) 子资源（离线，R4）；
 - 未声明 `theme.manage` 的插件调用这些方法会得到 `permission_denied`；
 - 导入只做校验并安装到应用私有隔离目录，不会自动切换；应用/删除/恢复默认均由宿主原子执行并校验；
-- 参考插件：`plugins/theme-manager`（打包：`python tools/build_theme_manager_plugin.py` → `build/theme-manager-plugin/theme-manager-1.0.0.zip`）。
+- 参考插件：`plugins/theme-manager`（打包：`python tools/build_theme_manager_plugin.py` → `release/theme-manager-plugin/theme-manager-1.0.2.zip`）。
 
 ---
 

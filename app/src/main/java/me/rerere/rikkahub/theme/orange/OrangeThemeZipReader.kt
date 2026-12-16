@@ -145,18 +145,34 @@ class OrangeThemeZipReader(
         if (!root.isDirectory) throw OrangeThemeFormatException("主题目录不存在")
         val rootPrefix = root.path + File.separator
         val extracted = linkedMapOf<String, ExtractedFile>()
+        var total = 0L
+        var count = 0
         root.walkTopDown().filter { it.isFile }.forEach { file ->
             val rel = file.relativeTo(root).invariantSeparatorsPath
             if (rel == INSTALL_META_NAME) return@forEach
-            if (rel != "manifest.json" && rel != "theme.json") {
-                if (!isAllowedFile(rel)) {
+            count++
+            if (count > MAX_ENTRIES) throw OrangeThemeFormatException("主题目录文件过多（超过 $MAX_ENTRIES 个）")
+            val canonical = file.canonicalPath
+            if (!canonical.startsWith(rootPrefix)) throw OrangeThemeFormatException("主题目录路径越界：$rel")
+            val isJson = rel == "manifest.json" || rel == "theme.json"
+            if (!isJson) {
+                val ext = file.extension.lowercase()
+                if (!isAllowedFile(rel) || ext !in ALLOWED_EXTENSIONS) {
                     throw OrangeThemeFormatException("主题目录包含不允许的文件：$rel")
                 }
-                val canonical = file.canonicalPath
-                if (!canonical.startsWith(rootPrefix)) throw OrangeThemeFormatException("主题目录路径越界：$rel")
-                if (file.length() > MAX_IMAGE_BYTES && file.extension.lowercase() !in FONT_EXT) {
-                    throw OrangeThemeFormatException("主题资源过大：$rel")
-                }
+            }
+            val limit = when {
+                isJson -> MAX_JSON_BYTES
+                file.extension.lowercase() in FONT_EXT -> MAX_FONT_BYTES
+                else -> MAX_IMAGE_BYTES
+            }
+            val length = file.length()
+            if (length > limit) {
+                throw OrangeThemeFormatException("主题资源过大：$rel（超过 ${limit / 1024} KB）")
+            }
+            total += length
+            if (total > MAX_TOTAL_BYTES) {
+                throw OrangeThemeFormatException("主题目录总大小超出限制（超过 ${MAX_TOTAL_BYTES / 1024 / 1024} MB）")
             }
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -167,7 +183,7 @@ class OrangeThemeZipReader(
                     digest.update(buffer, 0, read)
                 }
             }
-            extracted[rel] = ExtractedFile(rel, file.length(), digest.digest().joinToString("") { "%02x".format(it) })
+            extracted[rel] = ExtractedFile(rel, length, digest.digest().joinToString("") { "%02x".format(it) })
         }
         if ("manifest.json" !in extracted) throw OrangeThemeFormatException("主题目录缺少 manifest.json")
         if ("theme.json" !in extracted) throw OrangeThemeFormatException("主题目录缺少 theme.json")
@@ -222,11 +238,14 @@ class OrangeThemeZipReader(
         if (!ID_REGEX.matches(id)) {
             throw OrangeThemeFormatException("主题 id 不合法：$id（需匹配 [a-z0-9][a-z0-9._-]{1,63}）")
         }
+        if (id == OrangeThemeSpec.DEFAULT_THEME_ID) {
+            throw OrangeThemeFormatException("主题 id 不能使用保留名：${OrangeThemeSpec.DEFAULT_THEME_ID}")
+        }
         val name = required("name", 80)
         val version = required("version", 40)
         val author = str("author")?.takeIf { it.length <= 80 } ?: ""
         val description = str("description")?.takeIf { it.length <= 500 } ?: ""
-        val license = str("license")?.takeIf { it.length <= 120 } ?: ""
+        val license = str("license")?.takeIf { it.length <= MAX_LICENSE_CHARS } ?: ""
         val preview = str("preview")?.takeIf { it.isNotBlank() }?.also {
             if (!isAllowedPreview(it)) throw OrangeThemeFormatException("manifest.preview 指向了不允许的路径或类型：$it")
             if (it !in extracted) throw OrangeThemeFormatException("manifest.preview 指向的文件不存在：$it")
@@ -329,6 +348,10 @@ class OrangeThemeZipReader(
                 warnings += "$label 指向不允许的路径：$rel，已回退默认"
                 return null
             }
+            if (rel !in declared) {
+                warnings += "$label 引用了未在 manifest.resources 中声明的素材：$rel，已回退默认"
+                return null
+            }
             if (rel !in extracted) {
                 warnings += "$label 素材缺失：$rel，已回退默认"
                 return null
@@ -337,8 +360,22 @@ class OrangeThemeZipReader(
             return rel
         }
 
+        /** 与 [resolveResource] 相同，但额外要求是图片扩展名（背景图/插图不能指向字体等非图片素材）。 */
+        fun resolveImage(rel: String?, label: String): String? {
+            val resolved = resolveResource(rel, label) ?: return null
+            if (resolved.substringAfterLast('.', "").lowercase() !in IMAGE_EXT) {
+                warnings += "$label 必须是图片素材（png/jpg/jpeg/webp/gif）：$resolved，已回退默认"
+                return null
+            }
+            return resolved
+        }
+
         // 顶层可选字段
-        val themeName = (root["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() && it.length <= 80 }
+        val rawThemeName = (root["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (rawThemeName != null && rawThemeName.isNotBlank() && rawThemeName.length > 80) {
+            warnings += "theme.json.name 超过 80 字符，已回退 manifest.name"
+        }
+        val themeName = rawThemeName?.takeIf { it.isNotBlank() && it.length <= 80 }
             ?: manifest.name
         val themeId = (root["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (themeId != null && themeId != manifest.id) {
@@ -383,10 +420,10 @@ class OrangeThemeZipReader(
         // 插画
         val illBag = Bag(root["illustrations"] as? JsonObject, "illustrations", warnings)
         val illustrations = OrangeIllustrationTokens(
-            emptyState = resolveResource(illBag.string("emptyState", ""), "illustrations.emptyState"),
-            emptyChat = resolveResource(illBag.string("emptyChat", ""), "illustrations.emptyChat"),
-            emptySearch = resolveResource(illBag.string("emptySearch", ""), "illustrations.emptySearch"),
-            loading = resolveResource(illBag.string("loading", ""), "illustrations.loading"),
+            emptyState = resolveImage(illBag.string("emptyState", ""), "illustrations.emptyState"),
+            emptyChat = resolveImage(illBag.string("emptyChat", ""), "illustrations.emptyChat"),
+            emptySearch = resolveImage(illBag.string("emptySearch", ""), "illustrations.emptySearch"),
+            loading = resolveImage(illBag.string("loading", ""), "illustrations.loading"),
         )
 
         // 颜色：Material 角色，按 light/dark 各自覆盖
@@ -401,16 +438,15 @@ class OrangeThemeZipReader(
             scheme = lightScheme,
             default = defaults.light,
             root = root, rootDir = rootDir, extracted = extracted, declared = declared,
-            warnings = warnings, resolveResource = ::resolveResource,
+            warnings = warnings, resolveImage = ::resolveImage,
         )
         val dark = parseMode(
             dark = true,
             scheme = darkScheme,
             default = defaults.dark,
             root = root, rootDir = rootDir, extracted = extracted, declared = declared,
-            warnings = warnings, resolveResource = ::resolveResource,
+            warnings = warnings, resolveImage = ::resolveImage,
         )
-
         val previewRel = manifest.preview?.let { rel ->
             if (rel in invalidResources) null else rel
         }
@@ -443,7 +479,7 @@ class OrangeThemeZipReader(
         extracted: Map<String, ExtractedFile>,
         declared: Map<String, OrangeThemeManifest.OrangeThemeResourceDecl>,
         warnings: MutableList<String>,
-        resolveResource: (String?, String) -> String?,
+        resolveImage: (String?, String) -> String?,
     ): OrangeModeTokens {
         val mode = if (dark) "dark" else "light"
         val extendedJson = (root["extended"] as? JsonObject)?.let { modeJson(it, dark) }
@@ -555,7 +591,7 @@ class OrangeThemeZipReader(
         // chatBackground
         val bgBag = Bag((root["chatBackground"] as? JsonObject)?.let { modeJson(it, dark) }, "chatBackground.$mode", warnings)
         val bd = default.chatBackground
-        val bgImageRel = resolveResource(bgBag.string("image", ""), "chatBackground.$mode.image")
+        val bgImageRel = resolveImage(bgBag.string("image", ""), "chatBackground.$mode.image")
         val scale = when (bgBag.string("scale", "")?.lowercase()) {
             null, "" -> bd.scale
             "crop" -> OrangeBackgroundScale.CROP
@@ -801,6 +837,8 @@ class OrangeThemeZipReader(
         const val MAX_JSON_BYTES = 512L * 1024
         const val MAX_FONT_BYTES = 12L * 1024 * 1024
         const val MAX_IMAGE_BYTES = 8L * 1024 * 1024
+        /** manifest.license 上限；演示/自定义构建脚本的 OFL 说明（126/199 字符）需完整保留。 */
+        const val MAX_LICENSE_CHARS = 300
 
         private val ALLOWED_EXTENSIONS = setOf("json", "ttf", "otf", "png", "jpg", "jpeg", "webp", "gif")
         private val ID_REGEX = Regex("[a-z0-9][a-z0-9._-]{1,63}")

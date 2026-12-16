@@ -93,7 +93,7 @@ internal fun OrangeThemeImportSection() {
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                "导入 OrangeChatTheme.zip：整套配色、聊天气泡、思考链、代码块、聊天背景、字体与插图。旧版 JSON 主题包入口仍可继续使用。",
+                "导入 OrangeChatTheme.zip：整套配色、聊天气泡、思考链、代码块、聊天背景、字体与插图。旧版 JSON 主题包入口仍可继续使用；选择旧预设/旧主题包会自动退出当前 v2 主题包。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -124,11 +124,14 @@ internal fun OrangeThemeImportSection() {
                     },
                 ) { Text("打开主题管理") }
             }
-            if (state.activeSpec != null) {
+            if (state.activeSpec != null || !state.activeWarning.isNullOrBlank()) {
                 TextButton(
                     onClick = {
                         scope.launch {
-                            val result = manager.restoreDefault()
+                            val result = runCatching { manager.restoreDefault() }
+                                .getOrElse { error ->
+                                    OrangeThemeOpResult(ok = false, code = "unexpected", message = error.message ?: "恢复默认失败")
+                                }
                             Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
                         }
                     },
@@ -180,7 +183,10 @@ internal fun OrangeThemeImportSection() {
                     pendingResult = null
                     if (id != null) {
                         scope.launch {
-                            val applied = manager.apply(id)
+                            val applied = runCatching { manager.apply(id) }
+                                .getOrElse { error ->
+                                    OrangeThemeOpResult(ok = false, code = "unexpected", message = error.message ?: "应用主题失败")
+                                }
                             Toast.makeText(context, applied.message, Toast.LENGTH_SHORT).show()
                         }
                     }

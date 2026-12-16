@@ -234,7 +234,7 @@ fun SettingDisplayThemePage(vm: SettingVM = koinViewModel()) {
                             PresetThemeButtonGroup(
                                 themeId = settings.themeId,
                                 modifier = Modifier.fillMaxWidth(),
-                                onChangeTheme = { vm.updateSettings(settings.copy(themeId = it)) }
+                                onChangeTheme = { vm.updateSettings(settings.copy(themeId = it, orangeThemeId = null)) }
                             )
                         }
                     }

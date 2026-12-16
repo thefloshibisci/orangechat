@@ -8,7 +8,7 @@ OrangeChatTheme v2 是**纯声明式主题包**（`OrangeChatTheme.zip`）：一
 
 - 演示包：`release/orangechat-themes/sunset-citrus-1.0.0.zip`（完整）与 `mint-morning-1.0.0.zip`（无自定义字体的轻量示例）
 - 生成脚本：`tools/build_demo_theme_packages.py`（自绘素材 + OFL 字体）
-- 插件：`plugins/theme-manager` → `release/theme-manager-plugin/theme-manager-1.0.1.zip`
+- 插件：`plugins/theme-manager` → `release/theme-manager-plugin/theme-manager-1.0.2.zip`
 
 ---
 
@@ -19,7 +19,7 @@ OrangeChatTheme v2 是**纯声明式主题包**（`OrangeChatTheme.zip`）：一
 ```
 manifest.json                       # 必需，包清单（根目录）
 theme.json                          # 必需，主题 token（根目录）
-preview.png                         # 可选，清单预览图（根目录 preview.(png|jpg|jpeg|webp)）
+preview.png                         # 可选，清单预览图（根目录 preview.(png|jpg|jpeg|webp|gif)）
 fonts/<name>.ttf | .otf             # 可选，字体
 backgrounds/<name>.png|jpg|jpeg|webp|gif
 illustrations/<name>.png|jpg|jpeg|webp|gif
@@ -85,8 +85,8 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 | `version` | string | ✅ | 1..40 字符（建议 semver，如 `1.0.0`） |
 | `author` | string | — | ≤80 字符 |
 | `description` | string | — | ≤500 字符 |
-| `license` | string | — | ≤120 字符；建议写明主题配置/素材与字体许可（字体 OFL 原文随分发包附带） |
-| `preview` | string | — | 根目录 `preview.(png\|jpg\|jpeg\|webp)`，必须真实存在，否则导入失败 |
+| `license` | string | — | ≤300 字符；建议写明主题配置/素材与字体许可（字体 OFL 原文随分发包附带）。超过 300 时置空 |
+| `preview` | string | — | 根目录 `preview.(png\|jpg\|jpeg\|webp\|gif)`，必须真实存在且已声明/校验通过，否则导入失败或预览置空 |
 | `compatibility.minAppVersion` | semver | — | 低于当前橙瓣版本 → 拒绝安装 |
 | `compatibility.maxAppVersion` | semver | — | 当前版本高于它 → 拒绝安装 |
 | `resources[]` | array | — | 见下 |
@@ -197,7 +197,7 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 | `cornerRadiusDp` | 0..48，默认 16 | 气泡圆角（主题应用时 `bubbleCornerRadius` 被重置为 16 → 用主题值；用户之后可拖动滑块覆盖） |
 | `opacity` | 0..1，默认 1 | 气泡整体底色透明度（用户把"气泡透明度"滑块调离 0 后用用户值） |
 
-优先级：`displaySetting.userBubbleColor/assistantBubbleColor`（用户显式单点覆盖，非空时）> 主题 `bubbles` > Material 角色默认。助手/用户气泡背景图（`userBubbleImagePath`/`assistantBubbleImagePath`）与头像框仍按原逻辑生效。
+优先级：`displaySetting.userBubbleColor/assistantBubbleColor`（用户显式单点覆盖，非空时）> 主题 `bubbles` > Material 角色默认。**注意（R4 审查后如实说明）**：当前实现中一旦用户显式设置了该侧气泡颜色，该侧气泡会整体回退原气泡样式（圆角/边框/阴影/文字色/透明度也一起回退），而不是只替换颜色；清除该覆盖（或重新应用主题）即可恢复整套主题气泡。助手/用户气泡背景图（`userBubbleImagePath`/`assistantBubbleImagePath`）与头像框仍按原逻辑生效。主题 `cornerRadiusDp`/`opacity` 仅在用户对应滑块为默认哨兵（圆角=16、透明度=0）时生效；用户之后调到其它值即用用户值。
 
 ### 3.4 `reasoning` — 思考链
 
@@ -211,14 +211,14 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 | `cornerRadiusDp` | 0..48，默认 16 | 卡片圆角 |
 | `opacity` | 0..1，默认 1 | 容器不透明度（与背景 alpha 相乘；用户"思考链透明度"滑块 >0 时用用户值） |
 
-工具调用步骤渲染在思考链时间线内，继承该容器；工具错误文字色取 `toolCall.error`。用户显式 `thinkingBubbleColor` 仍优先于主题。
+工具调用步骤渲染在思考链时间线内，继承该容器；工具错误文字色取 `toolCall.error`。用户显式 `thinkingBubbleColor` 仍优先于主题；与气泡同理，显式设置该颜色后思考链整体回退原样式（圆角/边框/文字色/透明度也回退），并非只替换颜色；用户"思考链透明度"滑块默认 0（哨兵）时才用主题 `opacity`。
 
 ### 3.5 `code` — 代码块与语法高亮
 
 | 字段 | 说明 |
 | --- | --- |
 | `background` | 代码块底色 |
-| `text` | 代码默认文字色 / 头部文字色 |
+| `text` | 代码普通 token（标识符/空白等）文字色；**显式 `chatTextColor` 优先**（R4：经 `HighlightText(color=…)` 真正生效；头部语言标签/操作图标仍用 Material `onSurfaceVariant`） |
 | `border` | 代码块边框色（1dp） |
 | `headerBackground` | 代码块头部（语言标签/复制等操作栏）底色 |
 | `syntax` | 15 个语法色：`keyword` `string` `number` `comment` `function` `operator` `punctuation` `className` `property` `boolean` `variable` `tag` `attrName` `attrValue` `fallback` |
@@ -240,12 +240,14 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 
 `text`、`background`、`border`。接入 `RichChatCards` 的 `themedInteractionColors()`：互动玻璃卡片（`InteractionGlass`）、通话记录卡片、礼物/红包面板等的渐变底色、正文与强调色。未启用主题包时回退内置 sakura/lavender/ice 三套色板。
 
+**覆盖范围（R4 审查后如实说明）**：原生接入目前限于 `RichChatCards.kt` 内这些互动卡；`InteractionGiftDesign.kt`、`ChatMessageAudioBubbles.kt`、`GlassCallPanel.kt`、`VideoCallPage.kt`、`CallHistoryPage.kt` 里直接调用旧 `interactionColors()` 的少数专用界面（语音/视频通话中面板、通话历史、部分礼物动效）仍使用旧色板，暗色 v2 主题下这些专用界面可能出现浅色卡片；`special.border` 也尚未用于 `RichChatCards` 中硬编码白色描边的两类卡片。属已知限制，见 §6。
+
 ### 3.9 `chatBackground` — 聊天背景
 
 | 字段 | 范围 / 默认 | 说明 |
 | --- | --- | --- |
 | `color` | 颜色，可空；默认 null | 纯色底层；null → `scheme.background` |
-| `image` | 素材路径（`backgrounds/…` 或 `assets/…`），可空 | 背景图；必须在 `manifest.resources` 中声明且校验通过 |
+| `image` | 素材路径（`backgrounds/…` 或 `assets/…`，必须是图片扩展名），可空 | 背景图；必须在 `manifest.resources` 中声明且校验通过，否则 warning + 回退纯色/默认 |
 | `scale` | `crop`（默认） / `fit` / `fill` / `inside` / `none` | 映射 Compose `ContentScale`（`fill`→`FillBounds`） |
 | `alignment` | `center`（默认） / `top` / `bottom` / `start`（`left`） / `end`（`right`） / `top_start`（`topstart`/`top-left`） / `top_end` / `bottom_start` / `bottom_end` | 图片对齐 |
 | `opacity` | 0..1，默认 1 | 背景图透明度 |
@@ -254,17 +256,19 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 
 **显示优先级**：助手单独背景图（`assistant.background`，且**本地文件存在/可用**、非滚动截屏中）> 用户显式 `chatBackgroundColor` > 主题 `chatBackground` > 页面底色。若 `assistant.background` 是失效的本地路径（例如恢复旧备份或换应用包名后绝对路径不存在），会自动跳过该助手背景并让位给主题/纯色背景（`isAssistantBackgroundUsable`；真机 R3），不会"吞掉"主题背景；网络图/content URI/未知格式仍按原逻辑优先。v2 主题生效时不再绘制旧 `pearltide` 预设自带背景图。助手背景图的透明度/渐变逻辑保持不变。
 
+**边界（R4 审查）**：滚动长图合成窗口（MIUI `LocalScrollCaptureInProgress`）内不绘制任何背景图（助手/主题/pearltide），只保留纯色底层，避免长图合成重复叠图；`blurRadiusDp` 仅 Android 12+ 生效、低版本忽略。**已知限制**：`GLASS`/`TRANSLUCENT` 材质 + 开启"实时气泡模糊"时，气泡背后的模糊取样层只包含 `baseColor`/`assistant.background`（不含主题背景图与 overlay），因此该模式下气泡边缘会模糊到主题底色而非主题背景插画；`FLAT` 模式（默认）不受影响。
+
 ### 3.10 `typography` — 主/次字体
 
 | 字段 | 说明 |
 | --- | --- |
-| `mainFont` | 主字体相对路径（`fonts/x.ttf` 或 `assets/x.ttf`），可空；需在 `manifest.resources` 中声明 |
-| `secondaryFont` | 次字体路径，可空（缺省回退主字体 / 系统默认） |
-| `scale` | 0.5..2.0，默认 1.0；对 Material Typography 16 个文本样式字号/行高按比例缩放 |
+| `mainFont` | 主字体相对路径（仅 `fonts/x.ttf` / `fonts/x.otf`；`assets/` 只允许图片），可空；需在 `manifest.resources` 中声明 | 
+| `secondaryFont` | 次字体路径，可空（缺省回退主字体 / 系统默认；只有次字体时 label 用次字体，正文保持系统默认） | 
+| `scale` | 0.5..2.0，默认 1.0；对 Material Typography **全部 30 个文本样式**（15 个标准 + 15 个 `*Emphasized`）字号/行高按比例缩放，**不依赖字体是否存在** |
 
-字体通过 `FontFamily(Font(File))` 加载，加载失败 → warning + 回退系统默认字体。接入点：
+字体通过 `FontFamily(Font(File))` 加载；加载前校验字体文件魔数（TTF/OTF/TTC），空壳/非字体字节 → warning + 回退系统默认字体；运行时加载失败同样 warning。接入点：
 
-- Material `Typography`：主字体 → display/headline/title/body；次字体 → label 类（按钮、标签）；`scale` 同步缩放。
+- Material `Typography`：主字体 → display/headline/title/body（含 Emphasized）；次字体 → label 类（含 Emphasized）；`scale` 同步缩放；只有次字体时也生效。
 - 聊天消息正文（`ChatMessage`）：用户未显式选字体（`chatFontFamily == DEFAULT`，或 CUSTOM 但文件失效）时使用主题 `mainFont`；显式 SERIF / MONOSPACE / 有效 CUSTOM 仍优先。
 - 插件预览页通过 `@font-face` 使用同一字体文件。
 
@@ -295,6 +299,9 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 4. `LocalOrangeThemeSpec` / `LocalOrangeModeTokens` 下发给组件（气泡、思考链、代码、引用、输入框、背景、插图、状态栏、共享 surface 角色）。
 5. `dynamicColor` 被忽略（应用主题时已置 false）；旧 `themeId` / v1 `customThemes` 仍保留在设置里但不参与 v2 生效时的绘制。
 6. `orangeThemeId` 为空 / 主题损坏 → **完全回到原有逻辑**（预设主题 / 动态取色 / v1 包 / 自定义取色），不改动任何旧设置。
+7. **退出 v2 的旧入口（R4 修复）**：在「设置→主题」选择旧预设/自定义主题/旧版 v1 主题包、在旧主题选择页切换、或应用插件 Web UI 主题包时，都会同时把 `orangeThemeId = null`（等于退出 v2）；「使用中」标记也只在这些入口且 `orangeThemeId == null` 时高亮，避免"选了没反应/旧主题仍显示使用中"。
+8. **显式文字色覆盖**：`chatTextColor` 同时作用于正文、引用块与代码块（R4 修复：普通 token/引用文字尊重已指定的 `LocalTextStyle.color`，不再被主题 `quote.text`/`code.text` 覆盖）；`globalTextColor` 仅改写 Material scheme 的 `onSurface*`，不会改写气泡/引用/代码等 v2 专用 token（需要整体改色请用主题 token 或先清 `globalTextColor`）。
+9. **字体加载前/首帧**：`OrangeThemeManager` 首次扫描异步进行；`OrangeThemeUiState.registryLoaded=false` 时不产生"主题不存在/已损坏"假警告（R4 修复）。首帧仍可能短暂显示旧预设再切到 v2 主题（启动瞬间 1~2 帧，属已知限制）。
 
 **应用 v2 主题（`apply(id)`，默认 `resetDisplayOverrides = true`）**会：
 
@@ -321,13 +328,13 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 | 数值越界（如 `cornerRadiusDp: 999`、`opacity: 5`） | warning + 该字段回退默认 |
 | 枚举值非法（`scale`/`alignment`/`appearance`） | warning + 回退默认 |
 | `manifest.resources` 的 `bytes`/`sha256` 与实际不符 | warning；该资源视为不可用：被引用的背景图/字体/插图等回退默认，`preview` 置空 |
-| `theme.json` 引用了缺失/未声明/不在白名单的素材 | warning + 该引用回退默认（不阻断导入） |
-| ZIP 中存在未在 `manifest.resources` 声明的额外文件 | warning（列名）；解压后不使用，不会进入素材供给白名单 |
+| `theme.json` 引用了缺失/未声明/不在白名单的素材 | warning + 该引用回退默认（不阻断导入）。**R4 起未在 `manifest.resources` 声明的文件即使存在于 ZIP 中也不会被引用**（`resolveResource` 检查 declared），背景图/插图还会检查必须是图片扩展名（`resolveImage`） |
+| ZIP 中存在未在 `manifest.resources` 声明的额外文件 | warning（列名）；解压后不使用，不会进入素材供给白名单（`theme.invalid` 只提供 **spec 实际引用且通过校验** 的素材：preview/主次字体/插图/浅深色聊天背景；R4 修复前可能被任意白名单文件供给） |
 | manifest 声明了但 ZIP 中不存在的资源 | **结构错误**（manifest 不自洽）→ 拒绝导入 |
 | `theme.json.id` 与 manifest.id 不一致 | 结构错误 → 拒绝导入 |
 | JSON 重复键 / 非法 JSON / 未知顶层结构错误 | 拒绝导入（`invalid_package`） |
-| 已安装主题目录在磁盘上损坏/被删，但 `orangeThemeId` 仍指向它 | 启动/切换时该主题不可用：`activeSpec=null`、`activeId=null`、`activeWarning` 提示，`RikkahubTheme` 自动回退内置默认主题；**不自动改写**用户的 `orangeThemeId`（修好目录/重新安装后可恢复；用户重新应用或删除时清理）；`apply(id)` 返回 `not_found` |
-| 安装/更新过程中失败（IO、校验） | 暂存目录清理；同名旧主题保留（先改名备份，失败回滚）；设置不变；返回 `code` + 中文 `message` |
+| 已安装主题目录在磁盘上损坏/被删，但 `orangeThemeId` 仍指向它 | 启动/切换时该主题不可用：`activeSpec=null`、`activeId=null`、`activeWarning` 提示，`RikkahubTheme` 自动回退内置默认主题；**不自动改写**用户的 `orangeThemeId`（修好目录/重新安装后可恢复；用户重新应用或删除时清理）；`apply(id)` 会**重新校验磁盘**，损坏/缺失返回 `not_found` 并刷新注册表/发出 warning（R4 修复；旧实现只信内存缓存） |
+| 安装/更新过程中失败（IO、校验） | 暂存目录清理；同名旧主题保留（先改名备份，失败回滚）；设置不变；返回 `code` + 中文 `message`；更新采用"旧目录→`.backup-*`、暂存→正式目录"的尽量原子替换，进程被杀后下次启动会恢复仍是合法主题的备份或清理残留暂存（R4 新增） |
 | 字体验证通过但运行时加载失败 | warning + 回退系统字体，其余主题照常生效 |
 
 所有 warning 都会在导入结果、已安装主题详情、主题管理插件预览中展示。
@@ -339,20 +346,20 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 | 区域 / token | 状态 | 位置 |
 | --- | --- | --- |
 | Material 配色（36 角色）+ `primary`/文字色显式覆盖 | ✅ | `ui/theme/Theme.kt` → `RikkahubTheme` |
-| Material `Typography`（主/次字体 + scale） | ✅ | `buildOrangeTypography` in `theme/orange/OrangeThemeLocals.kt` |
+| Material `Typography`（主/次字体 + scale，30 个样式含 Emphasized） | ✅ | `buildOrangeTypography` in `theme/orange/OrangeThemeLocals.kt`（R4 补齐 Emphasized/仅次字体/无字体 scale） |
 | Material `Shapes` | ✅ | `Theme.kt`（`spec.shapes.toShapes()`） |
 | 气泡：背景/文字/边框/阴影/圆角/透明度 | ✅ | `ChatMessageBubbles.kt` + `ChatMessageBubbleSurface.kt`（FLAT、GLASS、气泡背景图分支均支持主题描边/阴影；文字色经 `LocalContentColor`） |
 | 思考链：背景/文字/标题/边框/圆角/透明度 | ✅ | `ChainOfThought.kt` |
-| 代码块：背景/边框/头部/文字/15 语法色 | ✅ | `HighlightCodeBlock.kt` + `OrangeThemeDefaults.syntaxPalette` |
+| 代码块：背景/边框/头部/文字/15 语法色 | ✅ | `HighlightCodeBlock.kt` + `HighlightText(color=…)` + `OrangeThemeDefaults.syntaxPalette`（R4：普通 token 真正使用 `code.text`；显式 `chatTextColor` 优先） |
 | 引用块：背景/左条/文字 | ✅ | `MarkdownNew.kt` `HtmlBlockquote` |
-| 输入框：背景/边框/文字/占位符/光标 | ✅ | `ChatInput.kt` |
+| 输入框：背景/边框/文字/占位符/光标 | ✅ / ⚠️ | `ChatInput.kt`：背景/文字/占位符/光标全模式生效；**边框 `inputBorder` 仅在 `GLASS`/`TRANSLUCENT` 材质模式绘制**（`useMaterialBorder`），默认 `FLAT` 模式不绘制主题边框 |
 | 聊天背景图/纯色/透明度/遮罩/模糊/对齐 | ✅ | `Background.kt`（助手背景图 > 用户纯色 > 主题） |
-| 特殊消息互动卡片 | ✅ | `RichChatCards.kt` `themedInteractionColors`（通话卡/礼物/红包/互动玻璃卡等） |
+| 特殊消息互动卡片 | ⚠️ 部分 | `RichChatCards.kt` `themedInteractionColors`（互动玻璃卡/通话汇总卡/礼物/红包等）；`InteractionGiftDesign`、`ChatMessageAudioBubbles`、`GlassCallPanel`、`VideoCallPage`、`CallHistoryPage` 中仍直接调用旧 `interactionColors()` 的专用界面未全部接槽；`special.border` 未用于硬编码白边的卡片 |
 | 工具错误文字色 `toolCall.error` | ✅ | `ChatMessageTools.kt` |
 | 空状态插图 `illustrations.emptyState` | ✅ | `ExtensionEmptyState`（`ExtensionContent.kt`） |
 | 加载插图/GIF `illustrations.loading` | ✅ | `RabbitLoadingIndicator`（`RabbitLoading.kt`） |
 | 聊天正文主字体 | ✅ | `ChatMessage.kt`（未显式选字体时） |
-| 状态栏/导航栏颜色 | ⚠️ 部分 | `< Android 15` 生效；Android 15+ 系统强制 edge-to-edge，状态栏/导航栏由内容透出，颜色 token 不再直接生效（图标明暗仍按主题模式设置） |
+| 状态栏/导航栏颜色 | ⚠️ 部分 | `< Android 15` 生效；Android 15+ 系统强制 edge-to-edge，颜色 token 被系统忽略。图标明暗：v2 按对应 bar token 亮度判断（R4 修复，允许浅色主题配深色栏），非 v2 保持上游 `!darkTheme`；仅在 v2 生效时写 `window.statusBarColor/navigationBarColor`，退出 v2 时恢复透明，避免影响未启用 v2 的页面（R4） |
 | `extended` 卡片/选中/阴影/次要文字 | ✅（经共享 `PackageSurfaceTokens` 的现有消费方） | `Theme.kt` |
 | `extended.menuBackground` / `dialogBackground` / `divider` / `timestampText` / `textPrimary` | ◻️ 协议值已解析（预览呈现），原生组件目前用 Material 角色/原逻辑，未逐一把它们改接 | — |
 | `reasoning.collapsedBackground` / `expandedBackground` | ◻️ 协议保留（原生折叠/展开共用 `background`） | — |
@@ -365,10 +372,15 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 
 1. `appearance: light/dark` 不锁定 App 明暗模式；主题始终按 App 当前模式取 `light`/`dark` token。
 2. Android 15+（targetSdk 37）系统强制 edge-to-edge，`window.statusBarColor/navigationBarColor` 被系统忽略；主题状态栏/导航栏色仅在旧系统上可见。
-3. 若用户把 `materialMode` 设为 `TRANSLUCENT`/`GLASS`，气泡与思考链仍应用主题底色/描边，但材质叠加（半透明底/玻璃高光）会改变最终观感；主题不重置 `materialMode`。
-4. 每助手自定义背景图/头像/头像框、抽屉背景等个性化设置始终优先/保留，主题不会覆盖它们。
-5. v2 主题不改变旧 v1 主题包/预设/自定义取色的任何行为；旧 `themeId` 字段在 v2 生效期间仅保留不消费。
-6. 主题素材仅经原生管理器和受信桥接 URL 提供，不暴露真实文件路径；插件无法读取任意路径。
+3. 若用户把 `materialMode` 设为 `TRANSLUCENT`/`GLASS`，气泡与思考链仍应用主题底色/描边，但材质叠加（半透明底/玻璃高光）会改变最终观感；主题不重置 `materialMode`。此外开启"实时气泡模糊"（`chatBubbleRealtimeBlur`，仅 GLASS）时，实时模糊取样片段只包含 `baseColor`/`assistant.background`，**不含主题背景图/overlay**，气泡边缘会模糊到主题底色而非插画。
+4. 每助手自定义背景图/头像/头像框、抽屉背景等个性化设置始终优先/保留，主题不会覆盖它们；**有效**的助手单独背景图优先于主题背景（失效本地路径会自动跳过，R3）。
+5. v2 主题不改变旧 v1 主题包/预设/自定义取色的任何行为；选择旧预设/旧主题包/插件 Web UI 主题时会自动退出 v2（清 `orangeThemeId`，R4）。旧 `themeId` 在 v2 生效期间仅保留不消费。
+6. 主题素材仅经原生管理器和受信桥接 URL 提供（仅 spec 实际引用且通过校验的素材；主题 id 正则 + 预览 token 正则 + canonical 路径三重校验），不暴露真实文件路径；声明 `theme.manage` 的插件 WebView 除 `theme.invalid` 外禁止 http(s) 子资源；插件无法读取任意路径（R4 加固）。
+7. 用户显式气泡颜色/思考链颜色会让该区域整体回退原样式（见 §3.3/§3.4），不是只换颜色。
+8. `special` 只覆盖 `RichChatCards` 的互动卡；少数通话/礼物动效专用界面仍用旧色板（见 §3.8）。输入框 `inputBorder` 仅 GLASS/TRANSLUCENT 模式生效。
+9. `globalTextColor` 只改写 Material `onSurface*`，不能覆盖 v2 气泡/引用/代码专用 token；AMOLED 纯黑只改写 scheme `background/surface`，不会覆盖主题 `chatBackground.color` 或其它扩展 token。
+10. 启动首帧可能短暂显示旧主题再切到 v2（管理器异步扫描）；`registryLoaded=false` 期间不再出现假警告（R4），但闪烁未消除。`state` 首次加载与字体加载在主线程之外完成。
+11. 运行时 `GIF/插图损坏但文件存在` 时可能解码为空（无默认兔子回退）；极少见。
 
 ---
 
@@ -421,4 +433,4 @@ python tools/build_theme_from_image.py --light my-light.jpg [--dark my-dark.jpg]
 # 输出 release/custom-themes/<slug>-<version>.zip + previews/<slug>-preview.png
 ```
 
-工具会规范化用户图片（EXIF 旋转、长边 ≤1920、JPEG ≤8MB）、生成预览海报、把图片写入 `backgrounds/` 并在 `manifest.resources` 中登记 bytes/sha256；配色/气泡/思考链/代码/引用/输入框等沿用 `--base`（`sunset` 暖色或 `mint` 薄荷）预设；`--no-fonts` 不打包站酷字体，`--keep-illustrations` 才保留演示插图。也可以直接把图片与风格需求发给模型，由模型生成 ZIP 并调整 `colors`/`extended`。只使用你有权使用的图片；`manifest.license` 会注明背景图由主题作者提供。
+工具会规范化用户图片（EXIF 旋转、长边 ≤1920、JPEG ≤8MB）、生成预览海报、把图片写入 `backgrounds/` 并在 `manifest.resources` 中登记 bytes/sha256；配色/气泡/思考链/代码/引用/输入框等沿用 `--base`（`sunset` 暖色或 `mint` 薄荷）预设；`--no-fonts` 不打包站酷字体。演示插图/加载 GIF 属于演示主题素材，**自定义包不会包含也不引用它们**。脚本会校验 `--name`（1..80 非空）、`--id`（末尾点段也必须是合法文件名段，且拒绝保留 id `orangechat.default`）、`--version`（1..40，字母数字 `._+-`）、`--scale`/`--alignment` 枚举。也可以直接把图片与风格需求发给模型，由模型生成 ZIP 并调整 `colors`/`extended`。只使用你有权使用的图片；`manifest.license` 会注明背景图由主题作者提供。
