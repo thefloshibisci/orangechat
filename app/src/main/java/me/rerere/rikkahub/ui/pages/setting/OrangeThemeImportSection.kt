@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.plugin.manager.PluginManager
 import me.rerere.rikkahub.theme.orange.OrangeThemeManager
 import me.rerere.rikkahub.theme.orange.OrangeThemeOpResult
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -42,6 +43,27 @@ import org.koin.compose.koinInject
 
 private const val THEME_MANAGER_PLUGIN_ID = "com.watermelonchat.theme.manager"
 private const val THEME_MANAGER_ENTRY = "ui/index.html"
+
+private const val LEGACY_THEME_MANAGER_ID = "com.orangechat.theme.manager"
+
+internal enum class ThemeManagerAction(val hint: String?) {
+    OPEN(null),
+    ENABLE("请在插件管理中启用新版主题管理插件。"),
+    MIGRATE("已安装旧版主题管理。请在插件管理中导入并启用 theme-manager-1.1.0.zip，确认可用后再移除旧版。"),
+    INSTALL("请在插件管理中导入并启用 theme-manager-1.1.0.zip。"),
+    REINSTALL("新版主题管理插件加载失败，请在插件管理中重新导入 theme-manager-1.1.0.zip。"),
+}
+
+internal fun themeManagerAction(
+    installed: Map<String, Boolean>,
+    loadFailed: Boolean = false,
+): ThemeManagerAction = when {
+    THEME_MANAGER_PLUGIN_ID in installed && loadFailed -> ThemeManagerAction.REINSTALL
+    installed[THEME_MANAGER_PLUGIN_ID] == true -> ThemeManagerAction.OPEN
+    THEME_MANAGER_PLUGIN_ID in installed -> ThemeManagerAction.ENABLE
+    LEGACY_THEME_MANAGER_ID in installed -> ThemeManagerAction.MIGRATE
+    else -> ThemeManagerAction.INSTALL
+}
 
 /**
  * 原生「主题设置」页的 OrangeChatTheme v2 入口：
@@ -56,6 +78,14 @@ internal fun OrangeThemeImportSection() {
     val manager: OrangeThemeManager = koinInject()
     val navController = LocalNavController.current
     val state by manager.state.collectAsStateWithLifecycle()
+    val pluginManager: PluginManager = koinInject()
+    val plugins by pluginManager.plugins.collectAsStateWithLifecycle()
+    val action = remember(plugins) {
+        themeManagerAction(
+            installed = plugins.associate { it.manifest.id to it.isEnabled },
+            loadFailed = plugins.any { it.manifest.id == THEME_MANAGER_PLUGIN_ID && it.loadError != null },
+        )
+    }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var pendingResult by remember { mutableStateOf<OrangeThemeOpResult?>(null) }
@@ -120,9 +150,16 @@ internal fun OrangeThemeImportSection() {
                 ) { Text(if (busy) "正在校验并安装…" else "导入 ZIP 主题包") }
                 OutlinedButton(
                     onClick = {
-                        navController.navigate(Screen.PluginWebView(THEME_MANAGER_PLUGIN_ID, THEME_MANAGER_ENTRY))
+                        if (action == ThemeManagerAction.OPEN) {
+                            navController.navigate(Screen.PluginWebView(THEME_MANAGER_PLUGIN_ID, THEME_MANAGER_ENTRY))
+                        } else {
+                            navController.navigate(Screen.SettingPlugins)
+                        }
                     },
-                ) { Text("打开主题管理") }
+                ) { Text(if (action == ThemeManagerAction.OPEN) "打开主题管理" else "前往插件管理") }
+            }
+            action.hint?.let { hint ->
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (state.activeSpec != null || !state.activeWarning.isNullOrBlank()) {
                 TextButton(
