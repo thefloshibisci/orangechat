@@ -9,8 +9,11 @@
 > | 包格式 | `watermelonchat-theme` / `schemaVersion: 2`（WatermelonChatTheme v2） |
 > | 目标读者 | 想独立制作、送审、发布美化包的美化作者（不需要会 Kotlin，也不需要改 App 源码） |
 > | 配套文档 | [主题包规范（完整字段/回退规则）](ORANGE_THEME_SPEC.md) · [原生主题接口与插件桥接](ORANGE_THEME_NATIVE_API.md) · [交付说明](../release/README.md) |
+> | 配套技能 | [Agent Skill 包](../release/watermelonchat-theme-author-skill-1.0.0.zip)（把本指南 + 自包含脚本/模板/字体做成 `watermelonchat-theme-author` 技能，可安装到其他 AI 前端） |
 
 **一句话标准**：美化包就是一个 **ZIP**，根目录只有 `manifest.json`、`theme.json` 和白名单内的图片/字体；**纯声明式、不含任何代码、不改 App**。它必须能在 WatermelonChat 2.2.11+ 中导入且无 warning，完成浅/深色预览并应用，真机验收通过。
+
+> **想在其他 AI 前端里让模型自动按这套标准制作？** 用配套的 Agent Skill 包：[release/watermelonchat-theme-author-skill-1.0.0.zip](../release/watermelonchat-theme-author-skill-1.0.0.zip)。解压得到 `watermelonchat-theme-author/`（`SKILL.md` + 速查/完整指南 + 自包含图片生成器 + 自检/重算/打包脚本 + 官方演示模板 + OFL 字体 + 许可），可放进 Claude Code / Codex / DSH 等支持 `SKILL.md` 的前端，或按技能内 README 的"通用方式"用于仅支持系统提示 + 代码工具的前端。安装/使用/测试记录见技能内 `README.md`。
 
 > 本指南中的"美化包 / 主题包"都指 **WatermelonChatTheme v2 主题包**（下称 v2 主题包或 ZIP），不是旧版 v1 JSON 主题包、不是插件、也不是安装包。
 >
@@ -821,6 +824,7 @@ my-theme-release/
 
 | 资源 | 位置 / GitHub 链接 |
 | --- | --- |
+| **Agent Skill 包（在其他 AI 前端制作）** | [release/watermelonchat-theme-author-skill-1.0.0.zip](../release/watermelonchat-theme-author-skill-1.0.0.zip) · 9,459,675 B · SHA-256 `3d2439f88ecf9dbed1d09dc10224632a48c12078e070e2b85b9a511fecd3d13c`；源目录 `.agents/skills/watermelonchat-theme-author/`；含 `SKILL.md`、完整指南/速查、自包含图片生成器、自检/重算/打包脚本、官方演示模板与 OFL 字体 |
 | 本指南 | `docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md` · [GitHub](https://github.com/yuny6617/orangechat/blob/feat/native-theme-system/docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md) |
 | 完整主题规范（全部字段/默认/回退/接入矩阵） | [docs/ORANGE_THEME_SPEC.md](ORANGE_THEME_SPEC.md) · [GitHub](https://github.com/yuny6617/orangechat/blob/feat/native-theme-system/docs/ORANGE_THEME_SPEC.md) |
 | 原生接口/插件桥接（开发者） | [docs/ORANGE_THEME_NATIVE_API.md](ORANGE_THEME_NATIVE_API.md) |
@@ -836,7 +840,7 @@ my-theme-release/
 - 仓库：<https://github.com/yuny6617/orangechat/tree/feat/native-theme-system>
 - 演示主题目录：<https://github.com/yuny6617/orangechat/tree/feat/native-theme-system/release/watermelonchat-themes>
 - 主题管理插件目录：<https://github.com/yuny6617/orangechat/tree/feat/native-theme-system/release/theme-manager-plugin>
-- 直接下载：<https://raw.githubusercontent.com/yuny6617/orangechat/feat/native-theme-system/release/watermelonchat-themes/sunset-citrus-1.0.0.zip> · <https://raw.githubusercontent.com/yuny6617/orangechat/feat/native-theme-system/release/watermelonchat-themes/mint-morning-1.0.0.zip> · <https://raw.githubusercontent.com/yuny6617/orangechat/feat/native-theme-system/release/theme-manager-plugin/theme-manager-1.1.0.zip>
+- 直接下载：<https://raw.githubusercontent.com/yuny6617/orangechat/feat/native-theme-system/release/watermelonchat-themes/sunset-citrus-1.0.0.zip> · <https://raw.githubusercontent.com/yuny6617/orangechat/feat/native-theme-system/release/watermelonchat-themes/mint-morning-1.0.0.zip> · <https://raw.githubusercontent.com/yuny6617/orangechat/feat/native-theme-system/release/theme-manager-plugin/theme-manager-1.1.0.zip> · <https://raw.githubusercontent.com/yuny6617/orangechat/feat/native-theme-system/release/watermelonchat-theme-author-skill-1.0.0.zip>
 
 > 外部作者若只拿到本 MD：可从上方 GitHub 获取仓库/演示包/插件；附录 A–C 脚本可直接从本文复制保存，无需安装额外 Python 包（路线 A 的生成器需要 Pillow）。
 >

@@ -5,6 +5,8 @@
 
 **美化包作者指南（独立制作标准 + 模板 + 校验/打包脚本 + 验收清单）**：[docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md](../docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md)
 
+**美化包制作技能（Agent Skill，可在其他 AI 前端制作）**：[watermelonchat-theme-author-skill-1.0.0.zip](watermelonchat-theme-author-skill-1.0.0.zip)（9,459,675 B；SHA-256 `3d2439f88ecf9dbed1d09dc10224632a48c12078e070e2b85b9a511fecd3d13c`）——将作者标准/完整指南、自包含图片生成器、自检/重算/打包脚本、官方演示模板与 OFL 字体打包为可移植的 `watermelonchat-theme-author` 技能；可放入 Claude Code / Codex / DSH 等支持 `SKILL.md` 的前端，其他前端用法见技能内 `README.md`。源目录 `.agents/skills/watermelonchat-theme-author/`，重建/审计：`python tools/build_theme_author_skill.py [--check]`。
+
 > R5（2026-12-16）：品牌更名 WatermelonChat、主题/插件 id 去 orangechat（作者深屿/馨馨）、移除关于页赞助入口与赞助页/100 次赞助弹窗、修复 MCP/Skills/扩展开关需"恢复助手默认"才生效的问题。R5 已推送 GitHub（`d5434ef`）；旧 OrangeChat 名下的哈希/产物均为历史（见验收记录 §11）。
 
 ## 一、安装包（APK）
@@ -104,6 +106,8 @@ python tools/build_demo_theme_packages.py
   --init-script tools/robolectric-test-home.init.gradle -x :web:buildWebUi
 # 4) 测试 APK（输出 app/build/...；发布文件为 release/WatermelonChat-2.2.11-theme-videoCoexist-arm64-v8a.apk）
 ./gradlew :app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false -x :web:buildWebUi
+# 5) 美化包制作 Agent Skill ZIP（确定性；输出 release/watermelonchat-theme-author-skill-1.0.0.zip；--check 校验现有发布包）
+python tools/build_theme_author_skill.py
 ```
 
 > 注意：首次克隆需初始化 `material3/material-color-utilities` 子模块（本机网络拉取 git 子模块失败，改用 codeload tarball 解压了同一 commit `6fd88eb` 的源码，未纳入提交）。
