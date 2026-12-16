@@ -59,7 +59,12 @@ data class VideoCallSetting(
     val previewCalibrationDegrees: Int? = null,
     /** 遗留字段：仅为旧 JSON 能解码而保留，**不再读取**。 */
     val previewCalibrationBackDegrees: Int? = null,
+    val giftSoundEnabled: Boolean = true,
+    val giftSoundVolume: Int = 25,
 ) {
+    val giftSoundGain: Float
+        get() = if (giftSoundEnabled) giftSoundVolume.coerceIn(0, 100) / 100f else 0f
+
     val giftsAvailable: Boolean
         get() = giftsEnabled
 }

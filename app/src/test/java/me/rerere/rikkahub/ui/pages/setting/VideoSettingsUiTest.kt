@@ -9,12 +9,18 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import me.rerere.rikkahub.R
@@ -60,6 +66,26 @@ class VideoSettingsUiTest {
     }
 
     private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    @Test
+    fun giftSoundCanBeMutedWithoutChangingGiftPermissionOrVolume() {
+        show()
+        tap("视频通话礼物")
+        compose.onNodeWithText("音效音量  25%").assertIsDisplayed()
+        tap("礼物音效")
+        compose.onNodeWithText("音效音量  25%").assertDoesNotExist()
+        assertEquals(initial.copy(giftSoundEnabled = false), setting.value)
+        assertEquals(0f, setting.value.giftSoundGain)
+        compose.onNodeWithText("礼物音效").assertIsOff()
+        compose.onNodeWithText("礼物音效").performTouchInput { click() }
+        compose.onNodeWithText("音效音量  25%").assertIsDisplayed()
+        assertEquals(initial, setting.value)
+        assertEquals(.25f, setting.value.giftSoundGain)
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(60f) }
+        compose.onNodeWithText("音效音量  60%").assertIsDisplayed()
+        assertEquals(initial.copy(giftSoundVolume = 60), setting.value)
+    }
 
     @Test
     fun choicesAreNestedAndBothBackActionsReturnOneLevel() {

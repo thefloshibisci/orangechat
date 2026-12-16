@@ -27,6 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,37 +53,39 @@ import me.rerere.rikkahub.data.video.VideoGiftEffectRequest
  * - 银河铁道之夜：银河背景 + 星点 + 发光列车 + 流星。
  *
  * 整段 overlay 按请求的**事件身份**（[VideoGiftEffectRequest.key]）分组：连续两次送同档位
- * 礼物时枚举相等，但 key 不同，`Animatable` 与 `LaunchedEffect` 都会重建，
+ * 礼物时枚举相等，但 key 不同，进度与 `LaunchedEffect` 都会重建，
  * 第二次一定从 0 重新播，不会停在上一轮已经跑完的 1f 上（空屏）。
  */
 @Composable
 internal fun VideoGiftEffectOverlay(
     effect: VideoGiftEffectRequest?,
     modifier: Modifier = Modifier,
+    soundGain: Float = 0f,
     onSkip: ((String) -> Unit)? = null,
 ) {
     if (effect == null) return
     val gift = effect.gift
     if (!gift.isFullScreenEffect()) return
     key(effect.key) {
-        val progress = remember { Animatable(0f) }
-        LaunchedEffect(Unit) {
-            if (!ValueAnimator.areAnimatorsEnabled()) {
-                progress.snapTo(.5f)
-                return@LaunchedEffect
+        val animated = remember { ValueAnimator.areAnimatorsEnabled() }
+        val progress = remember { mutableFloatStateOf(if (animated) 0f else .5f) }
+        if (animated) {
+            // Audio and the queue use real time, independent of the system animator speed.
+            LaunchedEffect(Unit) {
+                val start = withFrameNanos { it }
+                while (progress.floatValue < 1f) {
+                    val elapsed = withFrameNanos { it - start }
+                    progress.floatValue = (elapsed / (VIDEO_GIFT_EFFECT_DURATION_MS * 1_000_000f)).coerceIn(0f, 1f)
+                }
             }
-            progress.snapTo(0f)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = VIDEO_GIFT_EFFECT_DURATION_MS.toInt(), easing = LinearEasing),
-            )
+            GiftSound(gift.effect, soundGain) { progress.floatValue }
         }
         Box(modifier.fillMaxSize()) {
             Canvas(Modifier.fillMaxSize().graphicsLayer {
-                val t = progress.value
+                val t = progress.floatValue
                 alpha = minOf(t / .055f, (1f - t) / .09f, 1f).coerceIn(0f, 1f)
             }) {
-                giftScene(gift.effect, progress.value)
+                giftScene(gift.effect, progress.floatValue)
             }
             if (onSkip != null) VideoGiftSkip(effect.key, onSkip)
         }

@@ -36,6 +36,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import kotlin.math.roundToInt
+import me.rerere.rikkahub.ui.components.ui.CommitSlider
+import me.rerere.rikkahub.ui.components.ui.buildCardGroupItems
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -149,14 +152,14 @@ private fun VideoMenu(setting: VideoCallSetting, open: (VideoPage) -> Unit) {
 
 @Composable
 private fun VideoToggle(title: String, description: String, checked: Boolean, change: (Boolean) -> Unit) {
-    CardGroup {
+    CardGroup(items = buildCardGroupItems {
         item(
             modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = change),
             headlineContent = { Text(title) },
             supportingContent = { Text(description) },
             trailingContent = { Switch(checked, onCheckedChange = null) },
         )
-    }
+    })
 }
 
 @Composable
@@ -214,7 +217,7 @@ internal fun VideoCallSettingsScreen(
 
     // The gallery leaves composition while previewing so no hidden row can receive a tap.
     previewEffect?.let { current ->
-        VideoGiftEffectOverlay(current, Modifier.fillMaxSize().background(Color(0xFF0A102D))) { key ->
+        VideoGiftEffectOverlay(current, Modifier.fillMaxSize().background(Color(0xFF0A102D)), setting.giftSoundGain) { key ->
             if (previewEffect?.key == key) previewEffect = null
         }
         return
@@ -249,9 +252,31 @@ internal fun VideoCallSettingsScreen(
                         VideoPage.TEXT -> VideoToggle(
                             "显示我打的字", "在通话画面上显示自己发送的文字。", setting.showUserDanmaku,
                         ) { onUpdate(setting.copy(showUserDanmaku = it)) }
-                        VideoPage.GIFTS -> VideoToggle(
-                            "允许 AI 送礼", "每条回复最多送一件。礼物免费，通话后可在聊天中回看记录。", setting.giftsEnabled,
-                        ) { onUpdate(setting.copy(giftsEnabled = it)) }
+                        VideoPage.GIFTS -> {
+                            VideoToggle(
+                                "允许 AI 送礼", "每条回复最多送一件。礼物免费，通话后可在聊天中回看记录。", setting.giftsEnabled,
+                            ) { onUpdate(setting.copy(giftsEnabled = it)) }
+                            VideoToggle(
+                                "礼物音效", "通话和预览中的全屏动画会播放声音。", setting.giftSoundEnabled,
+                            ) { onUpdate(setting.copy(giftSoundEnabled = it)) }
+                            if (setting.giftSoundEnabled) {
+                                CardGroup(items = buildCardGroupItems {
+                                    item(headlineContent = {
+                                        CommitSlider(
+                                            value = setting.giftSoundVolume.toFloat(),
+                                            valueRange = 0f..100f,
+                                            steps = 19,
+                                            onValueChange = { onUpdate(setting.copy(giftSoundVolume = it.roundToInt())) },
+                                        ) { volume, slider ->
+                                            Column {
+                                                Text("音效音量  ${volume.roundToInt()}%")
+                                                slider()
+                                            }
+                                        }
+                                    })
+                                })
+                            }
+                        }
                         VideoPage.VOICE -> CardGroup {
                             VideoVoiceInputMode.entries.forEach { mode ->
                                 choice(mode.displayName(), mode.subtitle(), setting.voiceInputMode == mode) {

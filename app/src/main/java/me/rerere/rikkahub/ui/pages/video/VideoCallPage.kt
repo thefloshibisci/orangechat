@@ -675,6 +675,7 @@ fun VideoCallPage(
         onCameraPermission = { cameraPermission.requestPermissions() },
         onCalibrate = { applyPreviewCalibration(it) },
         giftEffect = activeEffect,
+        giftSoundGain = settings.videoCallSetting.giftSoundGain,
         onGiftSkip = { renderedKey -> activeEffect = activeEffect.skipIfMatching(renderedKey) },
         preview = {
             CameraPreviewSurface(
@@ -750,6 +751,7 @@ internal fun VideoCallLayout(
     onCameraPermission: () -> Unit,
     onCalibrate: (Int) -> Unit,
     giftEffect: VideoGiftEffectRequest?,
+    giftSoundGain: Float = 0f,
     onGiftSkip: (String) -> Unit,
     preview: @Composable () -> Unit,
 ) {
@@ -806,7 +808,7 @@ internal fun VideoCallLayout(
         }
 
         // Keep the controls and transcript above the gift, including during the darkest frames.
-        VideoGiftEffectOverlay(giftEffect, Modifier.fillMaxSize())
+        VideoGiftEffectOverlay(giftEffect, Modifier.fillMaxSize(), giftSoundGain)
 
         // 2) scrim：顶部压暗白字区，底部压暗字幕/输入区。
         Box(
