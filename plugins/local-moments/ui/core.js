@@ -717,7 +717,7 @@
       unavailable: '宿主本地数据服务暂不可用。',
       internal: '宿主内部错误；没有自动重试或伪造结果。',
       protocol: '宿主返回格式不符合 localData v1 契约。',
-      missing_bridge: '未检测到 window.OrangeBridge。请使用已接线 localData 的橘瓣宿主打开插件页。',
+      missing_bridge: '未检测到 window.OrangeBridge。请使用已接线 localData 的西瓜瓣宿主打开插件页。',
       missing_method: '当前宿主未提供 ' + (error && error.method ? error.method : '所需') + ' 接口；不会用示例数据代替。',
       timeout: '宿主响应超时；为避免重复写入，没有自动重试。',
       bridge_exception: '调用宿主桥接时发生异常；没有自动重试。',

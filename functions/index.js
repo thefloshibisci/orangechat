@@ -1,5 +1,5 @@
 /**
- * 橘瓣 OrangeChat — 公告推送 Cloud Functions
+ * 西瓜瓣 WatermelonChat — 公告推送 Cloud Functions
  *
  * 功能：通过 Firebase Callable Function 鉴权校验后，向已订阅设备广播公告通知。
  *
@@ -27,7 +27,7 @@ const MAX_BODY_LENGTH = 2000;
 /**
  * 发送公告（Firebase Callable）
  *
- * - title: 通知标题（可选，默认"橘瓣公告"，最长 120 字符）
+ * - title: 通知标题（可选，默认"西瓜瓣公告"，最长 120 字符）
  * - body:  通知正文（必填，非空字符串，最长 2000 字符）
  * - url:   点击跳转链接（可选，仅允许 https:// URL）
  * - topic: 推送主题，仅允许白名单主题，默认 "announcement"
@@ -50,7 +50,7 @@ exports.sendAnnouncement = functions.onCall(async (request) => {
   }
 
   const data = request.data || {};
-  const rawTitle = data.title === undefined || data.title === null ? "橘瓣公告" : data.title;
+  const rawTitle = data.title === undefined || data.title === null ? "西瓜瓣公告" : data.title;
   if (typeof rawTitle !== "string" || rawTitle.trim().length === 0 || rawTitle.trim().length > MAX_TITLE_LENGTH) {
     throw new functions.HttpsError("invalid-argument", "title 必须为 1-120 字的字符串。");
   }

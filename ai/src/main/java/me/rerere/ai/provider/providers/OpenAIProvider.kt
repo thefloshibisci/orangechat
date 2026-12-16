@@ -65,7 +65,7 @@ class OpenAIProvider(
             val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
             val request = Request.Builder()
                 .url("${openCodeRoot?.let { "$it/v1" } ?: providerSetting.baseUrl.trimEnd('/')}/models")
-                .apply { if (openCodeRoot != null) header("User-Agent", "OrangeChat/1.0") }
+                .apply { if (openCodeRoot != null) header("User-Agent", "WatermelonChat/1.0") }
                 .addHeader("Authorization", "Bearer $key")
                 .get()
                 .build()

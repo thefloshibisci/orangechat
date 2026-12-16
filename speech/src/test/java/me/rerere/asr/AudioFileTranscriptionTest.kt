@@ -96,7 +96,7 @@ class AudioFileTranscriptionTest {
     fun `OpenAI file route preserves custom proxy prefix and removes realtime query`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"text":"transcribed"}"""))
         val provider = ASRProviderSetting.OpenAIRealtime(
-            apiKey = "test-key", model = "gpt-4o-mini-transcribe", language = "en", prompt = "Names: OrangeChat.",
+            apiKey = "test-key", model = "gpt-4o-mini-transcribe", language = "en", prompt = "Names: WatermelonChat.",
             websocketUrl = server.url("/proxy/openai/v1/realtime?intent=transcription&model=unused").toString().replaceFirst("http:", "ws:"),
         )
         assertEquals("transcribed", transcribeAudioFile(client, provider, audio))
@@ -104,7 +104,7 @@ class AudioFileTranscriptionTest {
         assertEquals("/proxy/openai/v1/audio/transcriptions", request.path)
         val body = request.body.readUtf8()
         assertTrue(body.contains("gpt-4o-mini-transcribe"))
-        assertTrue(body.contains("Names: OrangeChat."))
+        assertTrue(body.contains("Names: WatermelonChat."))
         assertTrue(body.contains("name=\"language\""))
         assertTrue(body.contains("name=\"response_format\""))
     }

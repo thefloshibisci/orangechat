@@ -838,7 +838,7 @@ fun PluginWebViewPage(
                                         localBackupCallback = callback
                                         try {
                                             if (restore) localBackupRestore.launch(arrayOf("application/zip", "application/octet-stream"))
-                                            else localBackupExport.launch("orangechat-localdata-backup.zip")
+                                            else localBackupExport.launch("WatermelonChat-localdata-backup.zip")
                                         } catch (_: Exception) { localBackupCallback = null; callback(null) }
                                     }
                                 },

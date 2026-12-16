@@ -59,7 +59,7 @@ class AppLockAccessibilityPromptActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "锁机功能需要无障碍权限才能生效。请在下方开启「RikkaHub」的无障碍服务后返回,锁定会自动继续。",
+                                text = "锁机功能需要无障碍权限才能生效。请在下方开启「WatermelonChat」的无障碍服务后返回,锁定会自动继续。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 textAlign = TextAlign.Center,

@@ -12,7 +12,7 @@ Build the ARM64 compatibility APK locally with:
   -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false
 ```
 
-The personal APK workflow uploads `OrangeChat-video-coexist-legacy` alongside
+The personal APK workflow uploads `WatermelonChat-video-coexist-legacy` alongside
 the production and liquid-glass artifacts. The compatibility package uses the
 repository's shared debug signing key, so it is suitable for the existing
 personal-install channel and must not be presented as the production release.

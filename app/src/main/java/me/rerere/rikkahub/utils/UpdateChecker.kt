@@ -85,7 +85,7 @@ class UpdateChecker(
                 Request.Builder()
                     .url(ProjectLinks.LATEST_RELEASE_API)
                     .get()
-                    .addHeader("User-Agent", "OrangeChat ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}")
+                    .addHeader("User-Agent", "WatermelonChat ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}")
                     .build()
             ).await()
             response.use {

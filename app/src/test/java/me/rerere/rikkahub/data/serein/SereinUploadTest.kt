@@ -113,7 +113,7 @@ class SereinUploadTest {
             assertFalse(userMetadata.containsKey("generation_completed"))
             assertEquals(1, counts(db).pending)
             db.close()
-            // Restoring the current native OrangeChat database must keep its outbox. Importing
+            // Restoring the current native WatermelonChat database must keep its outbox. Importing
             // a supported foreign v38 database still uses the separate normalization path.
             preflightBackupDatabase(context, context.getDatabasePath(name), FrameworkSQLiteOpenHelperFactory())
             db = open(name)

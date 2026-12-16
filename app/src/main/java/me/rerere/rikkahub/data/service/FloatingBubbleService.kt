@@ -486,7 +486,7 @@ class FloatingBubbleService : Service() {
     private fun screenHeight(): Int = Resources.getSystem().displayMetrics.heightPixels
 
     /**
-     * 从当前主题解析强调色作为球背景；解析失败回退到一个固定的橙色调（呼应"橘瓣"品牌）。
+     * 从当前主题解析强调色作为球背景；解析失败回退到一个固定的橙色调（呼应"西瓜瓣"品牌）。
      */
     private fun resolveAccentColor(): Int {
         return runCatching {

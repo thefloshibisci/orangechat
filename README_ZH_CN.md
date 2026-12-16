@@ -1,8 +1,8 @@
 <div align="center">
-  <img src="docs/icon.png" alt="橘瓣" width="120" />
-  <h1>橘瓣</h1>
+  <img src="docs/icon.png" alt="西瓜瓣" width="120" />
+  <h1>西瓜瓣</h1>
   <p><strong>基于 RikkaHub 的增强版 Android AI 聊天客户端</strong></p>
-  <p>在 RikkaHub 的基础上，加入更多实用工具与个性化能力 🍊💬</p>
+  <p>在 RikkaHub 的基础上，加入更多实用工具与个性化能力 🍉💬</p>
 
   <p>
     简体中文 ·
@@ -22,17 +22,16 @@
 ---
 
 > [!TIP]
-> **视频礼物 fork**：本分支额外实现了原生视频通话与礼物功能。双版本构建、fork 构建与签名流程见
-> [docs/GITHUB_DUAL_BUILD.md](docs/GITHUB_DUAL_BUILD.md)，构建产物见
-> [yuny6617/orangechat Actions](https://github.com/yuny6617/orangechat/actions)。
-> 「共存版」是可安装的测试包，可与正式版并存；「更新候选」是 unsigned，**不能直接安装**，
-> 需要由持有原证书的构建者签名。原私钥不需要外传。
+> [正式版本](https://github.com/thefloshibisci/orangechat/releases)与
+> [Actions 构建产物](https://github.com/thefloshibisci/orangechat/actions)分开提供。
+> 视频通话共存版使用独立包名和调试签名，可与正式版并存。详见
+> [构建与签名说明](docs/GITHUB_DUAL_BUILD.md)。
 
 ---
 
-## 🍊 橘瓣独有功能
+## 🍉 西瓜瓣独有功能
 
-> 以下为橘瓣在 RikkaHub 基础上新增或增强的功能
+> 以下为西瓜瓣在 RikkaHub 基础上新增或增强的功能
 
 ### 🎨 个性化定制
 - **头像框** — 为 AI 助手头像添加装饰边框，打造独特视觉风格
@@ -108,15 +107,15 @@
 
 | 渠道 | 链接 |
 |------|------|
-| GitHub Releases | [sue1231513/orangechat/releases](https://github.com/sue1231513/orangechat/releases) |
-| 源码 | [github.com/sue1231513/orangechat](https://github.com/sue1231513/orangechat) |
+| GitHub Releases | [thefloshibisci/orangechat/releases](https://github.com/thefloshibisci/orangechat/releases) |
+| 源码 | [github.com/thefloshibisci/orangechat](https://github.com/thefloshibisci/orangechat) |
 
 ---
 
 ## 🏗️ 项目架构
 
 ```
-橘瓣/
+西瓜瓣/
 ├── app/          # 主应用模块（UI、ViewModel、核心逻辑）
 ├── ai/           # AI SDK 抽象层（OpenAI / Google / Anthropic）
 ├── common/       # 通用工具与扩展
@@ -191,7 +190,7 @@
 
 喜欢这个项目？给个 Star ⭐
 
-[![Star History Chart](https://api.star-history.com/svg?repos=sue1231513/orangechat&type=Date)](https://star-history.com/#sue1231513/orangechat&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=thefloshibisci/orangechat&type=Date)](https://star-history.com/#thefloshibisci/orangechat&Date)
 
 ---
 

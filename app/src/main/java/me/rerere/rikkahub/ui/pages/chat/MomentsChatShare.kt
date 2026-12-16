@@ -1062,7 +1062,7 @@ private fun downloadBounded(url: String): ByteArray {
             readTimeout = 15_000
             instanceFollowRedirects = false
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "OrangeChat-MomentsShare/1.0")
+            setRequestProperty("User-Agent", "WatermelonChat-MomentsShare/1.0")
         }
         try {
             val code = connection.responseCode

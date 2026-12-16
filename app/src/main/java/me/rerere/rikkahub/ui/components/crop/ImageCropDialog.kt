@@ -1,6 +1,6 @@
 /*
  * Adapted from RikkaHub (https://github.com/rikkahub/rikkahub), by RE.
- * GNU AGPL v3; see LICENSE. Native crop port for OrangeChat.
+ * GNU AGPL v3; see LICENSE. Native crop port for WatermelonChat.
  */
 
 package me.rerere.rikkahub.ui.components.crop

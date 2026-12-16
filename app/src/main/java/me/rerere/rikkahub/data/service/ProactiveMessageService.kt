@@ -1249,7 +1249,7 @@ class ProactiveMessageTriggerService : android.app.Service(), KoinComponent {
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         val wakeLock = powerManager.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
-            "OrangeChat::ProactiveGeneration:$startId",
+            "WatermelonChat::ProactiveGeneration:$startId",
         ).apply {
             setReferenceCounted(false)
             acquire(GENERATION_WAKE_LOCK_TIMEOUT_MS)

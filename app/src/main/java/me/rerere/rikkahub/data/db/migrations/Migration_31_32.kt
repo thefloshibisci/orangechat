@@ -17,7 +17,7 @@ object Migration_30_32 : Migration(30, 32) {
     override fun migrate(db: SupportSQLiteDatabase) = migrateCompressionSchema(db)
 }
 
-/** A sibling fork can use version 32 without OrangeChat's compression columns. */
+/** A sibling fork can use version 32 without WatermelonChat's compression columns. */
 object Migration_32_33 : Migration(32, 33) {
     override fun migrate(db: SupportSQLiteDatabase) {
         migrateCompressionSchema(db)

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateDownloadRoutesTest {
-    private val name = "OrangeChat-2.2.6-arm64-liquidglass.apk"
+    private val name = "WatermelonChat-2.2.6-arm64-liquidglass.apk"
     private val source = "${ProjectLinks.RELEASES}/download/2.2.6/$name"
     private val download = UpdateDownload(name, source, "45.4 MB", digest = "sha256:" + "a1".repeat(32))
 

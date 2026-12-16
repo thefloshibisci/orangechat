@@ -1072,7 +1072,7 @@ private class LocalMomentsChatDraftMediaImporter(
                 readTimeout = LocalMomentsChatDraftLimits.IMAGE_DOWNLOAD_TIMEOUT_MS
                 instanceFollowRedirects = false
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OrangeChat-MomentsDraft/1.0")
+                setRequestProperty("User-Agent", "WatermelonChat-MomentsDraft/1.0")
             }
             try {
                 val code = connection.responseCode
