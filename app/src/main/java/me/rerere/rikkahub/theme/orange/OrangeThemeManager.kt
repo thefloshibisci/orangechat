@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -64,7 +64,7 @@ data class ThemeAsset(
 )
 
 /**
- * OrangeChat 原生主题管理器（v2 主题包）。
+ * WatermelonChat 原生主题管理器（v2 主题包）。
  *
  * 唯一的写入方：安装/更新/删除/应用/恢复默认全部经此；插件只能通过受权桥接调用它。
  * 存储布局：

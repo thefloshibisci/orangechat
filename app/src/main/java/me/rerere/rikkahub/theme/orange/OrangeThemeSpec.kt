@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontFamily
 import me.rerere.rikkahub.theme.packageio.ThemeShapeTokens
 
 /**
- * OrangeChat 原生主题系统 v2（`OrangeChatTheme.zip`）的运行时模型。
+ * WatermelonChat 原生主题系统 v2（`OrangeChatTheme.zip`）的运行时模型。
  *
  * 设计目标：
  *  - 解析后的 [OrangeThemeSpec] 是**完整**的：任何缺失/非法字段都在解析期回退到内置默认主题，

@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -80,7 +80,7 @@ fun RikkahubTheme(
     }
     val amoledDarkMode by rememberAmoledDarkMode()
 
-    // OrangeChat 原生主题系统 v2：activeOrangeTheme 非空时，由主题包解析结果接管整套视觉；
+    // WatermelonChat 原生主题系统 v2：activeOrangeTheme 非空时，由主题包解析结果接管整套视觉；
     // 为空时保持原有 预设 / 自定义取色 / v1 声明式主题包 的全部行为不变。
     // 注意：聊天长图导出等独立渲染/预览路径可能没有启动 Koin —— 拿不到管理器时按"未启用 v2 主题"处理，
     // 不能因为主题管理器不可用而让这些既有功能崩溃。
