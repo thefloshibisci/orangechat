@@ -805,6 +805,9 @@ internal fun VideoCallLayout(
             )
         }
 
+        // Keep the controls and transcript above the gift, including during the darkest frames.
+        VideoGiftEffectOverlay(giftEffect, Modifier.fillMaxSize())
+
         // 2) scrim：顶部压暗白字区，底部压暗字幕/输入区。
         Box(
             Modifier.fillMaxWidth().height(140.dp).align(Alignment.TopCenter)
@@ -870,7 +873,7 @@ internal fun VideoCallLayout(
                 Spacer(Modifier.weight(1f))
                 if (giftCount > 0) {
                     Text(
-                        "🎁 $giftCount",
+                        "礼物 $giftCount",
                         Modifier.clip(RoundedCornerShape(24.dp))
                             .background(Color.White.copy(alpha = .22f))
                             .border(1.dp, Color.White.copy(alpha = .35f), RoundedCornerShape(24.dp))
@@ -985,12 +988,7 @@ internal fun VideoCallLayout(
             }
         }
 
-        // 礼物全屏特效永远在最上层。
-        VideoGiftEffectOverlay(
-            effect = giftEffect,
-            modifier = Modifier.fillMaxSize(),
-            onSkip = onGiftSkip,
-        )
+        if (giftEffect != null) VideoGiftSkip(giftEffect.key, onGiftSkip, inCall = true)
     }
 }
 
@@ -1227,7 +1225,13 @@ private fun TranscriptList(
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
                     )
-                    Text(line.text, color = colors.ink, fontSize = 13.sp, lineHeight = 18.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        line.gift?.let {
+                            GiftIcon(it, 32.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(line.text, color = colors.ink, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
                 }
             }
         }

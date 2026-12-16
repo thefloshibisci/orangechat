@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
@@ -85,6 +89,8 @@ import me.rerere.rikkahub.ui.pages.video.VIDEO_GIFT_BUBBLE_PREVIEW_MS
 import me.rerere.rikkahub.ui.pages.video.VideoGiftBubblePreview
 import me.rerere.rikkahub.ui.pages.video.VideoGiftBubblePreviewState
 import me.rerere.rikkahub.ui.pages.video.VideoGiftEffectOverlay
+import me.rerere.rikkahub.ui.pages.video.GiftIcon
+import me.rerere.rikkahub.ui.pages.video.giftScene
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.LargeFlexibleTopAppBar
 
@@ -135,7 +141,7 @@ private fun VideoMenu(setting: VideoCallSetting, open: (VideoPage) -> Unit) {
     }
     CardGroup(title = { Text("虚拟礼物") }) {
         destination(VideoPage.GIFTS, if (setting.giftsEnabled) "已开启" else "已关闭", open)
-        destination(VideoPage.PREVIEW, "在本机查看气泡和全屏动画", open)
+        destination(VideoPage.PREVIEW, "气泡与全屏动画", open)
         destination(VideoPage.NAMES, "自定义显示名和文案偏好", open)
         destination(VideoPage.PROMPT, if (setting.giftPrompt.isBlank()) "默认" else "自定义", open)
     }
@@ -178,10 +184,11 @@ internal fun VideoCallSettingsScreen(
     var page by rememberSaveable { mutableStateOf(VideoPage.HOME) }
     val states = rememberSaveableStateHolder()
     val back: () -> Unit = {
-        if (page == VideoPage.HOME) {
+        if (previewEffect != null) {
+            previewEffect = null
+        } else if (page == VideoPage.HOME) {
             onBack()
         } else {
-            previewEffect = null
             bubblePreview = null
             savedNotice = null
             showGiftPrompt = false
@@ -191,7 +198,7 @@ internal fun VideoCallSettingsScreen(
     BackHandler(onBack = back)
     LaunchedEffect(previewEffect) {
         val current = previewEffect ?: return@LaunchedEffect
-        delay(VIDEO_GIFT_EFFECT_DURATION_MS + 600L)
+        delay(VIDEO_GIFT_EFFECT_DURATION_MS)
         if (previewEffect?.key == current.key) previewEffect = null
     }
     LaunchedEffect(bubblePreview) {
@@ -203,6 +210,14 @@ internal fun VideoCallSettingsScreen(
         val current = savedNotice ?: return@LaunchedEffect
         delay(2_000L)
         if (savedNotice == current) savedNotice = null
+    }
+
+    // The gallery leaves composition while previewing so no hidden row can receive a tap.
+    previewEffect?.let { current ->
+        VideoGiftEffectOverlay(current, Modifier.fillMaxSize().background(Color(0xFF0A102D))) { key ->
+            if (previewEffect?.key == key) previewEffect = null
+        }
+        return
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -235,7 +250,7 @@ internal fun VideoCallSettingsScreen(
                             "显示我打的字", "在通话画面上显示自己发送的文字。", setting.showUserDanmaku,
                         ) { onUpdate(setting.copy(showUserDanmaku = it)) }
                         VideoPage.GIFTS -> VideoToggle(
-                            "允许 AI 送礼", "回复时可送出虚拟礼物，显示气泡或全屏动画。不会扣费。", setting.giftsEnabled,
+                            "允许 AI 送礼", "每条回复最多送一件。礼物免费，通话后可在聊天中回看记录。", setting.giftsEnabled,
                         ) { onUpdate(setting.copy(giftsEnabled = it)) }
                         VideoPage.VOICE -> CardGroup {
                             VideoVoiceInputMode.entries.forEach { mode ->
@@ -281,13 +296,11 @@ internal fun VideoCallSettingsScreen(
                         VideoPage.PREVIEW -> GiftPreviewGroup(
                             nameOf = { gift -> VideoGiftCustomization.nameOf(draftNames, gift) },
                             onPreview = { gift ->
-                                // 高档礼物：全屏原创 Canvas 动画。
-                                previewEffect = VideoGiftEffectRequest(
+                                previewEffect = if (!gift.isFullScreen) null else VideoGiftEffectRequest(
                                     key = "preview-${gift.id}-${System.nanoTime()}",
                                     eventId = "preview",
                                     gift = gift,
                                 )
-                                // 低档礼物：只有 Emoji 气泡，单独给一个可见的气泡预览。
                                 bubblePreview = if (gift.isFullScreen) null else VideoGiftBubblePreviewState(
                                     key = "preview-bubble-${gift.id}-${System.nanoTime()}",
                                     gift = gift,
@@ -297,14 +310,6 @@ internal fun VideoCallSettingsScreen(
                         )
 
                         VideoPage.NAMES -> Column {
-                            Text(
-                                "每条回复最多送一件礼物。修改名称不会改变特效。" +
-                                    "名称最多 ${VideoGiftCustomization.MAX_DISPLAY_NAME_LENGTH} 字，" +
-                                    "文案最多 ${VideoGiftCustomization.MAX_GIFT_MESSAGE_LENGTH} 字。",
-                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             VideoGiftCatalog.all.forEach { gift ->
                                 GiftNameField(
                                     gift = gift,
@@ -330,7 +335,7 @@ internal fun VideoCallSettingsScreen(
                                         onUpdate(
                                             VideoGiftCustomization.withDisplayNames(setting, draftNames, draftMessage),
                                         )
-                                        savedNotice = "已保存。之后的通话与提示词按新名字生效，历史记录不会回改。"
+                                        savedNotice = "已保存，过往记录保留原名。"
                                     },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 ) { Text("保存") }
@@ -338,7 +343,7 @@ internal fun VideoCallSettingsScreen(
                                     onClick = {
                                         draftNames = VideoGiftCustomization.sanitizedNames(setting)
                                         draftMessage = VideoGiftCustomization.sanitizedMessage(setting)
-                                        savedNotice = "已取消，恢复成上次保存的内容。"
+                                        savedNotice = "已取消修改。"
                                     },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 ) { Text("取消") }
@@ -347,7 +352,7 @@ internal fun VideoCallSettingsScreen(
                                         onUpdate(VideoGiftCustomization.withDefaults(setting))
                                         draftNames = emptyMap()
                                         draftMessage = ""
-                                        savedNotice = "已恢复默认名字与空文案。"
+                                        savedNotice = "已恢复默认设置。"
                                     },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 ) { Text("恢复默认") }
@@ -356,8 +361,7 @@ internal fun VideoCallSettingsScreen(
 
                         VideoPage.PROMPT -> Column {
                             Text(
-                                "留空使用默认提示词。" +
-                                    "保存后下一轮生效，礼物 ID、标签格式和数量限制保持不变。",
+                                "留空使用默认内容，保存后下轮生效。",
                                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -387,13 +391,7 @@ internal fun VideoCallSettingsScreen(
                                 }) { Text("恢复默认") }
                             }
                             Text(
-                                VideoCallPrompts.giftProtocolBoundary(VideoGiftCustomization.sanitizedNames(setting)),
-                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-
-                            Text(
-                                text = if (showGiftPrompt) "收起送礼提示词" else "查看送礼提示词（模型实际收到的原文）",
+                                text = if (showGiftPrompt) "收起送礼提示词" else "查看生效中的提示词",
                                 modifier = Modifier.padding(horizontal = 16.dp).clickable { showGiftPrompt = !showGiftPrompt }
                                     .padding(vertical = 6.dp),
                                 style = MaterialTheme.typography.labelLarge,
@@ -426,10 +424,6 @@ internal fun VideoCallSettingsScreen(
             }
         }
         if (page == VideoPage.PREVIEW) {
-            // 预览只提供显式跳过按钮，其余区域不拦截设置页操作；旧 key 不能跳过新的预览。
-            VideoGiftEffectOverlay(previewEffect, Modifier.fillMaxSize(), onSkip = { key ->
-                if (previewEffect?.key == key) previewEffect = null
-            })
             VideoGiftBubblePreview(bubblePreview, Modifier.fillMaxSize())
         }
     }
@@ -448,9 +442,9 @@ private fun GiftNameField(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(gift.emoji, fontSize = 18.sp)
+        GiftIcon(gift, 42.dp)
         Column(Modifier.weight(1f)) {
-            Text("${gift.displayName} · ${gift.id}", style = MaterialTheme.typography.bodySmall,
+            Text(gift.displayName, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = value,
@@ -470,53 +464,71 @@ private fun GiftNameField(
 @Composable
 private fun GiftMessageField(value: String, onValueChange: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Text("赠礼文案偏好（可选）", style = MaterialTheme.typography.bodyMedium)
+        Text("送礼时说的话（可选）", style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             minLines = 2,
             maxLines = 4,
-            placeholder = { Text("例如：送礼的时候说一句甜甜的话，不要长篇大论") },
+            placeholder = { Text("例如，送花时说一句晚安") },
             supportingText = {
-                Text("只是措辞偏好，不能改变规则（每条最多一件、只用合法 id、没有真实金额）。" +
-                    "${value.length}/${VideoGiftCustomization.MAX_GIFT_MESSAGE_LENGTH}")
+                Text("${value.length}/${VideoGiftCustomization.MAX_GIFT_MESSAGE_LENGTH}")
             },
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
-/**
- * 礼物清单 + 预览。
- *
- * 事实核对（写进 UI，免得再被当成"外部素材"）：`heart`/`bouquet` 是 Emoji 气泡，
- * `fireworks`/`meteor`/`galaxy_train` 是本项目原创的 Compose Canvas 动画，没有外部贴图。
- */
 @Composable
 private fun GiftPreviewGroup(nameOf: (VideoGift) -> String, onPreview: (VideoGift) -> Unit) {
-    CardGroup {
-        VideoGiftCatalog.all.forEach { gift ->
-            item(
-                onClick = { onPreview(gift) },
-                leadingContent = { Text(gift.emoji, fontSize = 24.sp) },
-                headlineContent = { Text(nameOf(gift)) },
-                supportingContent = { Text(effectDescription(gift.effect)) },
-                trailingContent = { Text("预览", color = MaterialTheme.colorScheme.primary) },
-            )
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    Text("气泡", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        VideoGiftCatalog.all.filterNot { it.isFullScreen }.forEach { gift ->
+            val tint = if (gift == VideoGift.HEART) colors.tertiaryContainer else colors.secondaryContainer
+            Column(
+                Modifier.weight(1f).clip(shape)
+                    .background(Brush.linearGradient(listOf(colors.surfaceBright, tint)))
+                    .clickable(role = Role.Button, onClickLabel = "预览") { onPreview(gift) }
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                GiftIcon(gift, 64.dp)
+                Text(nameOf(gift), color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+    }
+    Text("全屏动画", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+    VideoGiftCatalog.all.filter { it.isFullScreen }.forEach { gift ->
+        val frame = when (gift.effect) {
+            VideoGiftEffect.Fireworks -> .535f
+            VideoGiftEffect.GalaxyTrain -> .675f
+            else -> .42f
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 110.dp).clip(shape)
+                .drawBehind {
+                    giftScene(gift.effect, frame)
+                    drawRect(Brush.horizontalGradient(
+                        0f to Color(0xF00A102D), .43f to Color(0xB00A102D), .72f to Color.Transparent,
+                    ))
+                }
+                .clickable(role = Role.Button, onClickLabel = "预览") { onPreview(gift) }
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            GiftIcon(gift, 38.dp)
+            Text(nameOf(gift), color = Color.White, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth(.53f))
         }
     }
     Text(
-        "预览只在本机播放，不会请求模型、写入聊天记录或计入赠礼次数。",
+        "点按礼物预览，不会发送到聊天。",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = colors.onSurfaceVariant,
     )
-}
-
-private fun effectDescription(effect: VideoGiftEffect): String = when (effect) {
-    VideoGiftEffect.Bubble -> "表情气泡"
-    VideoGiftEffect.Fireworks -> "全屏动画 · 夏日烟火"
-    VideoGiftEffect.MeteorShower -> "全屏动画 · 流星雨"
-    VideoGiftEffect.GalaxyTrain -> "全屏动画 · 银河铁道之夜"
 }
 
 private fun VideoVoiceInputMode.displayName(): String = when (this) {

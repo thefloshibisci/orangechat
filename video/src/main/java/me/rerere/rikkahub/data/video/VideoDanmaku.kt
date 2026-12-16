@@ -12,6 +12,7 @@ data class DanmakuLine(
     val fromUser: Boolean,
     val text: String,
     val atMillis: Long,
+    val gift: VideoGift? = null,
 )
 
 /**

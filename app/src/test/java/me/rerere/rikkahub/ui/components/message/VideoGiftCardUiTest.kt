@@ -47,7 +47,6 @@ import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.MessageNode
-import me.rerere.rikkahub.data.video.caption
 import me.rerere.rikkahub.ui.context.LocalDisplaySettings
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
@@ -85,12 +84,11 @@ class VideoGiftCardUiTest {
             compose.runOnIdle { dark = darkTheme }
             val card = compose.onNodeWithTag("video-gift-card")
             card.assertIsDisplayed().assertHasNoClickAction()
-                .assertTextContains("视频通话礼物 · 纯虚拟")
-                .assertTextContains(gift.caption())
+                .assertTextContains("视频通话 · 虚拟礼物")
+                .assertTextContains(gift.giftName)
                 .assertTextContains("×1")
-                .assertTextContains("只存在于这次通话的画面里，没有真实价值")
             val layouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(gift.caption(), useUnmergedTree = true)
+            compose.onNodeWithText(gift.giftName, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertEquals(Color(0xFF302A43), layouts.single().layoutInput.style.color)
             // Robolectric cannot satisfy PixelCopy's forced window redraw. Draw the actual
@@ -123,14 +121,14 @@ class VideoGiftCardUiTest {
                 }
             }
         }
-        val name = compose.onNodeWithText(longGift.caption(), useUnmergedTree = true)
+        val name = compose.onNodeWithText(longGift.giftName, useUnmergedTree = true)
         name.assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
-        assertEquals(longGift.caption().length, layout.getLineEnd(layout.lineCount - 1))
+        assertEquals(longGift.giftName.length, layout.getLineEnd(layout.lineCount - 1))
         val quantity = compose.onNodeWithText("×1", useUnmergedTree = true).assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
         val card = compose.onNodeWithTag("video-gift-card").fetchSemanticsNode().boundsInRoot

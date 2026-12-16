@@ -587,7 +587,8 @@ internal class VideoCallCoordinator(
             DanmakuLine(
                 id = "gift:${event.id}",
                 fromUser = false,
-                text = "${event.gift.emoji} ${VideoGiftCustomization.nameOf(names, event.gift)}",
+                text = VideoGiftCustomization.nameOf(names, event.gift),
+                gift = event.gift,
                 atMillis = event.atMillis,
             ),
         )

@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
@@ -43,10 +45,10 @@ class VideoSettingsUiTest {
     private val setting = mutableStateOf(initial)
     private var exits = 0
 
-    private fun show() {
+    private fun show(dark: Boolean = false) {
         compose.setContent {
             CompositionLocalProvider(LocalDisplaySettings provides DisplaySetting()) {
-                MaterialTheme {
+                MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                     VideoCallSettingsScreen(setting.value, { setting.value = it }, { exits++ })
                 }
             }
@@ -111,6 +113,43 @@ class VideoSettingsUiTest {
         tap("保存")
         compose.runOnIdle {
             assertEquals("星光", setting.value.giftDisplayNames[VideoGiftCatalog.all.first().id])
+        }
+    }
+
+    @Test
+    fun galleryPreviewsAreIsolatedAndBackOrSkipRestoresTheList() {
+        show()
+        tap("礼物与特效预览")
+        capture("gallery")
+        compose.mainClock.autoAdvance = false
+        for (gift in VideoGiftCatalog.all.drop(2)) {
+            tap(gift.displayName)
+            compose.mainClock.advanceTimeBy(4000)
+            compose.onNodeWithText("气泡").assertDoesNotExist()
+            capture(gift.id)
+            if (gift == VideoGiftCatalog.all.last()) {
+                back()
+            } else {
+                compose.onNodeWithText("跳过特效").performClick()
+            }
+            compose.mainClock.advanceTimeBy(350)
+            compose.onNodeWithText("气泡").assertExists()
+        }
+        compose.mainClock.autoAdvance = true
+        assertEquals(initial, setting.value)
+        assertEquals(0, exits)
+    }
+
+    @Test
+    fun darkGalleryAndNameEditorShowOnlyFriendlyNames() {
+        show(dark = true)
+        tap("礼物与特效预览")
+        capture("gallery-dark")
+        back()
+        tap("礼物名称与文案")
+        capture("names-dark")
+        VideoGiftCatalog.all.forEach {
+            compose.onNodeWithText(it.id, substring = true).assertDoesNotExist()
         }
     }
 

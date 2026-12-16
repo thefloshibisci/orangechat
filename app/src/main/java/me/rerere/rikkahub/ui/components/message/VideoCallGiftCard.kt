@@ -11,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.rerere.ai.ui.UIMessageAnnotation
-import me.rerere.rikkahub.data.video.caption
+import me.rerere.rikkahub.data.video.VideoGiftCatalog
+import me.rerere.rikkahub.ui.pages.video.GiftIcon
 
 /**
  * 聊天里的持久礼物卡。
@@ -53,10 +53,13 @@ internal fun VideoCallGiftCard(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("视频通话礼物 · 纯虚拟", color = Color(0xFF6B6480), fontSize = 10.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            VideoGiftCatalog.byId(gift.giftId)?.let { GiftIcon(it, 36.dp) }
+            Text("视频通话 · 虚拟礼物", color = Color(0xFF605777), fontSize = 12.sp)
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                gift.caption(),
+                gift.giftName.ifBlank { VideoGiftCatalog.byId(gift.giftId)?.displayName ?: "视频礼物" },
                 modifier = Modifier.weight(1f),
                 color = Color(0xFF302A43),
                 fontSize = 16.sp,
@@ -65,12 +68,5 @@ internal fun VideoCallGiftCard(
             )
             Text("×1", color = Color(0xFF75668F), fontSize = 12.sp)
         }
-        Text(
-            "只存在于这次通话的画面里，没有真实价值",
-            modifier = Modifier.fillMaxWidth(),
-            color = Color(0xFF6B6480),
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
-        )
     }
 }
