@@ -2,7 +2,7 @@
 
 > 适用版本：WatermelonChat 2.2.11+（`watermelonchat-theme` / `schemaVersion: 2`）
 > 相关实现：`app/src/main/java/me/rerere/rikkahub/theme/orange/`
-> 相关文档：[原生主题接口与插件桥接](ORANGE_THEME_NATIVE_API.md)
+> 相关文档：[原生主题接口与插件桥接](ORANGE_THEME_NATIVE_API.md) · [美化包作者指南（独立制作标准）](WATERMELONCHAT_THEME_AUTHORING_GUIDE.md)
 
 WatermelonChatTheme v2 是**纯声明式主题包**（`WatermelonChatTheme.zip`）：一套 ZIP 里用 `manifest.json` + `theme.json` 描述整套视觉（Material 配色角色、聊天气泡、思考链、代码高亮、引用块、工具调用状态、特殊消息卡片、聊天背景、主/次字体、空状态/加载插图、圆角），不包含任何可执行代码。v1 的 JSON 主题包（`ThemePackageReader`）保持原样并行存在，两者互不影响：v2 用独立设置字段 `orangeThemeId` 跟踪生效主题，v1 仍走 `themeId` / `customThemes`。
 
@@ -140,9 +140,9 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 `error` `onError` `errorContainer` `onErrorContainer`
 `background` `onBackground` `surface` `onSurface` `surfaceVariant` `onSurfaceVariant`
 `outline` `outlineVariant` `scrim` `inverseSurface` `inverseOnSurface` `inversePrimary`
-`surfaceDim` `surfaceBright` `surfaceContainerLowest` `surfaceContainerLow` `surfaceContainer` `surfaceContainerHigh` `surfaceContainerHighest`
+`surfaceDim` `surfaceBright` `surfaceContainerLowest` `surfaceContainerLow` `surfaceContainer` `surfaceContainerHigh` `surfaceContainerHighest` `surfaceTint`
 
-未写的角色保留内置默认主题对应角色（不是从你写的 `primary` 自动推导）。
+未写的角色保留内置默认主题对应角色（不是从你写的 `primary` 自动推导）。官方演示 `theme.json` 写了其中 35 个常用角色（未写 `surfaceTint`，回退默认）；想完整控制可补写 `surfaceTint`。
 
 ### 3.2 `extended` — Material 角色之外的语义色（17 个）
 
@@ -417,7 +417,7 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 }
 ```
 
-其余全部回退内置默认。打包为 ZIP（`manifest.json`、`theme.json` 放在根目录即可），从「设置 → 主题 → WatermelonChat 主题包（新版 ZIP）→ 导入 ZIP 主题包」导入，或安装主题管理插件后在其页面导入/预览/应用。
+其余全部回退内置默认。打包为 ZIP（`manifest.json`、`theme.json` 放在根目录即可），从「设置 → 显示设置 → 主题外观 → 自定义主题管理 → WatermelonChat 主题包（新版 ZIP）→ 导入 ZIP 主题包」导入，或安装主题管理插件后在其页面导入/预览/应用。
 
 完整字段示例见 `tools/build_demo_theme_packages.py` 的 `sunset_theme()`（全部 token 组）与 `mint_theme()`（无字体轻量版）。
 

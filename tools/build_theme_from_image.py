@@ -273,7 +273,7 @@ def main() -> None:
     print(f'built {out}')
     print(f'size={size} sha256={digest}')
     print(f'id={args.id} name={args.name} version={args.version}')
-    print('import it in WatermelonChat: 设置 → 主题 → WatermelonChat 主题包（新版 ZIP） or 主题管理插件 → 导入 ZIP 主题')
+    print('import it in WatermelonChat: 设置 → 显示设置 → 主题外观 → 自定义主题管理 → WatermelonChat 主题包（新版 ZIP） → 导入 ZIP 主题包，或主题管理插件 → 导入 ZIP 主题')
     print('note: previews/' + slug + '-preview.png is the 720x960 poster used as manifest preview.')
 
 

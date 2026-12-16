@@ -384,7 +384,7 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 
 ## 11. R5 — 更名 WatermelonChat、移除赞助、插件/MCP 开关即时生效（2026-12-16）
 
-> 本节是 R5 的正式记录；§1–§10 为更名前历史。R5 的提交只保留在本地（用户要求**先不推送 GitHub**）。
+> 本节是 R5 的正式记录；§1–§10 为更名前历史。R5 提交 `d5434ef` 已于 2026-12-16 推送到 fork `yuny6617/orangechat` 的 `feat/native-theme-system` 分支（用户授权后推送；此前的"先不推送"要求已解除）。
 
 ### 11.1 需求与决策
 
@@ -461,7 +461,7 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 7. **[P3 · 保留/说明] 旧 v1 主题工具/模板（`me.orangechat.theme.*`）与其它已有插件/网站/Cloud Functions 的旧品牌**：按"新做主题系统更名 + 只改 App 用户可见文本 + 不动其它插件/内部标识"的范围保持原样；已在 §11.6 说明。
 8. 审查复核通过项：赞助相关代码/资源/路由/字符串全部移除且 `launchCount` 仅剩统计用途；删除的 4 个 ConversationConfig 字段无残留消费者，旧 JSON 由 `ignoreUnknownKeys` 兼容；主题/插件 ZIP 哈希、预览图、format、保留 id、旧格式兼容、作者/ID 断言与文档一致；无旧的用户可见 `OrangeChat/橘瓣/橙瓣` 残留（内部标识/链接除外）。
 
-R5 最终提交仅在本地，**未推送 GitHub**（用户明确要求先不推）。
+R5 最终提交已在用户授权后推送到 GitHub：fork `yuny6617/orangechat`，分支 `feat/native-theme-system`，提交 `d5434ef`（2026-12-16）。
 
 ### 11.6 已知边界 / 未做项
 

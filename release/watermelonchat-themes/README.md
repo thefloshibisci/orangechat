@@ -1,7 +1,7 @@
 # WatermelonChatTheme v2 演示主题包
 
 适用于 WatermelonChat 2.2.11+（`manifest.compatibility`: `minAppVersion 2.2.0`, `maxAppVersion 2.99.99`）。
-规范：[docs/ORANGE_THEME_SPEC.md](../../docs/ORANGE_THEME_SPEC.md) · 接口：[docs/ORANGE_THEME_NATIVE_API.md](../../docs/ORANGE_THEME_NATIVE_API.md)
+规范：[docs/ORANGE_THEME_SPEC.md](../../docs/ORANGE_THEME_SPEC.md) · 接口：[docs/ORANGE_THEME_NATIVE_API.md](../../docs/ORANGE_THEME_NATIVE_API.md) · **作者指南**：[docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md](../../docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md)
 
 | 文件 | 主题 | 大小 | SHA-256 |
 | --- | --- | ---: | --- |
@@ -38,7 +38,7 @@
 
 ## 怎么用
 
-1. **原生入口**：设置 → 主题 → 「WatermelonChat 主题包（新版 ZIP）」→「导入 ZIP 主题包」→ 选择 ZIP → 立即应用（或稍后）。
+1. **原生入口**：设置 → 显示设置 → 主题外观 → 自定义主题管理 →「WatermelonChat 主题包（新版 ZIP）」→「导入 ZIP 主题包」→ 选择 ZIP → 立即应用（或稍后）。
 2. **主题管理插件**：先在 设置 → 插件管理 导入 `../theme-manager-plugin/theme-manager-1.1.0.zip` 并启用，再进「主题管理」→「导入 ZIP 主题」；导入后自动进入浅/深综合预览，点「应用此主题」才会切换当前主题。
 3. 应用时会清理主题外观级单点覆盖（16 项，规范 §4），保留助手自定义背景图/头像框/抽屉背景/模糊/透明度/字号等个性化设置；「恢复默认主题」回到樱花预设 + 默认动态取色。
 4. 主题包只含声明式 JSON 与图片/字体，不含可执行代码；文件类型与路径受白名单限制。

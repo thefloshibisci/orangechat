@@ -1,9 +1,11 @@
 # WatermelonChat 2.2.11 原生主题系统 — R5 交付物（更名版）
 
-分支：`feat/native-theme-system`（基于上游 `fix/review-2.2.11` @ `01534bb`），fork `yuny6617/orangechat`。**R5 提交仅在本地，按用户要求暂未推送 GitHub。**
+分支：`feat/native-theme-system`（基于上游 `fix/review-2.2.11` @ `01534bb`），fork `yuny6617/orangechat`。**R5 已推送到 fork 的 `feat/native-theme-system` 分支（提交 `d5434ef`；后续文档提交同分支），2026-12-16。**
 完整技术说明：[docs/ORANGE_THEME_SPEC.md](../docs/ORANGE_THEME_SPEC.md) · [docs/ORANGE_THEME_NATIVE_API.md](../docs/ORANGE_THEME_NATIVE_API.md) · [阶段二验收记录](../docs/ORANGE_THEME_STAGE2_ACCEPTANCE.md)
 
-> R5（2026-12-16）：品牌更名 WatermelonChat、主题/插件 id 去 orangechat（作者深屿/馨馨）、移除关于页赞助入口与赞助页/100 次赞助弹窗、修复 MCP/Skills/扩展开关需"恢复助手默认"才生效的问题。R5 变更只提交本地、未推 GitHub；旧 OrangeChat 名下的哈希/产物均为历史（见验收记录 §11）。
+**美化包作者指南（独立制作标准 + 模板 + 校验/打包脚本 + 验收清单）**：[docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md](../docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md)
+
+> R5（2026-12-16）：品牌更名 WatermelonChat、主题/插件 id 去 orangechat（作者深屿/馨馨）、移除关于页赞助入口与赞助页/100 次赞助弹窗、修复 MCP/Skills/扩展开关需"恢复助手默认"才生效的问题。R5 已推送 GitHub（`d5434ef`）；旧 OrangeChat 名下的哈希/产物均为历史（见验收记录 §11）。
 
 ## 一、安装包（APK）
 
@@ -27,7 +29,7 @@
 
 - 插件 id `com.watermelonchat.theme.manager`，权限仅 `theme.manage`，`allowedHosts: []`，无模型工具；宿主的 WebView 对声明 `theme.manage` 的插件页还会拦截除 `https://theme.invalid/` 素材外的全部 http(s) 子资源（离线）。
 - 在 设置 → 插件管理 → 导入插件 选择该 ZIP → 启用 → 进入「主题管理」（或插件详情页的「打开插件管理页面」）。
-- 在 设置 → 主题 →「打开主题管理」直接跳转（需先安装并启用新插件 1.1.0）。
+- 在 设置 → 显示设置 → 主题外观 → 自定义主题管理 →「打开主题管理」直接跳转（需先安装并启用新插件 1.1.0）。
 - 能力：已装列表 / 导入 ZIP（原生 SAF + 进度 + 警告）/ 仅预览 ZIP / 浅深色综合预览 / 应用 / 删除 / 恢复默认 / 刷新。
 
 ## 三、演示主题包（`release/watermelonchat-themes/`）
@@ -67,7 +69,7 @@
 
 ## 五、用你自己的图片制作主题包（发给模型 / 自己跑脚本）
 
-演示主题的背景是程序化自绘的占位素材；想让聊天背景换成你喜欢的图，**直接把图片发给我（模型）或运行脚本即可**：
+演示主题的背景是程序化自绘的占位素材；想让聊天背景换成你喜欢的图，**直接把图片发给我（模型）或运行脚本即可**。完整的独立制作标准、由浅入深教程、模板、校验/打包脚本与真机验收清单见 [docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md](../docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md)：
 
 ```bash
 # 选一张或两张（浅色/深色）背景图，指定主题名与 id；配色沿用 sunset 暖色或 mint 薄荷预设
