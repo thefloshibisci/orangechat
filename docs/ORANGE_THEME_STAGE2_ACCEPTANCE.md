@@ -357,3 +357,11 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
 - **插件 1.0.2**：`theme-manager-1.0.2.zip`（17,417 B，`080a693b…`）已 `adb push` 到手机 `/sdcard/Download/`（旧的 1.0.1 已从 Download 移除）；需在 设置→插件管理 再导入同 id 更新。插件 JS 仅 `node --check` + 静态审计，R4 改动的取消/并发/浮层提示未逐一真机复测。
 - **未修、已写入 SPEC 的已知限制**：GLASS+实时气泡模糊的取样片段不含主题背景图/overlay；`special` 少数专用界面仍用旧色板；输入框 `inputBorder` 仅 GLASS/TRANSLUCENT 生效；启动首帧可能短暂显示旧主题；`globalTextColor` 不覆盖 v2 专用 token；损坏 GIF/插图可能解码为空；有效助手背景仍优先于主题背景；用户显式气泡/思考链颜色整体回退旧样式；`materialMode` 仍保留不重置。
 - **结论**：三份独立审查未发现剩余 P0；已确认的 3 个 P1 与主要 P2 全部修复并尽量补了回归；未能修复的均如实列为限制，不声称"完美"。
+
+### 10.3 12-16 真机复验（电脑重启后，R4 版）
+
+- 12:06 手机重新连接（gaoji adb 端口 11747）；`dumpsys package me.rerere.orangechat.videogifts`：`versionCode=167`、`versionName=2.2.11`、`lastUpdateTime=2026-12-15 23:18:57` → 手机上仍是 **R4 APK `98bfc4c6…`**。
+- 12:11 **冷启动/重启持久化实测**：开机后启动共存版直接进入「新聊天」；截图 `13-r4-final.png` 显示落日橘光完整生效（暖橘渐变+云+飞鸟+山丘背景、小薇字体、主题输入框），无崩溃 → 主题与背景在进程重启+设备重启后仍保持。R4 版界面首次真机目视确认。
+- 12:12 插件管理 → 文件夹 1：列表显示「主题管理 · v1.0.1 · OrangeChat」→ **1.0.2 尚未导入**。同时核对 `/sdcard/Download/theme-manager-1.0.2.zip` 存在（17,417 B，sha256 `080a693b…` 与发布一致），`theme-manager-1.0.1.zip` 已不在 Download。→ 插件包已送达手机，但用户尚未在插件管理里重新导入；需在插件管理 → 导入 → 选 `Download/theme-manager-1.0.2.zip`（同 id 更新）。
+- 12:13 **`设置→主题` 页真机确认**：设置 → 显示设置 → 主题外观 → 自定义主题管理；截图 `14-settings-theme-r4.png` 显示「OrangeChat 主题包（新版 ZIP）」卡片、`当前生效：落日橘光（v1.0.0）`、导入 ZIP 主题包 / 打开主题管理 / 恢复原生默认主题 按钮；旧「声明式主题包」区显示 `当前正在使用主题包 浮光冰蓝`，且「不启用主题包」单选**未选中**（R4 的 `orangeThemeId == null` 标记修正生效）。无崩溃 → R1 Koin 修复与 R4 旧标记修复设备侧确认。
+- 仍未真机验证：插件 1.0.2 导入后的取消/并发/浮层提示；深色模式；代码块/引用/思考链完整对比；加载/空状态插图；删除/重新应用/恢复默认；坏包/覆盖更新回滚；旧预设选中退出 v2 的实际切换效果。
