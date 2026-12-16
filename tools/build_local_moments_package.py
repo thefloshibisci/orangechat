@@ -1,6 +1,6 @@
-"""Build and audit the deterministic OrangeChat local-moments plugin ZIP.
+"""Build and audit the deterministic WatermelonChat local-moments plugin ZIP.
 
-The plugin is a normal OrangeChat plugin ZIP: manifest.json at the root,
+The plugin is a normal WatermelonChat plugin ZIP: manifest.json at the root,
 main.js as the QuickJS entry, and a real WebView UI under ui/. It declares
 only the localdata.* permissions it uses and no network hosts.
 

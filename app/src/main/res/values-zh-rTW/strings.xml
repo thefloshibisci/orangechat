@@ -342,11 +342,6 @@
   <string name="deep_thinking">深度思考</string>
   <string name="deep_thinking_seconds">思考了 %1$.1f 秒</string>
   <string name="delete">刪除</string>
-  <string name="donate_page_afdian_desc">適用於🇨🇳用戶</string>
-  <string name="donate_page_donation_methods">贊助方式</string>
-  <string name="donate_page_kofi_desc">供全球用戶使用</string>
-  <string name="donate_page_sponsor_list">贊助用戶列表</string>
-  <string name="donate_page_title">贊助</string>
   <string name="edit">編輯</string>
   <string name="editing">編輯中</string>
   <string name="emoji_picker_search_placeholder">搜尋表情符號...</string>
@@ -807,8 +802,6 @@
   <string name="setting_page_display_setting_desc">管理顯示設定</string>
   <string name="setting_page_documentation">使用文檔</string>
   <string name="setting_page_documentation_desc">查看應用使用說明和幫助文檔</string>
-  <string name="setting_page_donate">贊助</string>
-  <string name="setting_page_donate_desc">如果你喜歡這個應用，請贊助作者的工作</string>
   <string name="setting_page_dynamic_color">動態顏色</string>
   <string name="setting_page_dynamic_color_desc">是否使用動態顏色</string>
   <string name="setting_page_extensions">擴充功能</string>
@@ -838,10 +831,6 @@
   <string name="setting_page_share">分享</string>
   <string name="setting_page_share_desc">分享本APP給朋友</string>
   <string name="setting_page_share_text">西瓜瓣 - 開源安卓AI助手\n\n官網: %1$s</string>
-  <string name="setting_page_sponsor_alert_confirm">捐款</string>
-  <string name="setting_page_sponsor_alert_desc">您已啟動應用程式超過 100 次！如果您喜歡使用它，請考慮支持開發者。</string>
-  <string name="setting_page_sponsor_alert_dismiss">稍後再說</string>
-  <string name="setting_page_sponsor_alert_title">支援開發者</string>
   <string name="setting_page_theme_setting">主題設定</string>
   <string name="setting_page_tts_service">語音服務</string>
   <string name="setting_page_tts_service_desc">配置語音合成與語音識別服務提供商</string>
@@ -849,7 +838,7 @@
   <string name="setting_page_web_server">Web伺服器</string>
   <string name="setting_page_web_server_address_note">位址備註</string>
   <string name="setting_page_web_server_address_note_desc">LAN 位址：使用裝置 WiFi IP，可供同一網路上的其他裝置存取。行動數據無法使用。\n本機位址：使用 localhost，僅供本裝置存取。\nmDNS 位址：使用 .local 主機名稱，可供同一網路上的其他裝置透過名稱存取，無需知道 IP。</string>
-  <string name="setting_page_web_server_desc">允許您透過網頁存取 RikkaHub</string>
+  <string name="setting_page_web_server_desc">允許您透過網頁存取 WatermelonChat</string>
   <string name="setting_page_web_server_error">錯誤</string>
   <string name="setting_page_web_server_jwt_enable">啟用身分驗證</string>
   <string name="setting_page_web_server_jwt_enable_desc">存取網頁介面時需要密碼驗證</string>
@@ -1113,13 +1102,13 @@
   <string name="legal_plugin_security_title">插件安全说明</string>
   <string name="legal_plugin_security_desc">第三方插件可能带来的风险</string>
 
-  <string name="disclaimer_user_agreement_text">欢迎使用西瓜瓣（OrangeChat）。\n\n1. 协议范围\n本协议是您与西瓜瓣开发者之间关于使用本软件及相关服务的协议。请您仔细阅读并理解本协议全部内容。一旦您安装、启动或以任何方式使用本软件，即视为您已阅读、理解并同意接受本协议全部条款的约束。\n\n2. 软件性质\n西瓜瓣是一款开源 AI 客户端软件，基于 RikkaHub 二次开发，源代码遵循 GNU AGPL v3 许可协议发布。本软件本身不提供底层 AI 模型能力，所有对话内容均由您自行配置的第三方模型提供商生成。\n\n3. 用户账号与数据\n本软件主要在本地运行和存储您的对话数据。当您启用 Web 服务器、QQ/微信 Bot、Supabase 同步、插件或第三方服务时，数据可能按照您的配置离开本机。您应自行评估相关风险并妥善保管 API Key、密码等敏感信息。\n\n4. 用户行为规范\n您不得使用本软件从事任何违反法律法规、侵犯他人合法权益或干扰第三方服务正常运行的行为。您应对自己配置的助手提示词、工具、插件和外部服务承担全部责任。\n\n5. 知识产权\n本软件及其衍生作品的知识产权归开发者所有。第三方模型、插件、图标、字体等内容的知识产权归 respective 权利人所有。\n\n6. 责任限制\n在法律允许的最大范围内，开发者不对因使用或无法使用本软件而导致的任何直接、间接、偶然、特殊或继发性的损失承担责任。\n\n7. 协议修改\n开发者有权随时修改本协议，修改后的协议将在软件更新或公告时生效。如您继续使用本软件，视为接受修改后的协议。</string>
+  <string name="disclaimer_user_agreement_text">欢迎使用西瓜瓣（WatermelonChat）。\n\n1. 协议范围\n本协议是您与西瓜瓣开发者之间关于使用本软件及相关服务的协议。请您仔细阅读并理解本协议全部内容。一旦您安装、启动或以任何方式使用本软件，即视为您已阅读、理解并同意接受本协议全部条款的约束。\n\n2. 软件性质\n西瓜瓣是一款开源 AI 客户端软件，基于 RikkaHub 二次开发，源代码遵循 GNU AGPL v3 许可协议发布。本软件本身不提供底层 AI 模型能力，所有对话内容均由您自行配置的第三方模型提供商生成。\n\n3. 用户账号与数据\n本软件主要在本地运行和存储您的对话数据。当您启用 Web 服务器、QQ/微信 Bot、Supabase 同步、插件或第三方服务时，数据可能按照您的配置离开本机。您应自行评估相关风险并妥善保管 API Key、密码等敏感信息。\n\n4. 用户行为规范\n您不得使用本软件从事任何违反法律法规、侵犯他人合法权益或干扰第三方服务正常运行的行为。您应对自己配置的助手提示词、工具、插件和外部服务承担全部责任。\n\n5. 知识产权\n本软件及其衍生作品的知识产权归开发者所有。第三方模型、插件、图标、字体等内容的知识产权归 respective 权利人所有。\n\n6. 责任限制\n在法律允许的最大范围内，开发者不对因使用或无法使用本软件而导致的任何直接、间接、偶然、特殊或继发性的损失承担责任。\n\n7. 协议修改\n开发者有权随时修改本协议，修改后的协议将在软件更新或公告时生效。如您继续使用本软件，视为接受修改后的协议。</string>
 
   <string name="disclaimer_privacy_policy_text">西瓜瓣隐私政策\n\n1. 信息收集\n为了提供 AI 对话、系统工具、插件运行等服务，本软件可能在获得您授权后收集以下信息：\n- 设备型号、系统版本、应用版本等基本信息；\n- 您主动输入的对话、文件、图片等内容；\n- 在您开启相应权限后，位置、通知、短信、应用使用记录、相机、通讯录、日历、WiFi 信息等数据；\n- 崩溃日志和诊断信息（用于改进软件稳定性）。\n\n2. 信息使用\n上述信息仅用于向您提供本软件功能，不会出售给第三方。部分功能（如 Web 服务器、QQ/微信 Bot、Supabase 同步）会按照您的配置将数据发送到您指定的地址或服务。\n\n3. 信息共享\n除以下情形外，我们不会向第三方共享您的个人信息：\n- 获得您的明确同意；\n- 根据法律法规或政府主管部门要求；\n- 为保护开发者或用户的合法权益所必需。\n\n4. 信息安全\n我们采用本地存储、加密传输、权限最小化等措施保护您的数据，但互联网环境并非绝对安全，请您妥善保管敏感配置。\n\n5. 您的权利\n您可以随时在设置中关闭相关权限或删除本地数据。如需更多帮助，请通过 GitHub 提交 Issue。</string>
 
   <string name="disclaimer_disclaimer_text">重要提示：在使用西瓜瓣前，请您务必认真阅读以下免责声明。\n\n1. AI 生成内容\n西瓜瓣仅为 AI 模型的客户端，所有由 AI 生成的回复、建议、代码、图片等内容均不代表开发者的观点或立场。AI 可能产生错误、偏见、过时或不当信息，请您自行判断并核实，不要将其作为医疗诊断、法律意见、金融投资、专业咨询或任何重大决策的唯一依据。\n\n2. 权限与功能风险\n本软件申请了无障碍服务、短信读取、SIM 卡信息、WiFi 信息、设备存储、应用使用记录、定位、相机、日历、通知监听、闹钟、音乐控制、唤醒屏幕、设置壁纸、启动或锁定其他应用等权限。启用这些功能意味着您明确授权 AI 在特定场景下读取或控制您的设备和数据。请您仅在充分了解风险后开启，开发者不对因误操作、AI 误判或权限滥用导致的损失承担责任。\n\n3. 网络与数据外传\n开启 Web 服务器、QQ/微信 Bot、Supabase 数据同步、主动消息、设备事件追踪或插件等功能，可能导致您的对话内容、设备状态或隐私信息通过网络离开本机。请您确保网络环境可信，并自行承担由此带来的信息泄露风险。\n\n4. 插件与第三方服务\n插件运行在 QuickJS 沙箱中，但仍可访问网络和您已授权的系统数据。第三方插件不受开发者控制，可能存在恶意代码、后门或隐私收集行为。请您仅从可信来源安装插件，并自行对插件行为负责。\n\n5. 服务可用性\n开发者不保证软件在任何设备、任何网络环境下的可用性、稳定性或兼容性。软件更新、第三方 API 变动或设备限制可能导致部分功能失效。\n\n6. 未成年人\n如您是未成年人，请在监护人指导下使用本软件，并避免开启涉及敏感权限或外传数据的功能。</string>
 
-  <string name="legal_user_agreement_text">欢迎使用西瓜瓣（OrangeChat）。\n\n1. 协议范围\n本协议是您与西瓜瓣开发者之间关于使用本软件及相关服务的协议。请您仔细阅读并理解本协议全部内容。一旦您安装、启动或以任何方式使用本软件，即视为您已阅读、理解并同意接受本协议全部条款的约束。\n\n2. 软件性质\n西瓜瓣是一款开源 AI 客户端软件，基于 RikkaHub 二次开发，源代码遵循 GNU AGPL v3 许可协议发布。本软件本身不提供底层 AI 模型能力，所有对话内容均由您自行配置的第三方模型提供商生成。\n\n3. 用户账号与数据\n本软件主要在本地运行和存储您的对话数据。当您启用 Web 服务器、QQ/微信 Bot、Supabase 同步、插件或第三方服务时，数据可能按照您的配置离开本机。您应自行评估相关风险并妥善保管 API Key、密码等敏感信息。\n\n4. 用户行为规范\n您不得使用本软件从事任何违反法律法规、侵犯他人合法权益或干扰第三方服务正常运行的行为。您应对自己配置的助手提示词、工具、插件和外部服务承担全部责任。\n\n5. 知识产权\n本软件及其衍生作品的知识产权归开发者所有。第三方模型、插件、图标、字体等内容的知识产权归 respective 权利人所有。\n\n6. 责任限制\n在法律允许的最大范围内，开发者不对因使用或无法使用本软件而导致的任何直接、间接、偶然、特殊或继发性的损失承担责任。\n\n7. 协议修改\n开发者有权随时修改本协议，修改后的协议将在软件更新或公告时生效。如您继续使用本软件，视为接受修改后的协议。</string>
+  <string name="legal_user_agreement_text">欢迎使用西瓜瓣（WatermelonChat）。\n\n1. 协议范围\n本协议是您与西瓜瓣开发者之间关于使用本软件及相关服务的协议。请您仔细阅读并理解本协议全部内容。一旦您安装、启动或以任何方式使用本软件，即视为您已阅读、理解并同意接受本协议全部条款的约束。\n\n2. 软件性质\n西瓜瓣是一款开源 AI 客户端软件，基于 RikkaHub 二次开发，源代码遵循 GNU AGPL v3 许可协议发布。本软件本身不提供底层 AI 模型能力，所有对话内容均由您自行配置的第三方模型提供商生成。\n\n3. 用户账号与数据\n本软件主要在本地运行和存储您的对话数据。当您启用 Web 服务器、QQ/微信 Bot、Supabase 同步、插件或第三方服务时，数据可能按照您的配置离开本机。您应自行评估相关风险并妥善保管 API Key、密码等敏感信息。\n\n4. 用户行为规范\n您不得使用本软件从事任何违反法律法规、侵犯他人合法权益或干扰第三方服务正常运行的行为。您应对自己配置的助手提示词、工具、插件和外部服务承担全部责任。\n\n5. 知识产权\n本软件及其衍生作品的知识产权归开发者所有。第三方模型、插件、图标、字体等内容的知识产权归 respective 权利人所有。\n\n6. 责任限制\n在法律允许的最大范围内，开发者不对因使用或无法使用本软件而导致的任何直接、间接、偶然、特殊或继发性的损失承担责任。\n\n7. 协议修改\n开发者有权随时修改本协议，修改后的协议将在软件更新或公告时生效。如您继续使用本软件，视为接受修改后的协议。</string>
 
   <string name="legal_privacy_policy_text">西瓜瓣隐私政策\n\n1. 信息收集\n为了提供 AI 对话、系统工具、插件运行等服务，本软件可能在获得您授权后收集以下信息：\n- 设备型号、系统版本、应用版本等基本信息；\n- 您主动输入的对话、文件、图片等内容；\n- 在您开启相应权限后，位置、通知、短信、应用使用记录、相机、通讯录、日历、WiFi 信息等数据；\n- 崩溃日志和诊断信息（用于改进软件稳定性）。\n\n2. 信息使用\n上述信息仅用于向您提供本软件功能，不会出售给第三方。部分功能（如 Web 服务器、QQ/微信 Bot、Supabase 同步）会按照您的配置将数据发送到您指定的地址或服务。\n\n3. 信息共享\n除以下情形外，我们不会向第三方共享您的个人信息：\n- 获得您的明确同意；\n- 根据法律法规或政府主管部门要求；\n- 为保护开发者或用户的合法权益所必需。\n\n4. 信息安全\n我们采用本地存储、加密传输、权限最小化等措施保护您的数据，但互联网环境并非绝对安全，请您妥善保管敏感配置。\n\n5. 您的权利\n您可以随时在设置中关闭相关权限或删除本地数据。如需更多帮助，请通过 GitHub 提交 Issue。</string>
 

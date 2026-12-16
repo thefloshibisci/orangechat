@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.gongdu
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -70,6 +72,23 @@ internal fun ReadStatisticsContent(records: List<ReadRecord>, allBooks: Boolean,
     assistantId: String?, assistantName: String, onDismiss: () -> Unit = {}, readingPosition: String? = null) {
     var companion by remember { mutableStateOf(false) }
     var chartInfo by remember { mutableStateOf(false) }
+    Crossfade(targetState = companion, animationSpec = tween(220), label = "reading-owner") { showingAssistant ->
+        ReadStatisticsPage(records, allBooks, conversationId, assistantId, assistantName, readingPosition,
+            showingAssistant, onSwitch = { companion = !showingAssistant }, onDismiss = onDismiss,
+            onInfo = { chartInfo = true })
+    }
+
+    if (chartInfo) AlertDialog(onDismissRequest = { chartInfo = false }, title = { Text("这张图怎么读") },
+        text = { Text("00 点在上，06 点在右。每瓣方向来自记录时间，长短表示阅读时长，今天的记录有描边。旧版按天合并的记录仍显示为一瓣，无法还原成多次阅读。") },
+        confirmButton = { TextButton(onClick = { chartInfo = false }) { Text("知道了") } })
+}
+
+@Composable
+private fun ReadStatisticsPage(
+    records: List<ReadRecord>, allBooks: Boolean, conversationId: String, assistantId: String?,
+    assistantName: String, readingPosition: String?, companion: Boolean,
+    onSwitch: () -> Unit, onDismiss: () -> Unit, onInfo: () -> Unit,
+) {
     val today = LocalDate.now()
     val zone = ZoneId.systemDefault()
     val visible = if (companion) records.filter { it.conversationId == conversationId && it.assistantId == assistantId }
@@ -80,15 +99,15 @@ internal fun ReadStatisticsContent(records: List<ReadRecord>, allBooks: Boolean,
         .mapValues { (_, rows) -> rows.sumOf { it.characters.toLong() } } else stats.dailySeconds
     val colors = readSettingColors()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("read-statistics"),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             val target = if (companion) "看我的" else "看${assistantName}的"
             val scope = if (allBooks) "全部书籍" else "这本书"
             Layout(modifier = Modifier.weight(1f), content = {
                 Text(if (companion) "${assistantName}的阅读记录" else "我的阅读统计",
-                    modifier = Modifier.padding(top = 6.dp), fontSize = 22.sp, lineHeight = 30.sp,
+                    modifier = Modifier.padding(top = 2.dp), fontSize = 22.sp, lineHeight = 30.sp,
                     fontWeight = FontWeight.Medium)
-                Surface(onClick = { companion = !companion }, modifier = Modifier.semantics { role = Role.Button },
+                Surface(onClick = onSwitch, modifier = Modifier.semantics { role = Role.Button },
                     shape = RoundedCornerShape(7.dp), color = Color.Transparent, contentColor = colors.ink,
                     border = BorderStroke(.75.dp, colors.edge)) {
                     Text("$target·$scope", Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -109,7 +128,7 @@ internal fun ReadStatisticsContent(records: List<ReadRecord>, allBooks: Boolean,
         }
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider(thickness = .75.dp, color = colors.edge)
-            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (companion) {
                     val todayReceipts = receipts.count { Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() == today }
@@ -123,40 +142,37 @@ internal fun ReadStatisticsContent(records: List<ReadRecord>, allBooks: Boolean,
                 }
             }
             if (!companion && readingPosition != null) {
-                Text("我的进度 · $readingPosition", Modifier.padding(bottom = 12.dp),
+                Text("我的进度 · $readingPosition", Modifier.padding(bottom = 6.dp),
                     fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             HorizontalDivider(thickness = .75.dp, color = colors.edge)
         }
         if (daily.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (companion) "每天读了哪些" else "每天读了多少", fontSize = 18.sp)
-            Text(if (companion) "一个点是一天 · 大小表示读取的原文字数" else "一个点是一天 · 点越大越深，读得越久",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        ReadDailyDots(daily, today)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (companion) "每天读了哪些" else "每天读了多少", fontSize = 18.sp)
+                Text(if (companion) "一个点是一天 · 大小表示读取的原文字数" else "一个点是一天 · 点越大越深，读得越久",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ReadDailyDots(daily, today)
         }
         if (companion || stats.sittings.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (companion) "一起读过的片段" else "一般几点读", fontSize = 18.sp)
-            Text(if (companion) "来自实际读取记录，未换算为阅读时长。" else "近 12 周 · 一瓣是一条阅读记录 · 点图看说明",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (companion) {
-            Text(if (receipts.isEmpty()) "还没有${assistantName}的读取记录。" else
-                "${assistantName}读过 ${stats.assistantFragments} 个片段，共 ${stats.assistantCharacters} 字。",
-                Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            ReadTimeFlower(stats.sittings, today, zone) { chartInfo = true }
-        }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (companion) "一起读过的片段" else "一般几点读", fontSize = 18.sp)
+                Text(if (companion) "来自实际读取记录，未换算为阅读时长。" else "近 12 周 · 一瓣是一条阅读记录 · 点图看说明",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (companion) {
+                Text(if (receipts.isEmpty()) "还没有${assistantName}的读取记录。" else
+                    "${assistantName}读过 ${stats.assistantFragments} 个片段，共 ${stats.assistantCharacters} 字。",
+                    Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ReadTimeFlower(stats.sittings, today, zone, onInfo)
+            }
         }
         if (stats.totalSeconds == 0L && !companion) Text("暂无阅读时长记录",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (chartInfo) AlertDialog(onDismissRequest = { chartInfo = false }, title = { Text("这张图怎么读") },
-        text = { Text("00 点在上，06 点在右。每瓣方向来自记录时间，长短表示阅读时长，今天的记录有描边。旧版按天合并的记录仍显示为一瓣，无法还原成多次阅读。") },
-        confirmButton = { TextButton(onClick = { chartInfo = false }) { Text("知道了") } })
 }
 
 @Composable
@@ -188,7 +204,7 @@ private fun ReadDailyDots(daily: Map<LocalDate, Long>, today: LocalDate) {
                     softWrap = false, overflow = TextOverflow.Visible)
             }
         }
-        Row(Modifier.height(108.dp)) {
+        Row(Modifier.height(96.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f))) {
             Column(Modifier.fillMaxHeight().width(22.dp)) {
                 listOf("一", "", "三", "", "五", "", "日").forEach { label ->
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -222,13 +238,13 @@ private fun ReadDailyDots(daily: Map<LocalDate, Long>, today: LocalDate) {
 @Composable
 private fun ReadTimeFlower(records: List<ReadRecord>, today: LocalDate, zone: ZoneId, onInfo: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(1f).clickable(onClickLabel = "阅读时间图说明", onClick = onInfo)
+    Box(Modifier.widthIn(max = 208.dp).fillMaxWidth().aspectRatio(1f).clickable(onClickLabel = "阅读时间图说明", onClick = onInfo)
         .semantics { contentDescription = "近12周阅读时间分布，${records.size}条记录" }) {
         listOf("00" to Alignment.TopCenter, "06" to Alignment.CenterEnd,
             "12" to Alignment.BottomCenter, "18" to Alignment.CenterStart).forEach { (label, alignment) ->
             Text(label, Modifier.align(alignment), color = muted, fontSize = 10.sp)
         }
-        Canvas(Modifier.fillMaxSize().padding(22.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(18.dp)) {
             val center = Offset(size.width / 2, size.height / 2)
             val radius = size.minDimension / 2 - 4.dp.toPx()
             for (tick in 0..95) {

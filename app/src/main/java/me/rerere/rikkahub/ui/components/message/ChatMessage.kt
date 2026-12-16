@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -205,12 +205,14 @@ fun ChatMessage(
     val quoteSelection = onQuote?.let { callback ->
         { text: String -> callback(quotedBubbleSelection(quoteAuthor, text)) }
     }
+    // OrangeChatTheme v2：用户没显式选字体时，用主题主字体；显式 SERIF/MONOSPACE/CUSTOM 仍优先。
+    val orangeMainFont = me.rerere.rikkahub.ui.theme.LocalOrangeThemeSpec.current?.typography?.mainFamily
     val textStyle = LocalTextStyle.current.copy(
         fontSize = LocalTextStyle.current.fontSize * settings.fontSizeRatio,
         color = settings.chatTextColor?.let { it.toComposeColor() } ?: Color.Unspecified,
         lineHeight = LocalTextStyle.current.lineHeight * settings.fontSizeRatio,
         fontFamily = when (settings.chatFontFamily) {
-            ChatFontFamily.DEFAULT -> FontFamily.Default
+            ChatFontFamily.DEFAULT -> orangeMainFont ?: FontFamily.Default
             ChatFontFamily.SERIF -> FontFamily.Serif
             ChatFontFamily.MONOSPACE -> FontFamily.Monospace
             ChatFontFamily.CUSTOM -> {
@@ -218,7 +220,7 @@ fun ChatMessage(
                 if (fontPath.isNotBlank() && java.io.File(fontPath).exists()) {
                     FontFamily(Font(java.io.File(fontPath)))
                 } else {
-                    FontFamily.Default
+                    orangeMainFont ?: FontFamily.Default
                 }
             }
         }

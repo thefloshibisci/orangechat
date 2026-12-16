@@ -1,6 +1,6 @@
 # localdata 小契约（task-5）
 
-本目录是 OrangeChat 插件的**受控结构化存储与媒体仓库**，不包含朋友圈 UI、WebView 接线、助手模型调用或互评调度。
+本目录是 WatermelonChat 插件的**受控结构化存储与媒体仓库**，不包含朋友圈 UI、WebView 接线、助手模型调用或互评调度。
 朋友圈插件（`plugins/local-moments`）通过本目录的 session/dispatcher 访问数据；宿主页面与后台任务负责建立**可信身份**。
 
 - 包名：`me.rerere.rikkahub.plugin.localdata`

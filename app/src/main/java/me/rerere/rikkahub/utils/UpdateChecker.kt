@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -85,7 +85,7 @@ class UpdateChecker(
                 Request.Builder()
                     .url(ProjectLinks.LATEST_RELEASE_API)
                     .get()
-                    .addHeader("User-Agent", "OrangeChat ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}")
+                    .addHeader("User-Agent", "WatermelonChat ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}")
                     .build()
             ).await()
             response.use {

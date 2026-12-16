@@ -127,7 +127,7 @@ class GongduReadUiTest {
         var saved: Triple<Int, Int, String>? = null
         val selection = ReadParagraphSelection(book.id, 0, 0, book.chapters[0].title, source)
         compose.setContent { Themed { ReadAnnotationEditor(selection, false,
-            { start, end, note -> saved = Triple(start, end, note) }, { _, _ -> }) } }
+            { start, end, note -> saved = Triple(start, end, note) }, { _, _, _ -> }) } }
         compose.onNodeWithText("我的想法（可留空）").performTextInput("第一行想法\n第二行想法")
         compose.onNodeWithText("保存划线与批注").performScrollTo().performClick()
         assertEquals(Triple(0, source.length, "第一行想法\n第二行想法"), saved)
@@ -139,7 +139,7 @@ class GongduReadUiTest {
         var shared: Pair<String, String>? = null
         val selection = ReadParagraphSelection(book.id, 0, 0, book.chapters[0].title, book.chapters[0].paragraphs[0])
         compose.setContent { Themed { ReadAnnotationEditor(selection, false, { _, _, _ -> },
-            { quote, thought -> shared = quote to thought }) } }
+            { start, end, thought -> shared = selection.text.substring(start, end) to thought }) } }
         compose.onNodeWithText("我的想法（可留空）").performTextInput(note)
         compose.onNodeWithText("和助手聊这句").performScrollTo().performClick()
         assertEquals(selection.text to note, shared)
@@ -191,6 +191,18 @@ class GongduReadUiTest {
                     }
                 }
             }
+            val imported = temporary.newFile("月下.txt").apply { writeText("月亮落在窗边。") }
+            compose.onNodeWithContentDescription("导入一本书").performClick()
+            val activity = org.robolectric.Shadows.shadowOf(compose.activity)
+            val picker = activity.nextStartedActivityForResult
+            activity.receiveResult(picker.intent, android.app.Activity.RESULT_OK,
+                android.content.Intent().setData(android.net.Uri.fromFile(imported)))
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("《月下》已放入书架").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(2600)
+            compose.onNodeWithText("《月下》已放入书架").assertDoesNotExist()
+            compose.onNodeWithContentDescription("继续读《月下》").assertIsDisplayed()
             compose.onNodeWithContentDescription("书架菜单").performClick()
             compose.onNodeWithText("阅读统计").assertIsDisplayed()
             compose.onNodeWithText("管理书籍").assertIsDisplayed()
@@ -294,10 +306,10 @@ class GongduReadUiTest {
             compose.onNodeWithTag("read-paragraph-0").performSemanticsAction(SemanticsActions.OnLongClick) { it() }
             compose.onNodeWithText("我的想法（可留空）").performTextInput("保留这句想法")
             compose.onNodeWithText("和助手聊这句").performScrollTo().performClick()
+            compose.onNodeWithText("附带上下文").performClick()
             compose.onNodeWithTag("read-sheet-error").assertTextEquals("请先完成当前消息的编辑，再分享书摘").assertIsDisplayed()
             compose.onNodeWithText("保留这句想法").assertExists()
-            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-                .performSemanticsAction(SemanticsActions.Dismiss) { it() }
+            compose.onNodeWithContentDescription("关闭在书页边，留一句话").performScrollTo().performClick()
             compose.waitForIdle()
             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             assertFalse(repository.session.value.active)
@@ -579,6 +591,26 @@ class GongduReadUiTest {
             assertEquals(ReadProgress(0, 0, firstEnd), repository.progress.value)
             assertEquals(firstEnd, viewport()!!.fragments.first().start)
             snapshot("read-room-curl-twenty-day")
+
+            val bookmark = repository.progress.value
+            val page = checkNotNull(viewport())
+            fun assertPageUnchanged() {
+                compose.waitForIdle()
+                assertEquals(bookmark, repository.progress.value)
+                compose.onNodeWithTag("read-turn-stage").assert(settled)
+                compose.onNodeWithTag("read-turn-outgoing", useUnmergedTree = true).assertDoesNotExist()
+            }
+            compose.onNodeWithTag("read-paragraph-0").performTouchInput { longClick(percentOffset(.75f, .35f)) }
+            compose.onNodeWithTag("read-annotation-editor").assertIsDisplayed()
+            assertPageUnchanged()
+            compose.onNodeWithTag("read-quote-selection").performTouchInput { swipeLeft() }
+            assertPageUnchanged()
+            compose.onNodeWithText("我的想法（可留空）").performScrollTo().performTextInput("第二页的批注")
+            assertPageUnchanged()
+            compose.onNodeWithContentDescription("关闭在书页边，留一句话").performScrollTo().performClick()
+            compose.waitForIdle()
+            compose.waitUntil(10_000) { viewport() == page }
+            assertPageUnchanged()
 
             for ((theme, label) in listOf("dark" to "夜间", "paper" to "日间")) {
                 openSettings()

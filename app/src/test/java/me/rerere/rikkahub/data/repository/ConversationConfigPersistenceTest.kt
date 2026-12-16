@@ -161,8 +161,7 @@ class ConversationConfigPersistenceTest {
         maxContextImages = 4, maxContextVoices = 3, streamOutput = false,
         customHeaders = listOf(CustomHeader("X-Test", "preserve-header")),
         customBodies = listOf(CustomBody("request_test", JsonPrimitive("保留请求参数"))),
-        mcpServers = setOf(Uuid.random()), enabledSkills = setOf("skill-one", "技能二"),
-        workspaceId = Uuid.random(), modeInjectionIds = setOf(Uuid.random()), lorebookIds = setOf(Uuid.random()),
+        workspaceId = Uuid.random(),
     )
 
     private fun conversation() = Conversation(

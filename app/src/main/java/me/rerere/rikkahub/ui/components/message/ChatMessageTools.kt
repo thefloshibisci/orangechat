@@ -1,5 +1,5 @@
-﻿/*
- * 橘瓣 OrangeChat
+/*
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -360,7 +360,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
             {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     workspaceError?.let { error ->
-                        Text(error.substringBefore("\n\tat "), color = MaterialTheme.colorScheme.error,
+                        Text(error.substringBefore("\n\tat "), color = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.toolCall?.error ?: MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.labelSmall)
                     }
                     if (tool.toolName == ToolNames.MEMORY &&
@@ -583,7 +583,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
                             text = stringResource(R.string.chat_message_tool_denied) +
                                 if (reason.isNotBlank()) ": $reason" else "",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.toolCall?.error ?: MaterialTheme.colorScheme.error,
                         )
                     }
                 }

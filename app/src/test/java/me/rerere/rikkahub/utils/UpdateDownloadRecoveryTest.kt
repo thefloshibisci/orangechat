@@ -196,9 +196,9 @@ class UpdateDownloadRecoveryTest {
     @Test fun wrongRepositoryAndWrongPackageChannelNeverEnqueueAnUpdate() {
         val good = download()
         val wrongChannelName = if ("liquidglass" in good.name.lowercase()) {
-            "OrangeChat-99.0.0-universal-release.apk"
+            "WatermelonChat-99.0.0-universal-release.apk"
         } else {
-            "OrangeChat-99.0.0-universal-liquidglass.apk"
+            "WatermelonChat-99.0.0-universal-liquidglass.apk"
         }
         val checker = checker()
         listOf(
@@ -299,7 +299,7 @@ class UpdateDownloadRecoveryTest {
             "me.rerere.orangechat" -> "release"
             else -> error("Unexpected test package ${context.packageName}")
         }
-        val name = "OrangeChat-99.0.0-universal-$channel.apk"
+        val name = "WatermelonChat-99.0.0-universal-$channel.apk"
         return UpdateDownload(name, "${ProjectLinks.RELEASES}/download/99.0.0/$name", "100 bytes", 100, "sha256:" + "0".repeat(64))
     }
 }

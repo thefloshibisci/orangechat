@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "com.orangechat.theme.schema-v1",
-  "name": "OrangeChat Theme Token Schema",
+  "name": "WatermelonChat Theme Token Schema",
   "version": "1.0.0",
-  "author": "OrangeChat",
+  "author": "WatermelonChat",
   "themes": ["token-template"]
 }

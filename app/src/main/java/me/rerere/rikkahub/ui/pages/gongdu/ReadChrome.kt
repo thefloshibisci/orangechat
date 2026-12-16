@@ -112,9 +112,7 @@ internal fun ReadContents(book: ReadBook, chapter: Int, onSelect: (Int) -> Unit,
         }
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Surface(shape = RoundedCornerShape(topEnd = 5.dp, bottomEnd = 5.dp), color = colors.surfaceContainer) {
-                ReadBookImage(book.coverImageId?.let { book.images[it] }, Modifier.size(32.dp, 45.dp), cover = true)
-            }
+            Box(Modifier.size(12.dp).background(details.ink, RoundedCornerShape(3.dp)))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(book.title, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (book.author.isNotBlank()) Text(book.author, fontSize = 11.sp, maxLines = 1,
@@ -135,14 +133,14 @@ internal fun ReadContents(book: ReadBook, chapter: Int, onSelect: (Int) -> Unit,
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().selectableGroup(), state = state,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
             itemsIndexed(book.chapters) { index, entry ->
                 val selected = index == chapter
                 val shape = RoundedCornerShape(6.dp)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+                Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(shape)
                     .then(if (selected) Modifier.background(details.wash) else Modifier)
                     .selectable(selected, role = Role.RadioButton) { onSelect(index) }
-                    .testTag("read-chapter-$index").padding(horizontal = 8.dp, vertical = 5.dp),
+                    .testTag("read-chapter-$index").padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val hasChapterNumber = entry.title.startsWith("第") && '章' in entry.title.substringBefore(' ')
                     if (!hasChapterNumber) Text("${index + 1}", Modifier.widthIn(min = 24.dp),

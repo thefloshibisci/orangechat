@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat，基于 RikkaHub；GNU AGPL v3，见 LICENSE。
+ * 西瓜瓣 WatermelonChat，基于 RikkaHub；GNU AGPL v3，见 LICENSE。
  */
 package me.rerere.rikkahub.ui.components.ai
 

@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -200,7 +200,24 @@ internal const val bridgeJavascript = """
             return bridgeCall('localDataTask', {requestJson: typeof requestJson === 'string' ? requestJson : JSON.stringify(requestJson)});
         },
         localDataPickImages: function() { return bridgeCall('localDataPickImages', {}); },
-        localDataHostInfo: function() { return bridgeCall('localDataHostInfo', {}); }
+        localDataHostInfo: function() { return bridgeCall('localDataHostInfo', {}); },
+        // OrangeChatTheme v2 主题管理（需插件 manifest 声明 theme.manage 权限；原生校验）。
+        themes: {
+            list: function() { return bridgeCall('themeList', {}); },
+            active: function() { return bridgeCall('themeActive', {}); },
+            detail: function(id) { return bridgeCall('themeDetail', {id: id}); },
+            preview: function(id) { return bridgeCall('themePreview', {id: id}); },
+            previewZip: function() { return bridgeCall('themePreviewZip', {}); },
+            importZip: function() { return bridgeCall('themeImport', {}); },
+            apply: function(id, options) {
+                var reset = true;
+                if (options && options.resetDisplayOverrides === false) reset = false;
+                return bridgeCall('themeApply', {id: id, resetDisplayOverrides: reset ? 'true' : 'false'});
+            },
+            remove: function(id) { return bridgeCall('themeDelete', {id: id}); },
+            restoreDefault: function() { return bridgeCall('themeRestoreDefault', {}); },
+            clearPreview: function() { return bridgeCall('themeClearPreview', {}); }
+        }
     };
     window.dispatchEvent(new Event('OrangeBridgeReady'));
     window.onTimerEnd = window.onTimerEnd || function() {};

@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -675,6 +675,7 @@ fun VideoCallPage(
         onCameraPermission = { cameraPermission.requestPermissions() },
         onCalibrate = { applyPreviewCalibration(it) },
         giftEffect = activeEffect,
+        giftSoundGain = settings.videoCallSetting.giftSoundGain,
         onGiftSkip = { renderedKey -> activeEffect = activeEffect.skipIfMatching(renderedKey) },
         preview = {
             CameraPreviewSurface(
@@ -750,6 +751,7 @@ internal fun VideoCallLayout(
     onCameraPermission: () -> Unit,
     onCalibrate: (Int) -> Unit,
     giftEffect: VideoGiftEffectRequest?,
+    giftSoundGain: Float = 0f,
     onGiftSkip: (String) -> Unit,
     preview: @Composable () -> Unit,
 ) {
@@ -804,6 +806,9 @@ internal fun VideoCallLayout(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+
+        // Fit the transparent effect to the visible camera area when the keyboard opens.
+        VideoGiftEffectOverlay(giftEffect, Modifier.fillMaxSize().imePadding(), giftSoundGain)
 
         // 2) scrim：顶部压暗白字区，底部压暗字幕/输入区。
         Box(
@@ -870,7 +875,7 @@ internal fun VideoCallLayout(
                 Spacer(Modifier.weight(1f))
                 if (giftCount > 0) {
                     Text(
-                        "🎁 $giftCount",
+                        "礼物 $giftCount",
                         Modifier.clip(RoundedCornerShape(24.dp))
                             .background(Color.White.copy(alpha = .22f))
                             .border(1.dp, Color.White.copy(alpha = .35f), RoundedCornerShape(24.dp))
@@ -985,12 +990,7 @@ internal fun VideoCallLayout(
             }
         }
 
-        // 礼物全屏特效永远在最上层。
-        VideoGiftEffectOverlay(
-            effect = giftEffect,
-            modifier = Modifier.fillMaxSize(),
-            onSkip = onGiftSkip,
-        )
+        if (giftEffect != null) VideoGiftSkip(giftEffect.key, onGiftSkip, inCall = true)
     }
 }
 
@@ -1227,7 +1227,13 @@ private fun TranscriptList(
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
                     )
-                    Text(line.text, color = colors.ink, fontSize = 13.sp, lineHeight = 18.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        line.gift?.let {
+                            GiftIcon(it, 32.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(line.text, color = colors.ink, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
                 }
             }
         }

@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -45,6 +45,13 @@ data class Settings(
     val disclaimerAcceptedAt: Int = 0,
     val dynamicColor: Boolean = true,
     val themeId: String = PresetThemes[0].id,
+    /**
+     * 当前生效的 WatermelonChat 原生主题包（v2）id；null 表示未使用 v2 主题包。
+     *
+     * 与旧 [themeId] / [customThemes] 并存、互不影响：非 null 时由 `OrangeThemeManager`
+     * 的解析结果接管整套 v2 外观；清空后自动回到旧主题（预设/自定义/v1 声明式主题包）。
+     */
+    val orangeThemeId: String? = null,
     val customThemes: List<CustomTheme> = emptyList(),
     val developerMode: Boolean = false,
     val customReactionPresets: List<String> = emptyList(),
@@ -92,7 +99,6 @@ data class Settings(
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val autoBackupConfig: AutoBackupConfig = AutoBackupConfig(),
     val launchCount: Int = 0,
-    val sponsorAlertDismissedAt: Int = 0,
     val systemToolsSetting: SystemToolsSetting = SystemToolsSetting(),
     val proactiveMessageSetting: ProactiveMessageSetting = ProactiveMessageSetting(),
     val keepAliveEnabled: Boolean = false,

@@ -20,9 +20,17 @@ fun ReadExcerptCard(share: ReadShare) {
             Text("《${share.title}》", style = MaterialTheme.typography.titleMedium)
             Text(listOf(share.author, share.chapterTitle).filter(String::isNotBlank).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (share.contextBefore.isNotBlank()) {
+                Text("前文 · ${share.contextBefore}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.width(3.dp).heightIn(min = 48.dp).background(MaterialTheme.colorScheme.primary))
                 Text(share.quote, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            }
+            if (share.contextAfter.isNotBlank()) {
+                Text("后文 · ${share.contextAfter}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (share.note.isNotBlank()) {
                 HorizontalDivider()

@@ -36,7 +36,7 @@ text/background pair falls below 4.5:1 (3:1 for outlines/borders). Run it with
 artifacts; they are not committed to this directory.
 
 `theme-schema-v1/` is a complete, loadable template with neutral placeholder colours. Its
-values are not OrangeChat presets; do not ship it as a theme. The script regenerates
+values are not WatermelonChat presets; do not ship it as a theme. The script regenerates
 `themes/token-template.json` so the template stays in sync with the token schema.
 
 ## What is wired

@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -114,6 +114,7 @@ fun PluginWebViewPage(
     val usageRecorder = koinInject<UsageRecorder>()
     val chatService = koinInject<ChatService>()
     val filesManager = koinInject<FilesManager>()
+    val orangeThemeManager = koinInject<me.rerere.rikkahub.theme.orange.OrangeThemeManager>()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pluginWebViewClient by remember { mutableStateOf<PluginWebViewClient?>(null) }
     var pendingImageCallback by remember { mutableStateOf<String?>(null) }
@@ -390,6 +391,10 @@ fun PluginWebViewPage(
     }
     var localPickerCallback by remember { mutableStateOf<((List<Uri>?) -> Unit)?>(null) }
     var localBackupCallback by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    var themeZipCallback by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    val themeZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val callback = themeZipCallback; themeZipCallback = null; callback?.invoke(uri)
+    }
     val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)) { uris ->
         val callback = localPickerCallback
         localPickerCallback = null
@@ -838,8 +843,17 @@ fun PluginWebViewPage(
                                         localBackupCallback = callback
                                         try {
                                             if (restore) localBackupRestore.launch(arrayOf("application/zip", "application/octet-stream"))
-                                            else localBackupExport.launch("orangechat-localdata-backup.zip")
+                                            else localBackupExport.launch("WatermelonChat-localdata-backup.zip")
                                         } catch (_: Exception) { localBackupCallback = null; callback(null) }
+                                    }
+                                },
+                                themeManager = orangeThemeManager,
+                                onThemePickZip = { callback ->
+                                    if (themeZipCallback != null) callback(null) else {
+                                        themeZipCallback = callback
+                                        try {
+                                            themeZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                                        } catch (_: Exception) { themeZipCallback = null; callback(null) }
                                     }
                                 },
                                 chatService = chatService,

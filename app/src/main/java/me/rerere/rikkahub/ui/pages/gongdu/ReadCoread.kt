@@ -104,10 +104,12 @@ internal fun ReadShelf(
 ) {
     val palette = LocalReadPalette.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
+        val coverRatio = .72f
+        val gridGap = 10.dp
         val columns = if (maxWidth < 600.dp) GridCells.Fixed(3) else GridCells.Adaptive(128.dp)
         LazyVerticalGrid(columns, Modifier.fillMaxSize().testTag("read-shelf"),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(11.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(gridGap), verticalArrangement = Arrangement.spacedBy(gridGap)) {
             if (books.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -124,27 +126,25 @@ internal fun ReadShelf(
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { value = null }
                 }
-                val jacket = RoundedCornerShape(topStart = 2.dp, topEnd = 11.dp, bottomEnd = 11.dp, bottomStart = 2.dp)
+                val jacket = RoundedCornerShape(6.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Box(Modifier.padding(bottom = 4.dp)) {
                         Surface(shape = jacket, color = palette.sheet,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                                .dropShadow(jacket, Shadow(6.dp, Color(0x343D3026), offset = DpOffset(1.dp, 3.dp)))
+                            modifier = Modifier.fillMaxWidth().aspectRatio(coverRatio)
+                                .dropShadow(jacket, Shadow(3.dp, Color(0x243D3026), offset = DpOffset(0.dp, 2.dp)))
                                 .testTag("read-book-${book.id}")
                                 .semantics { contentDescription = "继续读《${book.title}》" }
                                 .clickable(enabled = !busy) { onOpen(book) }) {
                             Box(Modifier.fillMaxSize()) {
                                 if (image != null) ReadBookImage(image, Modifier.fillMaxSize(), cover = true)
                                 else Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-                                    Color(0xFFE5DDCF), Color(0xFFD1C7B3)))).padding(start = 12.dp, end = 8.dp, top = 16.dp),
+                                    Color(0xFFE5DDCF), Color(0xFFD1C7B3)))).padding(start = 9.dp, end = 9.dp, top = 10.dp),
                                     verticalArrangement = Arrangement.SpaceBetween) {
-                                    Text(book.title, fontFamily = GongduSans, fontSize = 15.sp, lineHeight = 22.sp,
-                                        color = Color(0xFF39372E), maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                    Text(book.author.ifBlank { book.format.uppercase() }, Modifier.padding(bottom = 16.dp),
-                                        fontSize = 10.sp, maxLines = 2, color = Color(0xFF555044))
+                                    Text(book.title, fontFamily = GongduSans, fontSize = 15.sp, lineHeight = 19.sp,
+                                        color = Color(0xFF39372E), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text(book.author.ifBlank { book.format.uppercase() }, Modifier.padding(bottom = 10.dp),
+                                        fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFF555044))
                                 }
-                                Box(Modifier.width(7.dp).fillMaxHeight().background(Brush.horizontalGradient(listOf(
-                                    Color.Black.copy(alpha = .16f), Color.White.copy(alpha = .23f), Color.Black.copy(alpha = .12f), Color.Transparent))))
                             }
                         }
                         if (managing) IconButton(onClick = { onDelete(book) }, enabled = !busy,
@@ -154,15 +154,15 @@ internal fun ReadShelf(
                             }
                         }
                     }
-                    Text(book.title, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(book.title, fontSize = 13.sp, lineHeight = 17.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("第 ${book.progress.chapter + 1} / ${book.chapterCount} 章", fontSize = 11.sp, color = palette.muted)
                 }
             }
             if (books.isNotEmpty()) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onImport, enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-                        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        modifier = Modifier.fillMaxWidth().aspectRatio(coverRatio),
+                        shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                         Icon(HugeIcons.Add01, "导入一本书", Modifier.size(28.dp), tint = palette.muted)
                     }
                     Text("导入书籍", fontSize = 14.sp, color = palette.muted)
@@ -211,12 +211,15 @@ internal fun ReadAppearance(settings: ReadSettings, onChange: (ReadSettings) -> 
                 TextButton(onClick = { onChange(settings.copy(fontSize = settings.fontSize + 1)) }, enabled = settings.fontSize < 30) { Text("A+") }
             }
         }
-        ReadSettingSegments("纸色", listOf("日间", "夜间"), if (dark) 1 else 0, colors, capsules = true) {
-            onChange(settings.copy(theme = if (it == 0) "paper" else "dark"))
+        Column {
+            ReadSettingSegments("纸色", listOf("日间", "夜间"), if (dark) 1 else 0, colors, capsules = true) {
+                onChange(settings.copy(theme = if (it == 0) "paper" else "dark"))
+            }
+            ReadSettingSegments("翻页", listOf("滑动", "点按"), if (settings.tapTurn) 1 else 0, colors, capsules = true) {
+                onChange(settings.copy(tapTurn = it == 1))
+            }
         }
-        ReadSettingSegments("翻页", listOf("滑动", "点按"), if (settings.tapTurn) 1 else 0, colors, capsules = true) {
-            onChange(settings.copy(tapTurn = it == 1))
-        }
+        Spacer(Modifier.height(4.dp))
         ReadTurnOptions(settings, onChange)
         HorizontalDivider(color = rule)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { advanced = !advanced },
@@ -253,7 +256,7 @@ private fun ReadSettingSegments(label: String, labels: List<String>, selected: I
                     contentAlignment = Alignment.Center) {
                     val ink = MaterialTheme.colorScheme.onSurface
                     if (capsules) {
-                        Box(Modifier.fillMaxWidth().heightIn(min = 34.dp)
+                        Box(Modifier.fillMaxWidth().heightIn(min = 34.dp).testTag("read-capsule-$text")
                             .background(if (active) colors.wash else Color.Transparent, CircleShape)
                             .border(1.dp, if (active) colors.ink.copy(alpha = .65f) else colors.edge, CircleShape)
                             .padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {

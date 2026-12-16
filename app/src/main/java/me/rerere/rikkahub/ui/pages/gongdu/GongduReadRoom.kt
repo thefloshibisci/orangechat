@@ -43,7 +43,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,6 +94,12 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var feedbackError by remember { mutableStateOf(false) }
+    LaunchedEffect(feedback, feedbackError) {
+        if (feedback != null && !feedbackError) {
+            delay(2500)
+            feedback = null
+        }
+    }
     var panel by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<ReadBookEntry?>(null) }
     var selection by remember { mutableStateOf<ReadParagraphSelection?>(null) }
@@ -147,15 +152,22 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
             finally { navigating = false }
         }
     }
-    fun share(card: () -> String) {
+    var preview by remember(book?.id, assistantId, progress, displayedViewport, settings.mode) {
+        mutableStateOf<Pair<String, String>?>(null)
+    }
+    fun share(start: Int, wholePage: Boolean = false, card: () -> String) {
         try {
             feedback = null
-            onShare(card())
+            val plain = card()
+            val expanded = book?.let {
+                contextualReadShare(it, plain, start, progress, settings.mode != "scroll", displayedViewport, wholePage)
+            }
+            if (expanded == null) onShare(plain) else preview = plain to expanded
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { feedback = error.message ?: "书摘未能带到聊天，请重试"; feedbackError = true }
     }
-    fun share(target: ReadBook, chapter: Int, paragraph: Int, quote: String, note: String = "") =
-        share { readShareText(target, chapter, paragraph, quote, note) }
+    fun share(target: ReadBook, chapter: Int, paragraph: Int, quote: String, note: String = "", start: Int = 0) =
+        share(start) { readShareText(target, chapter, paragraph, quote, note) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) launchAction {
             val imported = repo.importBook(uri)
@@ -237,7 +249,7 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                if (book == null) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 2.dp),
+                if (book == null) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 0.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ReadRoundButton(HugeIcons.ArrowLeft01, "返回共度", onNavigateBack)
                     Text("共读室", Modifier.weight(1f), fontSize = 20.sp, fontFamily = GongduSans)
@@ -267,22 +279,13 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                     }
                 }
             }) {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("read-loading"))
-                val message = feedback ?: loadError
-                if (message != null) {
-                    Surface(color = if (feedback == null || feedbackError) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Text(message, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium,
-                            color = if (feedback == null || feedbackError) MaterialTheme.colorScheme.onErrorContainer
-                            else MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                }
                 if (book == null) {
                     ReadShelf(library, busy, Modifier.weight(1f),
                         onImport = { importer.launch(arrayOf("text/plain", "application/epub+zip", "application/octet-stream")) },
                         onOpen = { entry -> launchAction {
-                            repo.openBook(entry.id, conversationId)
+                            val owner = conversations.getConversationById(Uuid.parse(conversationId))?.assistantId?.toString()
+                            assistantId = owner
+                            repo.openBook(entry.id, conversationId, owner)
                             viewingBookId = entry.id
                             controlsVisible = false
                             jumpSerial++
@@ -294,7 +297,9 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                         ReadPage(book, progress, settings, ownAnnotations, Modifier.weight(1f),
                             paperTopInset = if (settings.mode == "scroll") 0.dp else
                                 WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding(),
-                            paperBottomInset = if (paged) WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() else 0.dp,
+                            // The sheet handles its own IME. Keep the paper independent of keyboard height.
+                            paperBottomInset = if (paged) WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                                .asPaddingValues().calculateBottomPadding() else 0.dp,
                             onBackToShelf = { leaveBook() },
                             onProgress = { chapter, paragraph ->
                                 if (!navigating) {
@@ -306,7 +311,10 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                                         catch (error: Exception) { feedback = error.message ?: "阅读进度未能保存"; feedbackError = true }
                                     }
                                 }
-                            }, onSelect = { selection = it },
+                            }, onSelect = {
+                                progressJob?.cancel()
+                                selection = it
+                            },
                             onPrevious = {
                                 if (progress.chapter > 0) {
                                     val chapter = progress.chapter - 1
@@ -319,7 +327,7 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                                 if (progress.chapter < book.chapters.lastIndex) {
                                     navigate(progress.chapter + 1, resetPage = settings.mode == "scroll")
                                 }
-                            }, trackProgress = !navigating && session.active,
+                            }, trackProgress = !navigating && session.active && selection == null && panel == null,
                             onPosition = { position ->
                                 if (!navigating) {
                                     val expected = progress
@@ -337,6 +345,22 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                                 repo.updateViewport(book.id, conversationId, renderedPosition, viewport,
                                 expectedSettings = renderedSettings) }, onToggleControls = { controlsVisible = !controlsVisible },
                             showPageButtons = false)
+                    }
+                }
+            }
+            // Status messages must not change the measured page or move the bookmark.
+            Column(Modifier.align(if (book == null) Alignment.BottomCenter else Alignment.TopCenter)
+                .then(if (paged) Modifier.statusBarsPadding() else Modifier)
+                .padding(top = if (book == null) 0.dp else 48.dp)) {
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("read-loading"))
+                val message = feedback ?: loadError
+                if (message != null && selection == null && panel == null) {
+                    Surface(color = if (feedback == null || feedbackError) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text(message, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium,
+                            color = if (feedback == null || feedbackError) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
             }
@@ -404,7 +428,11 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                             else displayedViewport != null) {
                             if (scrolling) share(book, progress.chapter, progress.paragraph,
                                 book.chapters[progress.chapter].paragraphs[progress.paragraph])
-                            else displayedViewport?.let { viewport -> share { readPageShareText(book, progress, viewport) } }
+                            else displayedViewport?.let { viewport ->
+                                val images = book.chapters[viewport.chapter].images
+                                val start = viewport.fragments.firstOrNull { it.paragraph !in images }?.start ?: 0
+                                share(start, wholePage = true) { readPageShareText(book, progress, viewport) }
+                            }
                         }
                         ReadMenuRow(HugeIcons.Menu03, "札记与导出") { panel = "extras" }
                         ReadMenuRow(HugeIcons.Clock02, "本书统计") { panel = "stats" }
@@ -412,7 +440,7 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                 })
             }
         }
-        if (panel == "stats") ReadSheet(onDismiss = { panel = null }) {
+        if (panel == "stats") ReadSheet(onDismiss = { panel = null }, statistics = true) {
             ReadStatistics(repo, book?.id, conversationId, assistantId, assistantName, onDismiss = { panel = null },
                 readingWrite = readingWrite, readingPosition = book?.let {
                     "第 ${progress.chapter + 1} / ${it.chapters.size} 章 · ${it.chapters[progress.chapter].title}"
@@ -425,14 +453,19 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                     onLocate = { navigate(it.chapter, it.paragraph, it.start); panel = null },
                     onDelete = { annotation -> launchAction { repo.deleteAnnotation(annotation.id, conversationId) } },
                     onShare = { annotation -> share(book, annotation.chapter, annotation.paragraph,
-                        annotation.quote, annotation.note) },
+                        annotation.quote, annotation.note, annotation.start) },
                     assistantName = assistantName, book = book, onDismiss = { panel = null },
                     listModifier = Modifier.weight(1f, fill = false))
             }
         }
         selection?.let { selected ->
-            ReadSheet(onDismiss = { if (!busy) selection = null }, error = feedback?.takeIf { feedbackError }) {
-                ReadAnnotationEditor(selected, busy = busy, onSave = { start, end, note ->
+            fun dismissEditor() {
+                if (busy) return
+                feedback = null
+                selection = null
+            }
+            ReadSheet(onDismiss = ::dismissEditor, error = feedback?.takeIf { feedbackError }, editing = true) {
+                ReadAnnotationEditor(selected, busy = busy, onDismiss = ::dismissEditor, onSave = { start, end, note ->
                     val id = assistantId
                     if (id == null) { feedback = "当前助手尚未载入，请稍后再试"; feedbackError = true }
                     else launchAction {
@@ -442,11 +475,32 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                         feedback = "这一段的想法，留在书页里了"
                         feedbackError = false
                     }
-                }, onShare = { quote, note ->
+                }, onShare = { start, end, note ->
                     val selectedBook = currentBook?.takeIf { it.id == selected.bookId }
-                    if (selectedBook != null) share(selectedBook, selected.chapter, selected.paragraph, quote, note)
+                    if (selectedBook != null) share(selectedBook, selected.chapter, selected.paragraph,
+                        selected.text.substring(start, end), note, start)
                 })
             }
+        }
+        preview?.let { (plain, expanded) ->
+            fun accept(text: String) {
+                preview = null
+                try { onShare(text) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { feedback = error.message ?: "分享失败"; feedbackError = true }
+            }
+            AlertDialog(
+                onDismissRequest = { preview = null },
+                title = { Text("附带已读上下文？") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text("附带的原文会随书摘保存到聊天记录中。")
+                        me.rerere.rikkahub.ui.components.message.ReadExcerptCard(checkNotNull(parseReadShare(expanded)))
+                    }
+                },
+                confirmButton = { TextButton(onClick = { accept(expanded) }) { Text("附带上下文") } },
+                dismissButton = { TextButton(onClick = { accept(plain) }) { Text("只带书摘") } },
+            )
         }
         deleting?.let { entry ->
             AlertDialog(onDismissRequest = { if (!busy) deleting = null }, title = { Text("移出这本书？") },
@@ -464,7 +518,7 @@ private fun ReadRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
 @Composable
 internal fun ReadConsent(authorized: Boolean, enabled: Boolean, onAuthorize: (Boolean) -> Unit) {
     ReadSettingSwitchRow("让当前助手陪我读", "让当前助手陪我读", authorized,
-        supportingText = if (authorized) "可读已到内容与批注" else "开启后分享书页与批注",
+        supportingText = "同一聊天和助手换书后沿用，仅可读当前书已到内容与批注。结束共读后关闭。",
         enabled = enabled, onChange = onAuthorize)
 }
 
@@ -487,16 +541,22 @@ internal fun readHighlightedText(text: String, annotations: List<ReadAnnotation>
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReadSheet(onDismiss: () -> Unit, error: String? = null, annotations: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit) {
+    statistics: Boolean = false, editing: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val maximumHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * .90f
     ModalBottomSheet(onDismissRequest = onDismiss,
         modifier = if (annotations) Modifier.testTag("read-annotation-sheet") else Modifier,
+        sheetGesturesEnabled = !editing,
+        dragHandle = if (statistics || editing) null else ({ BottomSheetDefaults.DragHandle() }),
         containerColor = if (annotations && MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFFFFFCF4)
             else MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().then(if (annotations) Modifier.heightIn(max = maximumHeight) else Modifier)
+        Column(Modifier.fillMaxWidth().then(when {
+            statistics -> Modifier.fillMaxHeight().statusBarsPadding().padding(top = 8.dp)
+            annotations -> Modifier.heightIn(max = maximumHeight)
+            else -> Modifier
+        })
             .imePadding().padding(horizontal = if (annotations) 20.dp else 22.dp)
-            .padding(bottom = if (annotations) 8.dp else 24.dp),
+            .padding(bottom = if (annotations || statistics) 8.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (annotations) 0.dp else 16.dp)) {
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("read-sheet-error"))
@@ -508,28 +568,26 @@ private fun ReadSheet(onDismiss: () -> Unit, error: String? = null, annotations:
 @Composable
 internal fun ReadAnnotationEditor(
     selected: ReadParagraphSelection, busy: Boolean,
-    onSave: (Int, Int, String) -> Unit, onShare: (String, String) -> Unit,
+    onSave: (Int, Int, String) -> Unit, onShare: (Int, Int, String) -> Unit, onDismiss: () -> Unit = {},
 ) {
-    var quote by remember(selected) { mutableStateOf(TextFieldValue(selected.text, TextRange(selected.start, selected.end))) }
+    var quote by remember(selected) { mutableStateOf(TextRange(selected.start, selected.end)) }
     var note by rememberSaveable(selected.bookId, selected.chapter, selected.paragraph) { mutableStateOf("") }
-    val start = quote.selection.min
-    val end = quote.selection.max
-    val valid = start >= 0 && end <= selected.text.length && start < end
+    val start = quote.min
+    val end = quote.max
+    val valid = start >= 0 && end <= selected.text.length && start < end && selected.text.substring(start, end).isNotBlank()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("read-annotation-editor"),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("在书页边，留一句话", fontFamily = GongduSans, style = MaterialTheme.typography.headlineSmall)
+        ReadSheetHeading("在书页边，留一句话", onDismiss)
         Text(selected.chapterTitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(quote, { quote = it.copy(text = selected.text) }, readOnly = true,
-            label = { Text("选中的原文") }, minLines = 3, maxLines = 7, modifier = Modifier.fillMaxWidth()
-                .testTag("read-quote-selection"))
-        Text("默认选中当前页的这一段，长按原文可调整选区。", style = MaterialTheme.typography.bodySmall,
+        ReadQuoteSelection(selected.text, quote) { quote = it }
+        Text("拖动原文两端的圆点，调整划线和分享范围。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(note, { note = it.readTake(4000) }, modifier = Modifier.fillMaxWidth(),
             label = { Text("我的想法（可留空）") }, minLines = 3, maxLines = 7,
             supportingText = { Text("${note.length} / 4000") }, enabled = !busy)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onSave(start, end, note) }, enabled = valid && !busy) { Text("保存划线与批注") }
-            OutlinedButton(onClick = { onShare(selected.text.substring(start, end), note) }, enabled = valid && !busy) {
+            OutlinedButton(onClick = { onShare(start, end, note) }, enabled = valid && !busy) {
                 Text("和助手聊这句")
             }
         }

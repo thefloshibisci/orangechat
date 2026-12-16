@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -65,7 +65,7 @@ class OpenAIProvider(
             val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
             val request = Request.Builder()
                 .url("${openCodeRoot?.let { "$it/v1" } ?: providerSetting.baseUrl.trimEnd('/')}/models")
-                .apply { if (openCodeRoot != null) header("User-Agent", "OrangeChat/1.0") }
+                .apply { if (openCodeRoot != null) header("User-Agent", "WatermelonChat/1.0") }
                 .addHeader("Authorization", "Bearer $key")
                 .get()
                 .build()

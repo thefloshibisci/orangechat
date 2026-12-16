@@ -1,5 +1,5 @@
-﻿/*
- * 橘瓣 OrangeChat
+/*
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -89,7 +89,14 @@ fun <T> ChainOfThought(
     content: @Composable ChainOfThoughtScope.(T) -> Unit
 ) {
     val settings = LocalSettings.current
-    val thinkingAlpha = 1f - settings.displaySetting.thinkingChainTransparency / 100f
+    // OrangeChatTheme v2：思考链 token。未启用主题包时为 null → 完全保持原有逻辑。
+    val orangeReasoning = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.reasoning
+    val useThemeReasoning = orangeReasoning != null && settings.displaySetting.thinkingBubbleColor == null
+    val thinkingAlpha = if (useThemeReasoning && settings.displaySetting.thinkingChainTransparency <= 0f) {
+        (orangeReasoning!!.opacity * orangeReasoning.background.alpha).coerceIn(0f, 1f)
+    } else {
+        1f - settings.displaySetting.thinkingChainTransparency / 100f
+    }
     val materialMode = LocalMaterialMode.current
     val useTranslucentSurface = materialMode == DisplayMaterialMode.TRANSLUCENT ||
         materialMode == DisplayMaterialMode.GLASS
@@ -105,19 +112,28 @@ fun <T> ChainOfThought(
     val shouldFillCollapseControlWidth = expanded || !collapsedAdaptiveWidth
 
     val thinkingBubbleColor = settings.displaySetting.thinkingBubbleColor?.let { it.toComposeColor() }
+    val effectiveContainer = thinkingBubbleColor
+        ?: orangeReasoning?.takeIf { useThemeReasoning }?.background
+        ?: cardColors.containerColor
+    val effectiveContentColor = orangeReasoning?.takeIf { useThemeReasoning }?.text ?: cardColors.contentColor
     val effectiveCardColors = CardDefaults.cardColors(
-        containerColor = (thinkingBubbleColor ?: cardColors.containerColor).copy(
+        containerColor = effectiveContainer.copy(
             alpha = materialBaseAlpha * thinkingAlpha
         ),
-        contentColor = cardColors.contentColor,
+        contentColor = effectiveContentColor,
         disabledContainerColor = cardColors.disabledContainerColor,
         disabledContentColor = cardColors.disabledContentColor,
     )
-    val border = if (useTranslucentSurface) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = THINKING_BORDER_ALPHA))
-    } else {
-        null
+    val border = when {
+        useThemeReasoning && orangeReasoning!!.border.alpha > 0f ->
+            BorderStroke(1.dp, orangeReasoning.border)
+        useTranslucentSurface ->
+            BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = THINKING_BORDER_ALPHA))
+        else -> null
     }
+    val thinkingShape = RoundedCornerShape(
+        if (useThemeReasoning) orangeReasoning!!.cornerRadiusDp.dp else 16.dp,
+    )
     val glassSurfaceTint = MaterialTheme.colorScheme.surface
     val glassHighlight = MaterialTheme.colorScheme.onSurface
     val glassModifier = if (materialMode == DisplayMaterialMode.GLASS) {
@@ -159,13 +175,18 @@ fun <T> ChainOfThought(
         Modifier
     }
 
+    val thinkingCardColor = if (useThemeReasoning) {
+        orangeReasoning!!.background.copy(alpha = 1f)
+    } else {
+        cardColors.containerColor
+    }
     CompositionLocalProvider(
-        LocalCardColor provides cardColors.containerColor
+        LocalCardColor provides thinkingCardColor
     ) {
     Card(
             modifier = modifier,
             colors = effectiveCardColors,
-            shape = RoundedCornerShape(16.dp),
+            shape = thinkingShape,
             border = border,
         ) {
             Column(
@@ -207,7 +228,7 @@ fun <T> ChainOfThought(
                                 imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (useThemeReasoning) orangeReasoning!!.title else MaterialTheme.colorScheme.primary,
                             )
                         }
 
@@ -223,12 +244,16 @@ fun <T> ChainOfThought(
                                 )
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (useThemeReasoning) orangeReasoning!!.title else MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
 
-                val lineColor = MaterialTheme.colorScheme.outlineVariant
+                val lineColor = if (useThemeReasoning && orangeReasoning!!.border.alpha > 0f) {
+                    orangeReasoning.border
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
                 val scope = remember { ChainOfThoughtScopeImpl() }
                 Box(
                     modifier = Modifier.drawBehind {

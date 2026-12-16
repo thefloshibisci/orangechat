@@ -3,7 +3,7 @@
 
 main,.card,fieldset{min-width:0}fieldset{min-inline-size:0}input,select,textarea,button{min-width:0;max-width:100%}button{white-space:normal;overflow-wrap:anywhere;line-height:1.5}.card,p,label,small,#msg{overflow-wrap:anywhere}input[type=checkbox]{flex-shrink:0}.panel>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0;list-style:none;min-height:30px}.panel>summary::-webkit-details-marker{display:none}.panel>summary h2{margin:0}.panel>summary::after{content:'›';font-size:25px;line-height:1;color:#875363;transition:transform .15s;flex-shrink:0}.panel[open]>summary::after{transform:rotate(90deg)}.panel[open]>summary{margin-bottom:12px}.panel>summary:focus-visible{outline:2px solid #875363;outline-offset:5px;border-radius:4px}
 </style></head><body><main>
-<small>IMAGE ATELIER</small><h1>绘图工坊 <span class="badge">v0.3.8</span></h1><p class="muted">你调好工作台，我接着画。</p><div id="msg" role="status">连接橘瓣中…</div>
+<small>IMAGE ATELIER</small><h1>绘图工坊 <span class="badge">v0.3.8</span></h1><p class="muted">你调好工作台，我接着画。</p><div id="msg" role="status">连接西瓜瓣中…</div>
 
 <section class="card"><h2>出图通道</h2>
 <select id="transport"><option value="url">聊天展示 · URL通道</option><option value="native">完整参数 · 原生通道</option></select>
@@ -276,8 +276,8 @@ async function downloadAsset(id) {
       r = parse(await Bridge.saveImageAsset('nai.asset.' + id));
     } else {
       var a = await asset(id);
-      if (typeof Bridge.saveFileAs !== 'function') throw Error('当前宿主不支持保存文件，请更新橘瓣');
-      if (a.b64.length > 1000000) throw Error('此图较大，需要配套宿主的图片保存接口，避免传输截断。请更新橘瓣后保存');
+      if (typeof Bridge.saveFileAs !== 'function') throw Error('当前宿主不支持保存文件，请更新西瓜瓣');
+      if (a.b64.length > 1000000) throw Error('此图较大，需要配套宿主的图片保存接口，避免传输截断。请更新西瓜瓣后保存');
       var ext = {'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'}[a.mime];
       if (!ext) throw Error('不支持的图片类型');
       r = parse(await Bridge.saveFileAs(id + ext, a.b64));
@@ -479,7 +479,7 @@ var tries = 0;
 function wait() {
   if (typeof Bridge !== 'undefined' && Bridge.getData) init();
   else if (++tries < 100) setTimeout(wait, 80);
-  else say('请在橘瓣插件页打开', 'error');
+  else say('请在西瓜瓣插件页打开', 'error');
 }
 wait();
 </script>

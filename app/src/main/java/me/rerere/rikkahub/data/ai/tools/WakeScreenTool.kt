@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -63,7 +63,7 @@ fun createWakeScreenTool(context: Context): Tool = Tool(
                 PowerManager.FULL_WAKE_LOCK or
                     PowerManager.ACQUIRE_CAUSES_WAKEUP or
                     PowerManager.ON_AFTER_RELEASE,
-                "Rikkahub:WakeScreenTool"
+                "WatermelonChat:WakeScreenTool"
             )
             wakeLock.acquire(holdMs.toLong())
 

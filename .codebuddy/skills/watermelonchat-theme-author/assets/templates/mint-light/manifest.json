@@ -1,0 +1,52 @@
+{
+  "format": "watermelonchat-theme",
+  "schemaVersion": 2,
+  "id": "com.watermelonchat.template.mint",
+  "name": "薄荷晨露（轻量模板）",
+  "version": "1.0.0",
+  "author": "馨馨",
+  "description": "官方薄荷晨露风格的轻量模板（无自定义字体）：发布前请把 id、name、author、version 改成你自己的主题，并替换预览/背景等素材。",
+  "license": "Theme artwork & config: MIT (WatermelonChat template). No bundled fonts.",
+  "preview": "preview.png",
+  "compatibility": {
+    "minAppVersion": "2.2.0",
+    "maxAppVersion": "2.99.99"
+  },
+  "resources": [
+    {
+      "path": "preview.png",
+      "type": "image",
+      "role": "preview",
+      "bytes": 101523,
+      "sha256": "49397aba8eec7ac6ad53760285e374ed6d59fcaa8b45d1a896c57e215330179f"
+    },
+    {
+      "path": "backgrounds/mint-light.jpg",
+      "type": "image",
+      "role": "chatBackground.light",
+      "bytes": 20310,
+      "sha256": "31a07443e432446d36517dc069160fcd757ef8cd7d63675af1e15b3f08e61a0f"
+    },
+    {
+      "path": "backgrounds/mint-dark.jpg",
+      "type": "image",
+      "role": "chatBackground.dark",
+      "bytes": 29766,
+      "sha256": "4b47bf2e68599e467854099f2f0686569d5c2ee39f716ed022dd3a5539c26cc9"
+    },
+    {
+      "path": "illustrations/empty-state.png",
+      "type": "image",
+      "role": "illustration.emptyState",
+      "bytes": 2779,
+      "sha256": "5f74369cb7a886b609a1ace29bbc16a9550cee733c0befc4d6a974f5cedec102"
+    },
+    {
+      "path": "illustrations/loading.gif",
+      "type": "image",
+      "role": "illustration.loading",
+      "bytes": 10860,
+      "sha256": "493fe148accec750a5ba0d028b6e8c7b03ab6d4da0d9fcc94080dd1a2dea90f7"
+    }
+  ]
+}

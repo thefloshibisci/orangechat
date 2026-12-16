@@ -191,7 +191,7 @@ class CodexOAuthManager(
                     if (query["state"] != state) {
                         call.respondText("Invalid OAuth state", status = HttpStatusCode.BadRequest)
                     } else if (query["error"] != null || query["code"].isNullOrBlank()) {
-                        call.respondText("Sign-in failed. Return to OrangeChat.")
+                        call.respondText("Sign-in failed. Return to WatermelonChat.")
                         val errCode = query["error"]
                             ?.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
                             ?.take(48)

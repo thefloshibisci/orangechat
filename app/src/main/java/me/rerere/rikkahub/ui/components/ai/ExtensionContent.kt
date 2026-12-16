@@ -1,5 +1,5 @@
-﻿/*
- * 橘瓣 OrangeChat
+/*
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
@@ -23,11 +25,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import me.rerere.rikkahub.ui.theme.LocalOrangeThemeSpec
+import java.io.File
 import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.Lucide
 import me.rerere.hugeicons.HugeIcons
@@ -227,6 +234,23 @@ fun ExtensionEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // OrangeChatTheme v2：空状态插图（illustrations.emptyState）；未启用/未提供时不绘制。
+        val orangeSpec = LocalOrangeThemeSpec.current
+        val emptyImage = remember(orangeSpec?.directory, orangeSpec?.illustrations?.emptyState) {
+            val dir = orangeSpec?.directory ?: return@remember null
+            val rel = orangeSpec.illustrations.emptyState ?: return@remember null
+            File(dir, rel).takeIf { it.isFile }
+        }
+        if (emptyImage != null) {
+            AsyncImage(
+                model = emptyImage,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .heightIn(max = 140.dp)
+                    .widthIn(max = 220.dp),
+            )
+        }
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,

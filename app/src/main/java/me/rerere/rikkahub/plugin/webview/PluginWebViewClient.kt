@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -36,8 +36,10 @@ import me.rerere.rikkahub.plugin.model.PluginInfo
 import me.rerere.rikkahub.plugin.model.effectivePluginConfig
 import me.rerere.rikkahub.plugin.repository.PluginRepository
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.theme.orange.OrangeThemeManager
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -60,6 +62,10 @@ internal class PluginWebViewClient(
     private val onLocalConsent: ((Boolean) -> Unit) -> Unit,
     private val onLocalPickImages: ((List<Uri>?) -> Unit) -> Unit,
     private val onLocalBackup: (Boolean, (Uri?) -> Unit) -> Unit,
+    /** OrangeChatTheme v2：主题管理器（只有声明 theme.manage 的插件才能通过桥接调用）。 */
+    private val themeManager: OrangeThemeManager,
+    /** 打开原生 SAF 选择器挑一个 ZIP（主题导入/预览用）；结果回调 Uri 或 null。 */
+    private val onThemePickZip: ((Uri?) -> Unit) -> Unit,
     chatService: ChatService,
     filesManager: FilesManager,
     private val scope: CoroutineScope,
@@ -119,6 +125,59 @@ internal class PluginWebViewClient(
 
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         val url = request?.url ?: return null
+        if (url.host.equals(ThemeWebBridge.THEME_ASSET_HOST, ignoreCase = true)) {
+            // 主题包素材（字体/背景图/插画/预览图）：只对声明 theme.manage 的插件页开放，
+            // 只读、只能读 manager 隔离目录/预览暂存中的白名单资源，不暴露真实文件路径。
+            val referer = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+            val trustedReferer = referer == null || isTrustedLocalPluginPage(referer, pluginInfo.directory)
+            val allowed = trustedPage && trustedReferer && request.method == "GET" &&
+                "theme.manage" in pluginInfo.manifest.permissions
+            if (!allowed) {
+                return WebResourceResponse(
+                    "text/plain", "utf-8", 403, "Forbidden",
+                    mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)),
+                )
+            }
+            val segments = url.pathSegments
+            val asset = when {
+                // 深防御：themeId 必须是合法 id、token 必须是 12 位 hex；manager 侧还要求命中已加载主题/当前预览。
+                // Chromium 保留 %2F，pathSegments 会把 `..%2F..%2Fplugins%2Fx` 解码成一个含斜杠的 segment，
+                // 正则校验可挡住这类逃出 themes 目录的素材 URL。
+                segments.size >= 3 && segments[0] == "installed" &&
+                    ThemeWebBridge.ID_REGEX.matches(segments[1]) ->
+                    themeManager.assetForInstalled(segments[1], segments.drop(2).joinToString("/"))
+                segments.size >= 3 && segments[0] == "preview" &&
+                    ThemeWebBridge.TOKEN_REGEX.matches(segments[1]) ->
+                    themeManager.assetForPreview(segments[1], segments.drop(2).joinToString("/"))
+                else -> null
+            }
+            return if (asset == null) {
+                WebResourceResponse(
+                    "text/plain", "utf-8", 404, "Not Found",
+                    mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)),
+                )
+            } else {
+                WebResourceResponse(
+                    asset.mime, null, 200, "OK",
+                    mapOf(
+                        "Cache-Control" to "no-store",
+                        "Access-Control-Allow-Origin" to "*",
+                    ),
+                    ByteArrayInputStream(asset.bytes),
+                )
+            }
+        }
+        // 主题管理类插件（theme.manage）按设计完全离线：除 theme.invalid 素材外，WebView 子资源也不允许访问网络。
+        // （allowedHosts=[] 在 QuickJS fetch 已生效；这里补上 WebView 侧，防止页面被注入后外联/加载远程资源。）
+        // 普通插件保持原行为（其 allowedHosts 仍只约束 QuickJS fetch），避免影响既有插件。
+        if ((url.scheme.equals("http", ignoreCase = true) || url.scheme.equals("https", ignoreCase = true)) &&
+            "theme.manage" in pluginInfo.manifest.permissions
+        ) {
+            return WebResourceResponse(
+                "text/plain", "utf-8", 403, "Forbidden",
+                mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)),
+            )
+        }
         if (isLocalDataMediaRequest(url.toString())) {
             val referer = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
             val trustedReferer = referer == null || isTrustedLocalPluginPage(referer, pluginInfo.directory)
@@ -338,6 +397,23 @@ internal class PluginWebViewClient(
         val uri = Uri.parse(url)
         val method = uri.host ?: return
         val params = uri.queryParameterNames.associateWith { uri.getQueryParameter(it) ?: "" }
+
+        if (method.startsWith("theme")) {
+            ThemeWebBridge(
+                pluginInfo = pluginInfo,
+                manager = themeManager,
+                scope = scope,
+                pickZip = onThemePickZip,
+                post = { script -> postJavascript(webView, script) },
+                progress = { stage ->
+                    postJavascript(
+                        webView,
+                        "window.__orangeThemeProgress && window.__orangeThemeProgress(${pluginJsonStringLiteral(stage)});",
+                    )
+                },
+            ).handle(method, params)
+            return
+        }
 
         PluginBridgeFileAndMedia.handleFileAction(method, params, dataStore)?.let { script ->
             postJavascript(webView, script)
