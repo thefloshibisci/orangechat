@@ -25,7 +25,6 @@ import me.rerere.rikkahub.data.ai.GenerationHandler
 import me.rerere.rikkahub.data.ai.UsageRecorder
 import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.api.RikkaHubAPI
-import me.rerere.rikkahub.data.api.SponsorAPI
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.APP_DATABASE_MIGRATIONS
 import me.rerere.rikkahub.data.db.appSQLiteOpenHelperFactory
@@ -56,6 +55,10 @@ val dataSourceModule = module {
     single {
         SettingsStore(context = get(), scope = get())
     }
+    // 主题管理器只依赖最小接口读取/更新设置；显式按接口绑定到同一个 SettingsStore 单例。
+    // 否则 `OrangeThemeManager(get(), get())` 会按构造参数类型解析 OrangeThemeSettings 而找不到定义
+    //（真实设备上表现为打开 设置→主题 / 主题管理插件页 时崩溃）。
+    single<me.rerere.rikkahub.theme.orange.OrangeThemeSettings> { get<SettingsStore>() }
 
     single {
         val context: Context = get()
@@ -235,10 +238,6 @@ val dataSourceModule = module {
                 level = HttpLoggingInterceptor.Level.HEADERS
             })
             .build().also { SearchService.init(it, get()) }
-    }
-
-    single {
-        SponsorAPI.create(get())
     }
 
     single(named("codexHttp")) { codexHttpClient() }

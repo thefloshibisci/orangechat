@@ -81,7 +81,7 @@ private val Context.settingsStore by preferencesDataStore(
 class SettingsStore(
     private val context: Context,
     scope: AppScope,
-) : KoinComponent {
+) : KoinComponent, me.rerere.rikkahub.theme.orange.OrangeThemeSettings {
     companion object {
         // 版本号
         val VERSION = intPreferencesKey("data_version")
@@ -89,6 +89,7 @@ class SettingsStore(
         // UI设置
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val THEME_ID = stringPreferencesKey("theme_id")
+        val ORANGE_THEME_ID = stringPreferencesKey("orange_theme_id")
         val CUSTOM_THEMES = stringPreferencesKey("custom_themes")
         val DISPLAY_SETTING = stringPreferencesKey("display_setting")
         val GONGDU_SETTING = stringPreferencesKey("gongdu_setting")
@@ -169,9 +170,6 @@ class SettingsStore(
 
         // 统计
         val LAUNCH_COUNT = intPreferencesKey("launch_count")
-
-        // 赞助提醒
-        val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
 
         // 系统工具设置
         val SYSTEM_TOOLS_SETTING = stringPreferencesKey("system_tools_setting")
@@ -306,6 +304,7 @@ class SettingsStore(
                 assistants = preferences.readPlaintextOrMigrate(ASSISTANTS, emptyList()) { JsonInstant.decodeFromString(it) },
                 dynamicColor = preferences[DYNAMIC_COLOR] != false,
                 themeId = preferences[THEME_ID] ?: PresetThemes[0].id,
+                orangeThemeId = preferences[ORANGE_THEME_ID]?.takeIf { it.isNotBlank() },
                 customThemes = preferences.readCachedJson(CUSTOM_THEMES, emptyList()) {
                     JsonInstant.decodeFromString(it)
                 },
@@ -365,7 +364,6 @@ class SettingsStore(
                     JsonInstant.decodeFromString(it)
                 },
                 launchCount = preferences[LAUNCH_COUNT] ?: 0,
-                sponsorAlertDismissedAt = preferences[SPONSOR_ALERT_DISMISSED_AT] ?: 0,
                 systemToolsSetting = preferences.readPlaintextOrMigrate(SYSTEM_TOOLS_SETTING, SystemToolsSetting()) { JsonInstant.decodeFromString(it) },
                 proactiveMessageSetting = preferences.readCachedJson(PROACTIVE_MESSAGE_SETTING, ProactiveMessageSetting()) {
                     JsonInstant.decodeFromString(it)
@@ -482,7 +480,7 @@ class SettingsStore(
             }
         }
 
-    val settingsFlow = MutableStateFlow(Settings.dummy())
+    override val settingsFlow = MutableStateFlow(Settings.dummy())
     private val pendingWrites = AtomicInteger()
 
     fun <T> select(selector: (Settings) -> T): Flow<T> =
@@ -515,7 +513,7 @@ class SettingsStore(
         }
     }
 
-    suspend fun update(settings: Settings) {
+    override suspend fun update(settings: Settings) {
         if(settings.init) {
             Log.w(TAG, "Cannot update dummy settings")
             return
@@ -546,7 +544,7 @@ class SettingsStore(
         }
 
     /** Apply a change to the latest snapshot and persist it atomically. */
-    suspend fun update(fn: (Settings) -> Settings) {
+    override suspend fun update(fn: (Settings) -> Settings) {
         updateMutex.withLock {
             val current = settingsFlowRaw.first()
             publishAndPersist(fn(current), current)
@@ -609,6 +607,10 @@ class SettingsStore(
         dataStore.edit { preferences ->
             preferences.putIfChanged(DYNAMIC_COLOR, settings.dynamicColor, previous.dynamicColor)
             preferences.putIfChanged(THEME_ID, settings.themeId, previous.themeId)
+            if (settings.orangeThemeId != previous.orangeThemeId) {
+                val id = settings.orangeThemeId
+                if (id == null) preferences.remove(ORANGE_THEME_ID) else preferences[ORANGE_THEME_ID] = id
+            }
             preferences.putJsonIfChanged(CUSTOM_THEMES, settings.customThemes != previous.customThemes) {
                 JsonInstant.encodeToString(settings.customThemes)
             }
@@ -804,11 +806,6 @@ class SettingsStore(
                 settings.autoBackupConfig != previous.autoBackupConfig,
             ) { JsonInstant.encodeToString(settings.autoBackupConfig) }
             preferences.putIfChanged(LAUNCH_COUNT, settings.launchCount, previous.launchCount)
-            preferences.putIfChanged(
-                SPONSOR_ALERT_DISMISSED_AT,
-                settings.sponsorAlertDismissedAt,
-                previous.sponsorAlertDismissedAt,
-            )
             if (canWriteProtected(SYSTEM_TOOLS_SETTING, settings.systemToolsSetting, loadedSettings.systemToolsSetting)) {
                 preferences.putSecretIfChanged(
                     SYSTEM_TOOLS_SETTING,

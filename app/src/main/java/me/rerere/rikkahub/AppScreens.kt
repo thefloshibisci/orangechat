@@ -125,9 +125,6 @@ sealed interface Screen : NavKey {
     data object SettingMcp : Screen
 
     @Serializable
-    data object SettingDonate : Screen
-
-    @Serializable
     data object SettingFiles : Screen
 
     @Serializable

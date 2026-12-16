@@ -1,0 +1,20 @@
+{
+  "id": "com.example.minimal",
+  "name": "Minimal",
+  "appearance": "auto",
+  "colors": {
+    "light": { "primary": "#1F8A70", "surface": "#F5FBF7", "background": "#EEF9F2", "onSurface": "#17201C" },
+    "dark":  { "primary": "#7CD9BC", "surface": "#0F1512", "background": "#0F1512", "onSurface": "#DCEFE8" }
+  },
+  "bubbles": {
+    "light": {
+      "user": { "background": "#1F8A70", "text": "#FFFFFF", "cornerRadiusDp": 18 },
+      "assistant": { "background": "#FFFFFF", "text": "#17201C" }
+    },
+    "dark": {
+      "user": { "background": "#2FA98E", "text": "#FFFFFF" },
+      "assistant": { "background": "#1A2420", "text": "#DCEFE8" }
+    }
+  },
+  "chatBackground": { "light": { "color": "#EEF9F2" }, "dark": { "color": "#0F1512" } }
+}

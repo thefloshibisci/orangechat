@@ -581,10 +581,14 @@ fun ChatInput(
             },
         )
     }
+    // OrangeChatTheme v2：输入框 token（背景/边框/文字/占位符）；未启用主题包时为 null → 原逻辑。
+    val orangeInput = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.extended
     val inputContainerColor = when {
         inputBgLoaded || useRealtimeBlur -> Color.Transparent
         else -> {
-            val baseColor = settings.displaySetting.inputFieldColor?.let { it.toComposeColor() } ?: hazeTintColor
+            val baseColor = settings.displaySetting.inputFieldColor?.let { it.toComposeColor() }
+                ?: orangeInput?.inputBackground
+                ?: hazeTintColor
             when (materialMode) {
                 DisplayMaterialMode.TRANSLUCENT -> baseColor.copy(alpha = 0.78f)
                 DisplayMaterialMode.GLASS -> baseColor.copy(alpha = 0.56f)
@@ -594,7 +598,9 @@ fun ChatInput(
         }
     }
     val inputContainerBorder = if (useMaterialBorder) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+        val defaultBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+        val themedBorder = if (settings.displaySetting.inputFieldColor == null) orangeInput?.inputBorder ?: defaultBorder else defaultBorder
+        BorderStroke(1.dp, themedBorder)
     } else {
         null
     }
@@ -1086,7 +1092,20 @@ private fun TextInputRow(
                 focusedIndicatorColor = Color.Transparent,
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-            ),
+            ).let { baseColors ->
+                val input = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.extended
+                if (input != null) {
+                    baseColors.copy(
+                        focusedTextColor = input.inputText,
+                        unfocusedTextColor = input.inputText,
+                        focusedPlaceholderColor = input.textPlaceholder,
+                        unfocusedPlaceholderColor = input.textPlaceholder,
+                        cursorColor = input.inputText,
+                    )
+                } else {
+                    baseColors
+                }
+            },
             trailingIcon = {
                 if (isFocused) {
                     IconButton(

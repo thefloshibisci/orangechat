@@ -107,6 +107,31 @@ internal fun ChatMessageTextBubbles(
     val showBubble = isUser || everyday || display.showAssistantBubble
     val inlineReactions = showBubble && !everyday && !split
     val scheme = MaterialTheme.colorScheme
+    // OrangeChatTheme v2：未启用主题包时 themeBubble 为 null，完全走原有 Material 回退。
+    val orangeMode = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current
+    val themeBubble = orangeMode?.let { if (isUser) it.bubbles.user else it.bubbles.assistant }
+    val displayBubbleColor =
+        if (isUser) display.userBubbleColor?.toComposeColor() else display.assistantBubbleColor?.toComposeColor()
+    val useThemeBubbleStyle = themeBubble != null && displayBubbleColor == null
+    val effectiveBubbleColor = displayBubbleColor
+        ?: themeBubble?.background
+        ?: if (isUser) scheme.secondaryContainer else scheme.surfaceContainerHigh
+    val effectiveBubbleCorner = if (useThemeBubbleStyle && display.bubbleCornerRadius == 16f) {
+        themeBubble!!.cornerRadiusDp.dp
+    } else {
+        display.bubbleCornerRadius.dp
+    }
+    // 透明度：用户动过滑块（>0）以用户为准；否则用主题气泡 opacity。
+    val effectiveBubbleAlpha = if (useThemeBubbleStyle && display.chatBubbleTransparency <= 0f) {
+        (themeBubble!!.opacity * themeBubble.background.alpha).coerceIn(0f, 1f)
+    } else {
+        1f - display.chatBubbleTransparency / 100f
+    }
+    val themeBubbleBorderColor = themeBubble?.takeIf { useThemeBubbleStyle && it.borderWidthDp > 0f && it.border.alpha > 0f }?.border
+    val themeBubbleBorderWidth = themeBubble?.takeIf { useThemeBubbleStyle && it.borderWidthDp > 0f }?.borderWidthDp?.dp ?: 0.dp
+    val themeBubbleShadowColor = themeBubble?.takeIf { useThemeBubbleStyle && it.shadow.elevationDp > 0f }?.shadow?.color
+    val themeBubbleShadowElevation = themeBubble?.takeIf { useThemeBubbleStyle && it.shadow.elevationDp > 0f }?.shadow?.elevationDp?.dp ?: 0.dp
+    val themeBubbleTextColor = themeBubble?.takeIf { useThemeBubbleStyle }?.text
     BubbleTextSelection(enabled = !everyday) {
         Column(
             verticalArrangement = Arrangement.spacedBy(if (everyday) 6.dp else 4.dp),
@@ -121,16 +146,15 @@ internal fun ChatMessageTextBubbles(
                                     imagePath =
                                         if (isUser) display.userBubbleImagePath
                                         else display.assistantBubbleImagePath,
-                                    cornerRadius = display.bubbleCornerRadius.dp,
-                                    color =
-                                        if (isUser)
-                                            display.userBubbleColor?.toComposeColor()
-                                                ?: scheme.secondaryContainer
-                                        else
-                                            display.assistantBubbleColor?.toComposeColor()
-                                                ?: scheme.surfaceContainerHigh,
+                                    cornerRadius = effectiveBubbleCorner,
+                                    color = effectiveBubbleColor,
                                     overlayEnabled = display.bubbleImageOverlayEnabled,
-                                    bubbleAlpha = 1f - display.chatBubbleTransparency / 100f,
+                                    bubbleAlpha = effectiveBubbleAlpha,
+                                    themeBorderColor = themeBubbleBorderColor,
+                                    themeBorderWidth = themeBubbleBorderWidth,
+                                    themeShadowColor = themeBubbleShadowColor,
+                                    themeShadowElevation = themeBubbleShadowElevation,
+                                    themeTextColor = themeBubbleTextColor,
                                     onClick = if (isUser && !everyday) onUserMessageClick else null,
                                     onLongClick = if (everyday) onQuote?.let { { it(segment) } } ?: onLongClick else null,
                                     onDoubleClick = if (everyday) onDoubleClick else null,

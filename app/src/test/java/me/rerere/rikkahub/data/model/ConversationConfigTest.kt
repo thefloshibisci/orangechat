@@ -11,6 +11,7 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.rikkahub.data.ai.tools.LocalToolOption
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.data.datastore.withAssistantEdit
 import me.rerere.rikkahub.utils.JsonInstant
 import org.junit.Assert.*
 import org.junit.Test
@@ -53,7 +54,7 @@ class ConversationConfigTest {
     }
 
     @Test
-    fun firstBindingFreezesRequestFieldsWhilePersonaAndMemoryStayLive() {
+    fun firstBindingFreezesRequestFieldsWhilePersonaMemoryAndCapabilitySwitchesStayLive() {
         val bound = chat().bindConfig(settings)
         val changed = settings.copy(
             enableWebSearch = false,
@@ -71,7 +72,8 @@ class ConversationConfigTest {
 
         assertEquals(first.id, resolved.chatModelId)
         assertEquals(0.4f, resolved.temperature)
-        assertEquals(owner.mcpServers, resolved.mcpServers)
+        // Assistant capability switches follow the live assistant, never the old binding snapshot.
+        assertTrue(resolved.mcpServers.isEmpty())
         assertEquals("new persona", resolved.systemPrompt)
         assertTrue(resolved.enableMemory)
         assertTrue(effective.enableWebSearch)
@@ -81,7 +83,123 @@ class ConversationConfigTest {
     }
 
     @Test
-    fun twoConversationsOfSameAssistantKeepIndependentSettingsAndRawDefaults() {
+    fun mcpAndSkillTogglesFollowLiveAssistantInAlreadyBoundConversations() {
+        val oldMcp = owner.mcpServers.single()
+        val newMcp = Uuid.random()
+        val bound = chat().bindConfig(settings)
+        assertTrue(owner.mcpServers == settings.getAssistantOf(bound).mcpServers)
+
+        val enabled = owner.copy(
+            mcpServers = owner.mcpServers + newMcp,
+            enabledSkills = setOf("skill", "another-skill"),
+            modeInjectionIds = setOf(Uuid.random()),
+            lorebookIds = setOf(Uuid.random()),
+        )
+        val afterEnable = settings.copy(assistants = listOf(enabled))
+        val resolvedOn = afterEnable.withConversationConfig(bound).getAssistantOf(bound)
+        assertEquals(setOf(oldMcp, newMcp), resolvedOn.mcpServers)
+        assertEquals(setOf("skill", "another-skill"), resolvedOn.enabledSkills)
+        assertEquals(enabled.modeInjectionIds, resolvedOn.modeInjectionIds)
+        assertEquals(enabled.lorebookIds, resolvedOn.lorebookIds)
+
+        val disabled = owner.copy(
+            mcpServers = emptySet(),
+            enabledSkills = emptySet(),
+            modeInjectionIds = emptySet(),
+            lorebookIds = emptySet(),
+        )
+        val afterDisable = settings.copy(assistants = listOf(disabled))
+        val resolvedOff = afterDisable.getAssistantOf(bound)
+        assertTrue(resolvedOff.mcpServers.isEmpty())
+        assertTrue(resolvedOff.enabledSkills.isEmpty())
+        assertTrue(resolvedOff.modeInjectionIds.isEmpty())
+        assertTrue(resolvedOff.lorebookIds.isEmpty())
+        // The already-bound conversation config was not rewritten; it simply no longer stores these switches.
+        assertEquals(bound.config, bound.bindConfig(afterDisable).config)
+    }
+
+    @Test
+    fun legacyConfigWithStoredMcpAndSkillsIsIgnoredAndFollowsLiveAssistant() {
+        val legacyMcp = Uuid.random()
+        val legacySkill = "legacy-skill"
+        val legacyMode = Uuid.random()
+        val legacyLore = Uuid.random()
+        val legacy = """{"chatModelId":"${first.id}","mcpServers":["$legacyMcp"],"enabledSkills":["$legacySkill"],"modeInjectionIds":["$legacyMode"],"lorebookIds":["$legacyLore"]}"""
+        val config = JsonInstant.decodeFromString<ConversationConfig>(legacy)
+        val resolved = settings.getAssistantOf(chat().copy(config = config))
+
+        assertEquals(first.id, config.chatModelId)
+        assertEquals(owner.mcpServers, resolved.mcpServers)
+        assertEquals(owner.enabledSkills, resolved.enabledSkills)
+        assertEquals(owner.modeInjectionIds, resolved.modeInjectionIds)
+        assertEquals(owner.lorebookIds, resolved.lorebookIds)
+        assertFalse(legacyMcp in resolved.mcpServers)
+        assertFalse(legacySkill in resolved.enabledSkills)
+    }
+
+    @Test
+    fun assistantCapabilityToggleFromChatInputPersistsToAssistantNotConversationSnapshot() {
+        val bound = chat().bindConfig(settings)
+        val previous = settings.getAssistantOf(bound)
+        val newMcp = Uuid.random()
+        val desired = previous.copy(mcpServers = setOf(newMcp), enabledSkills = setOf("new-skill"))
+
+        // Only assistant-level capability switches changed: no per-conversation request override is needed.
+        assertEquals(ConversationConfig().withAssistant(previous), ConversationConfig().withAssistant(desired))
+
+        // Mirrors ChatVM.updateAssistant: request fields are stripped before merging into the stored assistant.
+        val requestFields = ConversationConfig().withAssistant(owner)
+        val updated = settings.withAssistantEdit(
+            previous.withConversation(requestFields),
+            desired.withConversation(requestFields),
+        )
+        val stored = updated.assistants.single()
+        assertEquals(setOf(newMcp), stored.mcpServers)
+        assertEquals(setOf("new-skill"), stored.enabledSkills)
+        assertEquals(owner.temperature, stored.temperature)
+
+        // The next request resolves the live assistant -> new MCP/skills without resetting conversation config.
+        val resolved = updated.withConversationConfig(bound).getAssistantOf(bound)
+        assertEquals(setOf(newMcp), resolved.mcpServers)
+        assertEquals(setOf("new-skill"), resolved.enabledSkills)
+    }
+
+    @Test
+    fun assistantCapabilityToggleFromChatInputWorksWhenConversationOverridesRequestFields() {
+        val bound = chat().bindConfig(settings)
+        val overridden = bound.copy(config = bound.config!!.copy(chatModelId = second.id, temperature = 0.9f))
+        val effectivePrevious = settings.withConversationConfig(overridden).getAssistantOf(overridden)
+        assertEquals(second.id, effectivePrevious.chatModelId)
+        assertEquals(0.9f, effectivePrevious.temperature)
+        val newMcp = Uuid.random()
+        val desired = effectivePrevious.copy(mcpServers = setOf(newMcp), enabledSkills = setOf("new-skill"))
+
+        // No per-conversation override is needed for capability switches.
+        assertEquals(ConversationConfig().withAssistant(effectivePrevious), ConversationConfig().withAssistant(desired))
+
+        // Mirror ChatVM.updateAssistant with a per-conversation model/temperature override in play.
+        val requestFields = ConversationConfig().withAssistant(owner)
+        val updated = settings.withAssistantEdit(
+            effectivePrevious.withConversation(requestFields),
+            desired.withConversation(requestFields),
+        )
+        val stored = updated.assistants.single()
+        assertEquals(setOf(newMcp), stored.mcpServers)
+        assertEquals(setOf("new-skill"), stored.enabledSkills)
+        assertEquals(owner.temperature, stored.temperature)
+        assertEquals(owner.chatModelId, stored.chatModelId)
+
+        // Existing per-conversation overrides survive, and the next request sees live capabilities.
+        assertEquals(second.id, updated.getChatModelOf(overridden)!!.id)
+        val resolved = updated.withConversationConfig(overridden).getAssistantOf(overridden)
+        assertEquals(setOf(newMcp), resolved.mcpServers)
+        assertEquals(setOf("new-skill"), resolved.enabledSkills)
+        assertEquals(0.9f, resolved.temperature)
+        assertEquals(second.id, resolved.chatModelId)
+    }
+
+    @Test
+    fun twoConversationsOfSameAssistantKeepIndependentRequestSettingsAndRawDefaults() {
         val firstChat = chat().bindConfig(settings)
         val secondChat = chat().copy(config = firstChat.config!!.copy(
             chatModelId = second.id,
@@ -89,7 +207,6 @@ class ConversationConfigTest {
             enableWebSearch = false,
             searchServiceSelected = 1,
             temperature = 0.9f,
-            enabledSkills = emptySet(),
         ))
         val firstView = settings.withConversationConfig(firstChat)
         val secondView = settings.withConversationConfig(secondChat)
@@ -98,8 +215,9 @@ class ConversationConfigTest {
         assertEquals(second.id, secondView.getChatModelOf(secondChat)!!.id)
         assertEquals(0.4f, firstView.getAssistantOf(firstChat).temperature)
         assertEquals(0.9f, secondView.getAssistantOf(secondChat).temperature)
+        // Assistant-level capability switches are shared live state, not per-conversation overrides.
         assertEquals(setOf("skill"), firstView.getAssistantOf(firstChat).enabledSkills)
-        assertTrue(secondView.getAssistantOf(secondChat).enabledSkills.isEmpty())
+        assertEquals(setOf("skill"), secondView.getAssistantOf(secondChat).enabledSkills)
         assertTrue(firstView.enableWebSearch)
         assertFalse(secondView.enableWebSearch)
         assertEquals(2, firstView.searchServiceSelected)
@@ -109,13 +227,14 @@ class ConversationConfigTest {
     }
 
     @Test
-    fun explicitEmptyToolSelectionsAndDisabledSearchDoNotInheritDefaults() {
+    fun explicitEmptySessionSelectionsAndDisabledSearchDoNotInheritDefaults() {
         val bound = chat().copy(config = ConversationConfig(chatModelId = first.id, builtInSearch = false))
         val view = settings.withConversationConfig(bound)
         val assistant = view.getAssistantOf(bound)
 
-        assertTrue(assistant.mcpServers.isEmpty())
-        assertTrue(assistant.enabledSkills.isEmpty())
+        // MCP/skills follow the live assistant even when the session config has explicit empty controls.
+        assertEquals(owner.mcpServers, assistant.mcpServers)
+        assertEquals(owner.enabledSkills, assistant.enabledSkills)
         assertEquals(owner.localTools, assistant.localTools)
         assertFalse(view.enableWebSearch)
         assertFalse(BuiltInTools.Search in view.findModelById(first.id)!!.tools)
@@ -181,9 +300,10 @@ class ConversationConfigTest {
         assertEquals(source.streamOutput, resolvedFromOldDefaults.streamOutput)
         assertEquals(source.customHeaders, resolvedFromOldDefaults.customHeaders)
         assertEquals(source.customBodies, resolvedFromOldDefaults.customBodies)
+        // workspace / MCP / skills / injections / lorebooks remain live assistant settings.
         assertEquals(owner.workspaceId, resolvedFromOldDefaults.workspaceId)
-        assertEquals(source.modeInjectionIds, resolvedFromOldDefaults.modeInjectionIds)
-        assertEquals(source.lorebookIds, resolvedFromOldDefaults.lorebookIds)
+        assertEquals(owner.modeInjectionIds, resolvedFromOldDefaults.modeInjectionIds)
+        assertEquals(owner.lorebookIds, resolvedFromOldDefaults.lorebookIds)
     }
 
     @Test
@@ -207,7 +327,7 @@ class ConversationConfigTest {
     }
 
     @Test
-    fun clearingCustomFieldsAndSelectionsCountsAsAnExplicitEdit() {
+    fun clearingCustomFieldsCountsAsAnExplicitEditWhileAssistantCapabilitiesStayLive() {
         val previous = owner.copy(
             customHeaders = listOf(CustomHeader("old", "clear")),
             customBodies = listOf(CustomBody("old", JsonPrimitive("clear"))),
@@ -226,9 +346,10 @@ class ConversationConfigTest {
         assertTrue(resolved.customHeaders.isEmpty())
         assertTrue(resolved.customBodies.isEmpty())
         assertEquals(previous.localTools, resolved.localTools)
-        assertTrue(resolved.mcpServers.isEmpty())
-        assertTrue(resolved.enabledSkills.isEmpty())
-        assertEquals(previous.workspaceId, resolved.workspaceId) // Binding is live; a stale request edit cannot revoke it.
+        // Toggling capability switches is not a session override; they follow the assistant live value.
+        assertEquals(previous.mcpServers, resolved.mcpServers)
+        assertEquals(previous.enabledSkills, resolved.enabledSkills)
+        assertEquals(previous.workspaceId, resolved.workspaceId)
     }
 
     @Test
@@ -308,7 +429,8 @@ class ConversationConfigTest {
         val remote = Uuid.random()
         val original = settings.copy(assistants = listOf(owner.copy(workspaceId = local)))
         val bound = chat().bindConfig(original)
-        assertEquals(local, bound.config!!.workspaceId)
+        // Workspace follows the live assistant; it is not snapshotted into the conversation config.
+        assertNull(bound.config!!.workspaceId)
         val changed = settings.copy(assistants = listOf(owner.copy(workspaceId = remote, workspaceIds = setOf(local, remote))))
         assertEquals(remote, changed.getAssistantOf(bound).workspaceId)
         assertEquals(setOf(local, remote), changed.getAssistantOf(bound).boundWorkspaceIds())

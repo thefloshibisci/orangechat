@@ -55,7 +55,7 @@ internal fun ConversationSettingsDialog(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "模型、思考、搜索、MCP、技能和工作区可在输入栏选择；角色、记忆与外观继续使用助手设置。",
+                    "模型、思考与搜索可在输入栏按会话选择；MCP、技能、模式注入、世界书与工作区跟随助手设置（在输入栏切换会对该助手的会话立即生效）；角色、记忆与外观继续使用助手设置。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 RequestNumberField("温度，留空使用接口默认", draft.temperature, validOptionalFloat(draft.temperature, 0f..2f)) {
@@ -99,7 +99,7 @@ internal fun ConversationSettingsDialog(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("恢复助手默认？") },
-            text = { Text("当前会话将重新继承助手的模型、工具和请求设置。聊天记录会保留。") },
+            text = { Text("当前会话将重新继承助手的模型与请求设置（MCP、技能、模式注入、世界书与工作区始终跟随助手设置，不受影响）。聊天记录会保留。") },
             confirmButton = {
                 TextButton(onClick = { onReset(); onDismiss() }) { Text("恢复") }
             },
