@@ -7,6 +7,10 @@
 
 **美化包制作技能（Agent Skill，可在其他 AI 前端制作）**：[watermelonchat-theme-author-skill-1.0.0.zip](watermelonchat-theme-author-skill-1.0.0.zip)（9,459,675 B；SHA-256 `3d2439f88ecf9dbed1d09dc10224632a48c12078e070e2b85b9a511fecd3d13c`）——将作者标准/完整指南、自包含图片生成器、自检/重算/打包脚本、官方演示模板与 OFL 字体打包为可移植的 `watermelonchat-theme-author` 技能；可放入 Claude Code / Codex / DSH 等支持 `SKILL.md` 的前端，其他前端用法见技能内 `README.md`。源目录 `.agents/skills/watermelonchat-theme-author/`，重建/审计：`python tools/build_theme_author_skill.py [--check]`。
 
+**WorkBuddy 版技能包（符合 WorkBuddy 上架规范）**：[watermelonchat-theme-author-workbuddy-1.0.0.zip](watermelonchat-theme-author-workbuddy-1.0.0.zip)（**351,836 B**；SHA-256 `83be056899fde2652ece5fbf438d1baf80038372cd7dff1f6304da26f00045fa`）——根层 `SKILL.md` + 8 个 frontmatter 必填字段 + examples 各 3 条 + 无外链 + 无字体轻量模板（`assets/templates/{sunset-light,mint-light}/`）；≤3 MB 可上传 WorkBuddy 开放平台/技能市场，也已安装到本机 `~/.workbuddy/skills/watermelonchat-theme-author/`。说明：[release/workbuddy/README.md](workbuddy/README.md)；源 `.codebuddy/skills/watermelonchat-theme-author/`；构建/审计：`python tools/build_workbuddy_theme_author_skill.py [--check]`。
+
+**QQ/微信发不出 ZIP？** 见 [release/qq/README.md](qq/README.md)：提供与 ZIP 逐字节相同的 `.zip.txt` 副本（WorkBuddy 版已在 `release/qq/`；通用版本机 `D:\DSH-Work\rt\qq\` 也备了一份改好名的副本），发送后接收方改回 `.zip`；或直接发 GitHub 下载链接。
+
 > R5（2026-12-16）：品牌更名 WatermelonChat、主题/插件 id 去 orangechat（作者深屿/馨馨）、移除关于页赞助入口与赞助页/100 次赞助弹窗、修复 MCP/Skills/扩展开关需"恢复助手默认"才生效的问题。R5 已推送 GitHub（`d5434ef`）；旧 OrangeChat 名下的哈希/产物均为历史（见验收记录 §11）。
 
 ## 一、安装包（APK）
@@ -108,6 +112,8 @@ python tools/build_demo_theme_packages.py
 ./gradlew :app:assembleVideoCoexist -PorangechatAbis=arm64-v8a -PorangechatUniversalApk=false -x :web:buildWebUi
 # 5) 美化包制作 Agent Skill ZIP（确定性；输出 release/watermelonchat-theme-author-skill-1.0.0.zip；--check 校验现有发布包）
 python tools/build_theme_author_skill.py
+# 6) WorkBuddy 版技能包（根层 SKILL.md + 8 必填字段 + 无外链 + ≤3MB 审计；输出 release/watermelonchat-theme-author-workbuddy-1.0.0.zip）
+python tools/build_workbuddy_theme_author_skill.py
 ```
 
 > 注意：首次克隆需初始化 `material3/material-color-utilities` 子模块（本机网络拉取 git 子模块失败，改用 codeload tarball 解压了同一 commit `6fd88eb` 的源码，未纳入提交）。
