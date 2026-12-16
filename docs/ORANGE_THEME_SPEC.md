@@ -1,20 +1,20 @@
-# OrangeChatTheme v2 主题包规范
+# WatermelonChatTheme v2 主题包规范
 
-> 适用版本：OrangeChat 2.2.11+（`orangechat-theme` / `schemaVersion: 2`）
+> 适用版本：WatermelonChat 2.2.11+（`watermelonchat-theme` / `schemaVersion: 2`）
 > 相关实现：`app/src/main/java/me/rerere/rikkahub/theme/orange/`
 > 相关文档：[原生主题接口与插件桥接](ORANGE_THEME_NATIVE_API.md)
 
-OrangeChatTheme v2 是**纯声明式主题包**（`OrangeChatTheme.zip`）：一套 ZIP 里用 `manifest.json` + `theme.json` 描述整套视觉（Material 配色角色、聊天气泡、思考链、代码高亮、引用块、工具调用状态、特殊消息卡片、聊天背景、主/次字体、空状态/加载插图、圆角），不包含任何可执行代码。v1 的 JSON 主题包（`ThemePackageReader`）保持原样并行存在，两者互不影响：v2 用独立设置字段 `orangeThemeId` 跟踪生效主题，v1 仍走 `themeId` / `customThemes`。
+WatermelonChatTheme v2 是**纯声明式主题包**（`WatermelonChatTheme.zip`）：一套 ZIP 里用 `manifest.json` + `theme.json` 描述整套视觉（Material 配色角色、聊天气泡、思考链、代码高亮、引用块、工具调用状态、特殊消息卡片、聊天背景、主/次字体、空状态/加载插图、圆角），不包含任何可执行代码。v1 的 JSON 主题包（`ThemePackageReader`）保持原样并行存在，两者互不影响：v2 用独立设置字段 `orangeThemeId` 跟踪生效主题，v1 仍走 `themeId` / `customThemes`。
 
-- 演示包：`release/orangechat-themes/sunset-citrus-1.0.0.zip`（完整）与 `mint-morning-1.0.0.zip`（无自定义字体的轻量示例）
+- 演示包：`release/watermelonchat-themes/sunset-citrus-1.0.0.zip`（完整）与 `mint-morning-1.0.0.zip`（无自定义字体的轻量示例）
 - 生成脚本：`tools/build_demo_theme_packages.py`（自绘素材 + OFL 字体）
-- 插件：`plugins/theme-manager` → `release/theme-manager-plugin/theme-manager-1.0.2.zip`
+- 插件：`plugins/theme-manager` → `release/theme-manager-plugin/theme-manager-1.1.0.zip`
 
 ---
 
 ## 1. ZIP 结构与安全白名单
 
-一个合法的 `OrangeChatTheme.zip`（UTF-8 文件名，`/` 分隔）：
+一个合法的 `WatermelonChatTheme.zip`（UTF-8 文件名，`/` 分隔）：
 
 ```
 manifest.json                       # 必需，包清单（根目录）
@@ -42,7 +42,7 @@ assets/<subdir>/<name>.<image>      # 仅 assets/ 允许一层子目录
 - 不在白名单目录下的文件（如 `ui/index.html`、根目录任意文件、`fonts/` 下的图片、`backgrounds/` 下的 `.ttf`、`fonts/a/b.ttf` 等）；
 - 绝对路径（`/x`、`C:/x`）、反斜杠路径、含 NUL/控制字符、空段、`.`/`..` 段、超长名字（>240）；
 - 重复条目（按规范化名称）、目录条目声明为文件等异常；
-- 不支持的 `schemaVersion`（非 2）、`format` 不是 `orangechat-theme`、非法 `id`、缺失必填 manifest 字段、不兼容的 `compatibility` 范围；
+- 不支持的 `schemaVersion`（非 2）、`format` 不是 `watermelonchat-theme`（旧版 `orangechat-theme` 仅作兼容读取）、非法 `id`、缺失必填 manifest 字段、不兼容的 `compatibility` 范围；
 - manifest / theme JSON 中**同级重复键**（含 `\u` 转义后等价的重复键，由 `StrictJson.requireUniqueKeys` 检查）；
 - 字体/图片实际字节与 `manifest.resources` 声明的 `bytes` / `sha256` 不一致——**不失败**，见 §5 回退规则。
 
@@ -58,12 +58,12 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 
 ```json
 {
-  "format": "orangechat-theme",
+  "format": "watermelonchat-theme",
   "schemaVersion": 2,
-  "id": "com.orangechat.demo.sunset",
+  "id": "com.watermelonchat.demo.sunset",
   "name": "落日橘光",
   "version": "1.0.0",
-  "author": "OrangeChat Demo",
+  "author": "深屿",
   "description": "完整示例主题：…",
   "license": "Theme artwork & config: MIT. Fonts: ZCOOL XiaoWei & ZCOOL KuaiLe, SIL OFL 1.1.",
   "preview": "preview.png",
@@ -78,16 +78,16 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 
 | 字段 | 类型 | 必填 | 规则 |
 | --- | --- | --- | --- |
-| `format` | string | ✅ | 必须等于 `orangechat-theme`（v1 JSON 主题包不认这个格式，反之 v2 也不认 v1） |
+| `format` | string | ✅ | 必须等于 `watermelonchat-theme`（v1 JSON 主题包不认这个格式，反之 v2 也不认 v1）。**兼容**：读取端仍接受旧包 `orangechat-theme`（仅向后兼容已安装/旧 ZIP；新包一律写 `watermelonchat-theme`） |
 | `schemaVersion` | int | ✅ | 必须等于 `2`；其他值 → `不支持的 unsupported 版本` 错误（用于未来 v3 协商） |
-| `id` | string | ✅ | 正则 `[a-z0-9][a-z0-9._-]{1,63}`；作为隔离目录名与 `orangeThemeId`；不能是内置保留 `orangechat.default` |
+| `id` | string | ✅ | 正则 `[a-z0-9][a-z0-9._-]{1,63}`；作为隔离目录名与 `orangeThemeId`；不能是内置保留 `watermelonchat.default` |
 | `name` | string | ✅ | 1..80 字符 |
 | `version` | string | ✅ | 1..40 字符（建议 semver，如 `1.0.0`） |
 | `author` | string | — | ≤80 字符 |
 | `description` | string | — | ≤500 字符 |
 | `license` | string | — | ≤300 字符；建议写明主题配置/素材与字体许可（字体 OFL 原文随分发包附带）。超过 300 时置空 |
 | `preview` | string | — | 根目录 `preview.(png\|jpg\|jpeg\|webp\|gif)`，必须真实存在且已声明/校验通过，否则导入失败或预览置空 |
-| `compatibility.minAppVersion` | semver | — | 低于当前橙瓣版本 → 拒绝安装 |
+| `compatibility.minAppVersion` | semver | — | 低于当前西瓜瓣版本 → 拒绝安装 |
 | `compatibility.maxAppVersion` | semver | — | 当前版本高于它 → 拒绝安装 |
 | `resources[]` | array | — | 见下 |
 
@@ -104,8 +104,8 @@ ZIP 不允许加密、不允许符号链接（ZIP 条目按普通文件流读取
 **版本兼容规则**（`OrangeThemeZipReader.checkCompatibility`，按 semver 主/次/修订比较，忽略 `v` 前缀与 `-`/`+` 后缀）：
 
 - `current = BuildConfig.VERSION_NAME`（本仓库 2.2.11）；
-- `current < minAppVersion` → 不兼容：`主题包要求橙瓣 ≥ X，当前为 Y`；
-- `current > maxAppVersion` → 不兼容：`主题包仅兼容橙瓣 ≤ X，当前为 Y`；
+- `current < minAppVersion` → 不兼容：`主题包要求西瓜瓣 ≥ X，当前为 Y`；
+- `current > maxAppVersion` → 不兼容：`主题包仅兼容西瓜瓣 ≤ X，当前为 Y`；
 - 缺失某端 → 该端不限制；版本号格式非法 → 导入失败（manifest 结构错误）。
 
 不兼容的包在**校验阶段就直接拒绝**：不会安装、不会覆盖已装主题、不会改当前设置。
@@ -313,7 +313,7 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 
 **恢复默认主题（`restoreDefault()`）**：`orangeThemeId=null`、`themeId=PresetThemes[0].id`、"樱花" 预设、`dynamicColor=true`，并执行同一批 16 项外观覆盖重置；不删除任何已安装主题包。
 
-**删除主题（`deleteTheme(id)`）**：仅删除该主题的隔离目录；若删的是当前生效主题，先执行 `restoreDefault()`（含外观覆盖重置）再删目录；内置默认 `orangechat.default` 不可删。
+**删除主题（`deleteTheme(id)`）**：仅删除该主题的隔离目录；若删的是当前生效主题，先执行 `restoreDefault()`（含外观覆盖重置）再删目录；内置默认 `watermelonchat.default` 不可删。
 
 **用户之后手改**：应用主题后，用户仍可在设置里重新调气泡颜色、圆角、透明度、字体等；这些显式值与主题的优先级遵循"用户显式覆盖 > 主题 token"（见各节说明）。再点一次"应用"会重新清空这些单点覆盖。
 
@@ -390,7 +390,7 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 
 ```json
 {
-  "format": "orangechat-theme",
+  "format": "watermelonchat-theme",
   "schemaVersion": 2,
   "id": "com.example.minimal",
   "name": "Minimal",
@@ -417,7 +417,7 @@ GIF 依赖 Coil 的动图解码（App 已配置）；静态图直接显示。素
 }
 ```
 
-其余全部回退内置默认。打包为 ZIP（`manifest.json`、`theme.json` 放在根目录即可），从「设置 → 主题 → OrangeChat 主题包（新版 ZIP）→ 导入 ZIP 主题包」导入，或安装主题管理插件后在其页面导入/预览/应用。
+其余全部回退内置默认。打包为 ZIP（`manifest.json`、`theme.json` 放在根目录即可），从「设置 → 主题 → WatermelonChat 主题包（新版 ZIP）→ 导入 ZIP 主题包」导入，或安装主题管理插件后在其页面导入/预览/应用。
 
 完整字段示例见 `tools/build_demo_theme_packages.py` 的 `sunset_theme()`（全部 token 组）与 `mint_theme()`（无字体轻量版）。
 
@@ -433,4 +433,4 @@ python tools/build_theme_from_image.py --light my-light.jpg [--dark my-dark.jpg]
 # 输出 release/custom-themes/<slug>-<version>.zip + previews/<slug>-preview.png
 ```
 
-工具会规范化用户图片（EXIF 旋转、长边 ≤1920、JPEG ≤8MB）、生成预览海报、把图片写入 `backgrounds/` 并在 `manifest.resources` 中登记 bytes/sha256；配色/气泡/思考链/代码/引用/输入框等沿用 `--base`（`sunset` 暖色或 `mint` 薄荷）预设；`--no-fonts` 不打包站酷字体。演示插图/加载 GIF 属于演示主题素材，**自定义包不会包含也不引用它们**。脚本会校验 `--name`（1..80 非空）、`--id`（末尾点段也必须是合法文件名段，且拒绝保留 id `orangechat.default`）、`--version`（1..40，字母数字 `._+-`）、`--scale`/`--alignment` 枚举。也可以直接把图片与风格需求发给模型，由模型生成 ZIP 并调整 `colors`/`extended`。只使用你有权使用的图片；`manifest.license` 会注明背景图由主题作者提供。
+工具会规范化用户图片（EXIF 旋转、长边 ≤1920、JPEG ≤8MB）、生成预览海报、把图片写入 `backgrounds/` 并在 `manifest.resources` 中登记 bytes/sha256；配色/气泡/思考链/代码/引用/输入框等沿用 `--base`（`sunset` 暖色或 `mint` 薄荷）预设；`--no-fonts` 不打包站酷字体。演示插图/加载 GIF 属于演示主题素材，**自定义包不会包含也不引用它们**。脚本会校验 `--name`（1..80 非空）、`--id`（末尾点段也必须是合法文件名段，且拒绝保留 id `watermelonchat.default`）、`--version`（1..40，字母数字 `._+-`）、`--scale`/`--alignment` 枚举。也可以直接把图片与风格需求发给模型，由模型生成 ZIP 并调整 `colors`/`extended`。只使用你有权使用的图片；`manifest.license` 会注明背景图由主题作者提供。

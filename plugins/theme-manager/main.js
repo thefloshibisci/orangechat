@@ -6,8 +6,8 @@
  * 需要 manifest.permissions 中的 theme.manage，宿主原生层会再次校验。
  */
 var THEME_MANAGER_PLUGIN = {
-  id: 'com.orangechat.theme.manager',
-  version: '1.0.2',
+  id: 'com.watermelonchat.theme.manager',
+  version: '1.1.0',
   entry: 'ui/index.html'
 };
 

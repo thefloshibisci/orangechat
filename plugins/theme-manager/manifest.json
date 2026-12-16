@@ -1,9 +1,9 @@
 {
-  "id": "com.orangechat.theme.manager",
+  "id": "com.watermelonchat.theme.manager",
   "name": "主题管理",
-  "description": "导入、预览、切换、删除 OrangeChatTheme.zip 主题包；所有操作都经宿主原生主题管理器完成，不直接读写主题文件。",
-  "version": "1.0.2",
-  "author": "OrangeChat",
+  "description": "导入、预览、切换、删除 WatermelonChatTheme.zip 主题包；所有操作都经宿主原生主题管理器完成，不直接读写主题文件。",
+  "version": "1.1.0",
+  "author": "深屿",
   "icon": "🎨",
   "entry": "main.js",
   "permissions": [

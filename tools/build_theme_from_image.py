@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Build an OrangeChatTheme v2 ZIP from your own background image(s).
+"""Build a WatermelonChatTheme v2 ZIP from your own background image(s).
 
 This is the "send an image to the model / pick your own picture" workflow: put your
 picture(s) anywhere, run this script (or ask the model to run it), import the
-resulting ZIP in OrangeChat and apply it.
+resulting ZIP in WatermelonChat and apply it.
 
 Examples:
   python tools/build_theme_from_image.py \
@@ -108,7 +108,7 @@ def make_preview(theme: Dict[str, Any], bg_path: Path, work: Path) -> bytes:
         f_title = f_sub = f_tiny = ImageFont.load_default()
 
     # top label with soft shadow
-    d.text((48, 42), 'ORANGECHAT THEME · v2 · CUSTOM BACKGROUND', font=f_tiny, fill=(255, 255, 255, 235))
+    d.text((48, 42), 'WATERMELONCHAT THEME · v2 · CUSTOM BACKGROUND', font=f_tiny, fill=(255, 255, 255, 235))
     # bottom title + tagline
     d.text((48, h - 150), theme['name'], font=f_title, fill=(255, 255, 255, 255))
     d.text((50, h - 76), theme.get('tagline') or '自定义背景主题', font=f_sub, fill=(255, 246, 236, 240))
@@ -152,7 +152,7 @@ def build_custom_zip(theme: Dict[str, Any], light_src: Path, dark_src: Path, out
             resources.append((path, 'font', role, data))
 
     manifest = {
-        'format': 'orangechat-theme',
+        'format': 'watermelonchat-theme',
         'schemaVersion': 2,
         'id': theme['id'],
         'name': theme['name'],
@@ -204,12 +204,12 @@ def build_custom_zip(theme: Dict[str, Any], light_src: Path, dark_src: Path, out
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description='Build an OrangeChatTheme v2 ZIP from your own background image(s)')
+    p = argparse.ArgumentParser(description='Build a WatermelonChatTheme v2 ZIP from your own background image(s)')
     p.add_argument('--light', required=True, type=Path, help='light-mode background image (jpg/png/webp/gif)')
     p.add_argument('--dark', type=Path, default=None, help='dark-mode background image (default: same as --light)')
     p.add_argument('--name', required=True, help='theme display name (<=80 chars)')
     p.add_argument('--id', required=True, help='theme id, e.g. com.example.starrynight (lowercase; [a-z0-9._-], 2..64)')
-    p.add_argument('--author', default='OrangeChat User')
+    p.add_argument('--author', default='深屿')
     p.add_argument('--version', default='1.0.0')
     p.add_argument('--tagline', default='')
     p.add_argument('--base', choices=['sunset', 'mint'], default='sunset',
@@ -225,8 +225,10 @@ def main() -> None:
     import re
     if not re.match(r'^[a-z0-9][a-z0-9._-]{1,63}$', args.id):
         raise SystemExit('--id must match [a-z0-9][a-z0-9._-]{1,63}, e.g. com.example.starrynight')
-    if args.id == 'orangechat.default':
-        raise SystemExit('--id orangechat.default is reserved for the built-in default theme')
+    if args.id == 'watermelonchat.default':
+        raise SystemExit('--id watermelonchat.default is reserved for the built-in default theme')
+    if 'orangechat' in args.id.lower():
+        raise SystemExit('new theme ids must not contain "orangechat"; use "watermelonchat" instead, e.g. com.watermelonchat.demo.mytheme')
     slug = args.id.split('.')[-1]
     if not re.match(r'^[a-z0-9][a-z0-9._-]{0,63}$', slug):
         raise SystemExit('the last dot-segment of --id must be a valid file slug ([a-z0-9][a-z0-9._-]*), e.g. com.example.starrynight')
@@ -240,10 +242,10 @@ def main() -> None:
     base['id'] = args.id
     base['slug'] = slug
     base['name'] = args.name
-    base['author'] = args.author.strip()[:80] or 'OrangeChat User'
+    base['author'] = args.author.strip()[:80] or '深屿'
     base['version'] = args.version
     base['tagline'] = args.tagline.strip() or f"{args.name} · 我的自定义背景主题"
-    base['description'] = f"{args.name}：使用自定义背景图片的 OrangeChatTheme v2 主题（底色系沿用 {args.base} 预设；背景图由制作者提供）。"
+    base['description'] = f"{args.name}：使用自定义背景图片的 WatermelonChatTheme v2 主题（底色系沿用 {args.base} 预设；背景图由制作者提供）。"
     base['license'] = ('Theme configuration: MIT. Background image(s): provided by the theme author — '
                        'only use pictures you have the right to use. '
                        'Fonts (if bundled): ZCOOL XiaoWei & ZCOOL KuaiLe, SIL Open Font License 1.1.')
@@ -271,7 +273,7 @@ def main() -> None:
     print(f'built {out}')
     print(f'size={size} sha256={digest}')
     print(f'id={args.id} name={args.name} version={args.version}')
-    print('import it in OrangeChat: 设置 → 主题 → OrangeChat 主题包（新版 ZIP） or 主题管理插件 → 导入 ZIP 主题')
+    print('import it in WatermelonChat: 设置 → 主题 → WatermelonChat 主题包（新版 ZIP） or 主题管理插件 → 导入 ZIP 主题')
     print('note: previews/' + slug + '-preview.png is the 720x960 poster used as manifest preview.')
 
 

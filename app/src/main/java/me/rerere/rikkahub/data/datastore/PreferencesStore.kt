@@ -171,9 +171,6 @@ class SettingsStore(
         // 统计
         val LAUNCH_COUNT = intPreferencesKey("launch_count")
 
-        // 赞助提醒
-        val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
-
         // 系统工具设置
         val SYSTEM_TOOLS_SETTING = stringPreferencesKey("system_tools_setting")
 
@@ -367,7 +364,6 @@ class SettingsStore(
                     JsonInstant.decodeFromString(it)
                 },
                 launchCount = preferences[LAUNCH_COUNT] ?: 0,
-                sponsorAlertDismissedAt = preferences[SPONSOR_ALERT_DISMISSED_AT] ?: 0,
                 systemToolsSetting = preferences.readPlaintextOrMigrate(SYSTEM_TOOLS_SETTING, SystemToolsSetting()) { JsonInstant.decodeFromString(it) },
                 proactiveMessageSetting = preferences.readCachedJson(PROACTIVE_MESSAGE_SETTING, ProactiveMessageSetting()) {
                     JsonInstant.decodeFromString(it)
@@ -810,11 +806,6 @@ class SettingsStore(
                 settings.autoBackupConfig != previous.autoBackupConfig,
             ) { JsonInstant.encodeToString(settings.autoBackupConfig) }
             preferences.putIfChanged(LAUNCH_COUNT, settings.launchCount, previous.launchCount)
-            preferences.putIfChanged(
-                SPONSOR_ALERT_DISMISSED_AT,
-                settings.sponsorAlertDismissedAt,
-                previous.sponsorAlertDismissedAt,
-            )
             if (canWriteProtected(SYSTEM_TOOLS_SETTING, settings.systemToolsSetting, loadedSettings.systemToolsSetting)) {
                 preferences.putSecretIfChanged(
                     SYSTEM_TOOLS_SETTING,

@@ -1,6 +1,6 @@
-"""Build and audit the deterministic OrangeChat theme-manager plugin ZIP.
+"""Build and audit the deterministic WatermelonChat theme-manager plugin ZIP.
 
-The plugin is a normal OrangeChat plugin ZIP: manifest.json at the root,
+The plugin is a normal WatermelonChat plugin ZIP: manifest.json at the root,
 main.js as the QuickJS entry, and a WebView UI under ui/. It declares only
 the `theme.manage` permission and no network hosts; all theme operations are
 performed by the host via window.OrangeBridge.themes.* (ThemeWebBridge ->
@@ -35,7 +35,7 @@ FIXED_DATE = (2026, 1, 1, 0, 0, 0)
 MAX_ENTRY_BYTES = 512_000
 MAX_TOTAL_BYTES = 1_500_000
 
-EXPECTED_PLUGIN_ID = 'com.orangechat.theme.manager'
+EXPECTED_PLUGIN_ID = 'com.watermelonchat.theme.manager'
 EXPECTED_PERMISSIONS = {'theme.manage'}
 SEMVER_RE = re.compile(r'^\d+\.\d+\.\d+$')
 PLUGIN_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
@@ -207,7 +207,7 @@ def audit_zip(zip_path: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description='Build/audit OrangeChat theme-manager plugin ZIP')
+    parser = argparse.ArgumentParser(description='Build/audit WatermelonChat theme-manager plugin ZIP')
     parser.add_argument('--check', action='store_true', help='audit an existing ZIP only')
     parser.add_argument('--output-dir', type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()

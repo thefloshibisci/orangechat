@@ -40,10 +40,10 @@ class OrangeThemeZipReaderTest {
         """{"path":"$path","type":"$type","bytes":${bytes.size},"sha256":"${sha256(bytes)}"}"""
 
     private fun manifest(
-        id: String = "com.orangechat.testdemo",
+        id: String = "com.watermelonchat.testdemo",
         name: String = "Test Demo",
         version: String = "1.0.0",
-        format: String = "orangechat-theme",
+        format: String = "watermelonchat-theme",
         schemaVersion: Int = 2,
         preview: String? = null,
         minApp: String? = null,
@@ -98,8 +98,8 @@ class OrangeThemeZipReaderTest {
     @Test
     fun `minimal package loads with built-in defaults`() {
         val draft = reader.read(writeZip(manifest()), dest())
-        assertEquals("com.orangechat.testdemo", draft.manifest.id)
-        assertEquals("com.orangechat.testdemo", draft.theme.id)
+        assertEquals("com.watermelonchat.testdemo", draft.manifest.id)
+        assertEquals("com.watermelonchat.testdemo", draft.theme.id)
         assertEquals("Test Demo", draft.theme.name)
         assertEquals(OrangeThemeAppearance.AUTO, draft.theme.appearance)
         assertTrue(draft.theme.warnings.isEmpty())
@@ -117,7 +117,7 @@ class OrangeThemeZipReaderTest {
         val font = "FAKEFONT".toByteArray()
         val theme = """
         {
-          "id": "com.orangechat.testdemo",
+          "id": "com.watermelonchat.testdemo",
           "name": "落日测试",
           "appearance": "auto",
           "shapes": {"cornerSmallDp": 10, "cornerMediumDp": 16, "cornerLargeDp": 24},
@@ -274,15 +274,15 @@ class OrangeThemeZipReaderTest {
     fun `rejects invalid manifest ids and missing required fields`() {
         assertRejected(manifest(id = "Bad_ID"))
         assertRejected(manifest(id = "a"))
-        val reserved = assertRejected(manifest(id = "orangechat.default"))
+        val reserved = assertRejected(manifest(id = "watermelonchat.default"))
         assertTrue(reserved.message!!.contains("保留"))
         assertRejected(manifest(name = ""))
         assertRejected(manifest(version = ""))
-        assertRejected("""{"format":"orangechat-theme","schemaVersion":2,"id":"com.x.y","name":"N"}""")
-        assertRejected("""{"format":"orangechat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","resources":[{"path":"../x.png"}]}""")
-        assertRejected("""{"format":"orangechat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","resources":[{"path":"backgrounds/x.png","sha256":"zzz"}]}""")
-        assertRejected("""{"format":"orangechat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","preview":"ui/index.html"}""")
-        assertRejected("""{"format":"orangechat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","preview":"preview.png"}""")
+        assertRejected("""{"format":"watermelonchat-theme","schemaVersion":2,"id":"com.x.y","name":"N"}""")
+        assertRejected("""{"format":"watermelonchat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","resources":[{"path":"../x.png"}]}""")
+        assertRejected("""{"format":"watermelonchat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","resources":[{"path":"backgrounds/x.png","sha256":"zzz"}]}""")
+        assertRejected("""{"format":"watermelonchat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","preview":"ui/index.html"}""")
+        assertRejected("""{"format":"watermelonchat-theme","schemaVersion":2,"id":"com.x.y","name":"N","version":"1.0.0","preview":"preview.png"}""")
     }
 
     @Test
@@ -302,7 +302,7 @@ class OrangeThemeZipReaderTest {
 
     @Test
     fun `rejects duplicate manifest keys and duplicate theme keys`() {
-        val dupManifest = """{"format":"orangechat-theme","schemaVersion":2,"id":"com.x.y","id":"com.x.y","name":"N","version":"1.0.0","resources":[]}"""
+        val dupManifest = """{"format":"watermelonchat-theme","schemaVersion":2,"id":"com.x.y","id":"com.x.y","name":"N","version":"1.0.0","resources":[]}"""
         assertRejected(dupManifest)
         val dupTheme = """{"name":"A","name":"B"}"""
         assertRejected(manifest(), themeJson = dupTheme)
@@ -424,6 +424,26 @@ class OrangeThemeZipReaderTest {
     fun `manifest version v prefixes are accepted in compatibility range`() {
         val draft = reader.read(writeZip(manifest(minApp = "v2.0.0"), """{"name":"X"}"""), dest())
         assertEquals("v2.0.0", draft.manifest.minAppVersion)
+    }
+
+    @Test
+    fun `legacy orangechat-theme format is still accepted for backward compatibility`() {
+        val legacyManifest = manifest().replace("\"format\":\"watermelonchat-theme\"", "\"format\":\"orangechat-theme\"")
+        assertTrue(legacyManifest.contains("\"format\":\"orangechat-theme\""))
+        val draft = reader.read(writeZip(legacyManifest), dest())
+        assertEquals("com.watermelonchat.testdemo", draft.theme.id)
+    }
+
+    @Test
+    fun `installed directory with legacy orangechat-theme format still loads`() {
+        val root = dest()
+        root.mkdirs()
+        File(root, "manifest.json").writeText(
+            manifest().replace("\"format\":\"watermelonchat-theme\"", "\"format\":\"orangechat-theme\""),
+        )
+        File(root, "theme.json").writeText("""{"name":"X"}""")
+        val draft = reader.readInstalledDirectory(root)
+        assertEquals("com.watermelonchat.testdemo", draft.theme.id)
     }
 
     @Test

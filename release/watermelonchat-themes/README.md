@@ -1,18 +1,18 @@
-# OrangeChatTheme v2 演示主题包
+# WatermelonChatTheme v2 演示主题包
 
-适用于 OrangeChat 2.2.11+（`manifest.compatibility`: `minAppVersion 2.2.0`, `maxAppVersion 2.99.99`）。
+适用于 WatermelonChat 2.2.11+（`manifest.compatibility`: `minAppVersion 2.2.0`, `maxAppVersion 2.99.99`）。
 规范：[docs/ORANGE_THEME_SPEC.md](../../docs/ORANGE_THEME_SPEC.md) · 接口：[docs/ORANGE_THEME_NATIVE_API.md](../../docs/ORANGE_THEME_NATIVE_API.md)
 
 | 文件 | 主题 | 大小 | SHA-256 |
 | --- | --- | ---: | --- |
-| [sunset-citrus-1.0.0.zip](sunset-citrus-1.0.0.zip) | 落日橘光（完整示例） | 4,686,869 B | `043c4acd4573dfc7a6ed4690685ea44d16fcf637bb4ec36de7bb602d98ec8238` |
-| [mint-morning-1.0.0.zip](mint-morning-1.0.0.zip) | 薄荷晨露（无自定义字体轻量示例） | 155,438 B | `c7484586c41ae63ca2fb66ef951ab1fb15af31108d8a1c2f3c5dec3ff200ac45` |
+| [sunset-citrus-1.0.0.zip](sunset-citrus-1.0.0.zip) | 落日橘光（完整示例） | 4,687,982 B | `a40a29041bbc8d6f61517fc2d99e18b6a5961b85e5d5fd168a0e14f408b486c7` |
+| [mint-morning-1.0.0.zip](mint-morning-1.0.0.zip) | 薄荷晨露（无自定义字体轻量示例） | 156,510 B | `b6ffccf1398a57e7b7c538ff725fa92c742b746c3e02cb16fc5fd29b956e40ca` |
 
 预览图：`previews/sunset-citrus-preview.png`、`previews/mint-morning-preview.png`（均与 ZIP 内 `preview.png` 相同）。
 
 ## 主题内容
 
-### 落日橘光 · `com.orangechat.demo.sunset`
+### 落日橘光 · `com.watermelonchat.demo.sunset`（作者：深屿）
 
 暖橘渐变聊天背景、圆润气泡、琥珀色思考链、暖色系代码高亮；完整覆盖全部 token 组：
 
@@ -27,7 +27,7 @@
 - `illustrations`：自绘空状态插图 `empty-state.png`（480×300，睡觉的小太阳）+ 16 帧动态 `loading.gif`（96×96，环绕小太阳）
 - `shapes`：12 / 18 / 26 dp
 
-### 薄荷晨露 · `com.orangechat.demo.mint`
+### 薄荷晨露 · `com.watermelonchat.demo.mint`（作者：馨馨）
 
 薄荷绿配色、留白气泡、晨露渐变背景与叶片；**不携带自定义字体**（验证 `typography` 为可选项时默认字体回退）：
 
@@ -38,14 +38,14 @@
 
 ## 怎么用
 
-1. **原生入口**：设置 → 主题 → 「OrangeChat 主题包（新版 ZIP）」→「导入 ZIP 主题包」→ 选择 ZIP → 立即应用（或稍后）。
-2. **主题管理插件**：先在 设置 → 插件管理 导入 `../theme-manager-plugin/theme-manager-1.0.2.zip` 并启用，再进「主题管理」→「导入 ZIP 主题」；导入后自动进入浅/深综合预览，点「应用此主题」才会切换当前主题。
+1. **原生入口**：设置 → 主题 → 「WatermelonChat 主题包（新版 ZIP）」→「导入 ZIP 主题包」→ 选择 ZIP → 立即应用（或稍后）。
+2. **主题管理插件**：先在 设置 → 插件管理 导入 `../theme-manager-plugin/theme-manager-1.1.0.zip` 并启用，再进「主题管理」→「导入 ZIP 主题」；导入后自动进入浅/深综合预览，点「应用此主题」才会切换当前主题。
 3. 应用时会清理主题外观级单点覆盖（16 项，规范 §4），保留助手自定义背景图/头像框/抽屉背景/模糊/透明度/字号等个性化设置；「恢复默认主题」回到樱花预设 + 默认动态取色。
 4. 主题包只含声明式 JSON 与图片/字体，不含可执行代码；文件类型与路径受白名单限制。
 
 ## 素材与字体许可
 
-- **主题配置、聊天背景、预览海报、空状态插图、加载 GIF**：本项目为演示主题原创自绘（Pillow 脚本生成，无外部图片素材）。随项目以 MIT 方式提供；`manifest.license` 已注明。
+- **主题配置、聊天背景、预览海报、空状态插图、加载 GIF**：本项目（WatermelonChat）为演示主题原创自绘（Pillow 脚本生成，无外部图片素材）。随项目以 MIT 方式提供；`manifest.license` 已注明。
 - **字体**：
   - ZCOOL XiaoWei（站酷小薇）— Copyright 2018 The ZCOOL XiaoWei Project Authors（https://github.com/googlefonts/zcool-xiaowei/）
   - ZCOOL KuaiLe（站酷快乐体）— Copyright 2018 The ZCOOL KuaiLe Project Authors（https://github.com/googlefonts/zcool-kuaile/）
@@ -58,7 +58,7 @@
 ```bash
 python tools/build_demo_theme_packages.py
 # 需要 Pillow；字体与许可原文位于 tools/theme-assets/{fonts,licenses}/
-# 输出（确定性 ZIP，可复现）：release/orangechat-themes/*.zip、licenses/、previews/
+# 输出（确定性 ZIP，可复现）：release/watermelonchat-themes/*.zip、licenses/、previews/
 ```
 
 构建脚本会：用 Pillow 自绘背景/预览/插图/GIF → 计算每个资源的 `bytes`/`sha256` 写入 `manifest.resources` → 生成 `theme.json` → 以固定时间戳确定性打包 ZIP → 复制许可原文与预览图。相同源码重复运行得到逐字节相同的 ZIP。

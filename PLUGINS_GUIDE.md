@@ -451,7 +451,7 @@ WebView 页面可以通过 `hookConfigs` 声明事件绑定：
 
 `customPage` 是已停用的历史字段，不会显示内置页面。新插件应使用自定义 WebView 页面或声明式 UI。
 
-### 7.5 主题管理接口（`theme.manage` 权限，OrangeChatTheme v2）
+### 7.5 主题管理接口（`theme.manage` 权限，WatermelonChatTheme v2）
 
 声明 `"permissions": ["theme.manage"]` 的插件，可在 WebView 页面通过 `window.OrangeBridge.themes.*` 调用宿主原生主题管理器（`OrangeThemeManager`）。完整规范见 [docs/ORANGE_THEME_NATIVE_API.md](docs/ORANGE_THEME_NATIVE_API.md) 与 [docs/ORANGE_THEME_SPEC.md](docs/ORANGE_THEME_SPEC.md)，参考实现见 `plugins/theme-manager/`。
 
@@ -483,7 +483,7 @@ await OrangeBridge.themes.clearPreview();
   `themeId` 必须是合法 id 且命中已加载主题、`token` 必须是当前 12 位预览 token；**只供给该主题 spec 实际引用且通过校验的素材**（未声明/未引用/hash 不符 → 404，R4）；声明 `theme.manage` 的插件 WebView 除 `theme.invalid` 外禁止加载任何 http(s) 子资源（离线，R4）；
 - 未声明 `theme.manage` 的插件调用这些方法会得到 `permission_denied`；
 - 导入只做校验并安装到应用私有隔离目录，不会自动切换；应用/删除/恢复默认均由宿主原子执行并校验；
-- 参考插件：`plugins/theme-manager`（打包：`python tools/build_theme_manager_plugin.py` → `release/theme-manager-plugin/theme-manager-1.0.2.zip`）。
+- 参考插件：`plugins/theme-manager`（打包：`python tools/build_theme_manager_plugin.py` → `release/theme-manager-plugin/theme-manager-1.1.0.zip`）。
 
 ---
 

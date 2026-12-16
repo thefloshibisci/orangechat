@@ -1,9 +1,11 @@
 # OrangeChat 原生主题系统 — 阶段二验收记录（构建/自动化测试）
 
-> 记录时间：2026-12-15（Asia/Shanghai）
+> 记录时间：2026-12-15（Asia/Shanghai）；R5 记录追加于 2026-12-16
 > 工作仓库：`D:\DSH-Work\OrangeChat-2.2.11`（上游 `thefloshibisci/orangechat` `fix/review-2.2.11` @ `01534bb4d4bce2ce80cb8c4decf6ad6f34f4111c`）
 > 交付分支：`feat/native-theme-system` → 推送到 fork `yuny6617/orangechat`
 > 关联文档：[阶段一分析](THEME_SYSTEM_STAGE1_ANALYSIS.md) · [主题包规范](ORANGE_THEME_SPEC.md) · [原生接口与桥接](ORANGE_THEME_NATIVE_API.md) · [交付物清单](../release/README.md)
+>
+> **R5 更名提示（2026-12-16）**：§1–§10 记录的是 **更名前**（OrangeChat 品牌、旧主题 id `com.orangechat.*`、旧格式 `orangechat-theme`、旧 APK/插件/主题哈希）的构建与真机过程，仅作历史凭证保留；当前品牌、id、产物与哈希以 **§11** 与 [release/README.md](../release/README.md) 为准。
 
 ---
 
@@ -377,3 +379,104 @@ E/AndroidRuntime: Caused by: org.koin.core.error.NoDefinitionFoundException:
   - 切回「浅色」：设置页显示浅色、抽屉与新聊天页恢复浅色落日主题（`28`）→ 已还原用户原浅色模式。
 - 仍未真机验证：原生聊天里的代码块/引用/思考链完整对比（尤其薄荷用户气泡代码 `code.text` 修复的实机观感；插件预览已能正确显示）；原生加载/空状态插图；删除主题/恢复默认；坏包/覆盖更新回滚；投屏/长图导出中的主题背景（MIUI 滚动截屏保护仅代码审查）。
 - 当前设备状态：落日橘光生效、浅色模式、`浮光冰蓝` 仍是旧 `themeId` 包（旧预设选择未改）、插件 1.0.2、R4 APK。
+
+---
+
+## 11. R5 — 更名 WatermelonChat、移除赞助、插件/MCP 开关即时生效（2026-12-16）
+
+> 本节是 R5 的正式记录；§1–§10 为更名前历史。R5 的提交只保留在本地（用户要求**先不推送 GitHub**）。
+
+### 11.1 需求与决策
+
+用户要求：① 新做主题系统里的 orangechat 相关文本改为 watermelonchat；主题包作者写"深屿"或"馨馨"；主题 id 去掉 orangechat；② 删除「关于」页赞助板块（文字/图片/按钮/入口）与启动 100 次赞助弹窗及触发逻辑；③ App 内所有面向用户显示的 OrangeChat 文本改 WatermelonChat（仅显示文字，不改包名/变量/类名/接口路径/DB 字段/外链/内部标识）；④ 修复插件/MCP 开关不能立即生效（需"会话设置→恢复助手默认"）的问题，并实际验证下一轮请求工具列表。不推 GitHub。
+
+**执行决策（最小改动）**：
+- 新主题系统：新主题 id `com.watermelonchat.demo.sunset` / `com.watermelonchat.demo.mint`、保留 id `watermelonchat.default`、format `watermelonchat-theme`；**读取端兼容旧 `orangechat-theme`**（已安装旧包/旧 ZIP 仍可读，新包一律写新 format）；插件 id `com.watermelonchat.theme.manager`、版本 1.1.0、作者 深屿；演示主题作者：落日橘光 **深屿**、薄荷晨露 **馨馨**；内置默认 spec 作者 深屿。
+- 显示文字：`OrangeChat`→`WatermelonChat`、`ORANGECHAT`→`WATERMELONCHAT`；新主题 UI/插件/预览里的 `橙瓣`→`西瓜瓣`、`橘瓣`→`西瓜瓣`（App 既有中文品牌就是西瓜瓣）；`西瓜瓣（OrangeChat）`→`西瓜瓣（WatermelonChat）`。**保留不改**：包名/applicationId、`me.rerere.orangechat*` 动作、`com.orangechat.localmoments`/`com.orangechat.plugin.*` 等已有插件 id、`orangeThemeId`/`orange_theme_id`/`orange-theme-previews`/`OrangeTheme*` 类名/`OrangeChatBackgroundTokens`、User-Agent、DB/备份/同步内部键、外链、资源文件名 `orangechat-guide.html`、旧文档中的历史哈希与旧 id 等内部标识。
+- 赞助：采用"完整删除赞助功能、保留通用启动次数统计"方案。`SettingAboutPage` 本来没有赞助板块；实际赞助入口是 `SettingPage` 的「关于」分组里的"赞助"项 + 独立 `SettingDonatePage`，弹窗是 `SettingPage` 内联 `AlertDialog`（在打开设置页时按 `launchCount`/`sponsorAlertDismissedAt` 触发，不是独立启动 Activity）。`launchCount` 仍被统计页"应用启动次数"使用，保留；仅删 `sponsorAlertDismissedAt` 与赞助相关全部 UI/API/资源。
+- 插件/MCP：按与历史修复 `840c09a`(localTools)、`41d9afb`(workspace) 相同的语义 —— **把 MCP 选择、Skills、模式注入、世界书从会话请求快照中移出，始终跟随实时助手**；`ConversationConfig` 仅保留真正的每会话请求参数（模型/思考/温度/上下文/搜索/流式/自定义头体等）。旧会话 JSON 里的旧键由 `ignoreUnknownKeys` 忽略，无需迁移。
+
+### 11.2 主要改动文件
+
+**工具配置即时生效**
+- `data/model/ConversationConfig.kt`：删除 `mcpServers`/`enabledSkills`/`modeInjectionIds`/`lorebookIds` 字段与 `withAssistant`/`withAssistantEdit`/`Assistant.withConversation` 中对应快照/覆盖；`workspaceId` 保留为 legacy 字段但不快照、不覆盖。
+- `ui/pages/chat/ChatVM.kt`：仅更新注释（`withAssistant` 不再含能力开关 → 这些编辑自然进入 `settingsStore` 的助手对象；纯 MCP/Skills 切换不再写会话 config，而是立即对所有该助手会话生效）。
+- `ui/pages/chat/ConversationSettingsDialog.kt`：文案改为"模型、思考与搜索可在输入栏按会话选择；MCP、技能、模式注入、世界书与工作区跟随助手设置…"。
+- 未改 `ChatToolBuilder`/`McpManager`/`PluginToolProvider`/`ChatMessageCompletionRunner` 的生产逻辑：它们本来就每次请求实时读取 `assistant.mcpServers`、`assistant.enabledSkills`、`settings.mcpServers`、`pluginManager.plugins.value`；唯一障碍是 overlay 给了旧快照。
+- 既有每会话覆盖（模型、推理强度、温度/TopP/maxTokens、上下文限制、流式、自定义头/体、联网搜索/搜索服务/内置搜索）保持原样；角色/记忆/头像/本地工具/工作区/插件仍跟随助手实时值。
+
+**赞助移除**
+- `ui/pages/setting/SettingPage.kt`：删除 100 次赞助 `AlertDialog` 触发块、删除「关于」分组中的赞助 item，清理 `AlertDialog`/`Button`/`InLove` 未用导入。
+- 删除文件：`ui/pages/setting/SettingDonatePage.kt`（含赞助方式卡、kofi/afdian 图、GitHub/项目主页按钮、赞助用户列表）、`data/api/SponsorAPI.kt`、`data/model/Sponsor.kt`、`res/drawable/kofi.webp`、`res/drawable/afdian.xml`、`docs/donate.png`。
+- `AppScreens.kt` `SettingDonate`、`AppNavEntries.kt` 路由/导入、`di/DataSourceModule.kt` `SponsorAPI` 单例：删除。
+- `SettingsModels.kt`：删 `sponsorAlertDismissedAt`（保留 `launchCount`）；`PreferencesStore.kt`：删 `SPONSOR_ALERT_DISMISSED_AT` key/读/写；`ui/pages/debug/DebugPage.kt`：删 `sponsorAlertDismissedAt` 调试编辑器。
+- 6 个 locale 的 `strings.xml` 各删除 11 个赞助/弹窗专用 key（`donate_page_*`、`setting_page_donate*`、`setting_page_sponsor_alert_*`）。
+- `SettingAboutPage.kt` 未改（本来无赞助内容；网站/GitHub/文档/反馈/许可/上游声明保留）。
+
+**品牌更名**
+- 新主题系统：`OrangeThemeSpec.kt`（DEFAULT_THEME_ID）、`OrangeThemeZipReader.kt`（FORMAT_NAME+LEGACY_FORMAT_NAME、错误文案）、`OrangeThemeManager.kt`（兼容文案）、`OrangeThemeDefaults.kt`（默认作者）、`OrangeThemeImportSection.kt`（标题/说明/插件 id）。
+- 插件 `plugins/theme-manager/**`：id→`com.watermelonchat.theme.manager`、version→1.1.0、author 深屿、description/README/UI 文案、eyebrow→`WATERMELONCHAT THEME`、预览顶栏 `西瓜瓣`；`tools/build_theme_manager_plugin.py` 同步。
+- 生成器：`tools/build_demo_theme_packages.py`（默认输出 `release/watermelonchat-themes/`、新 id/作者/format/license、预览文字/水印）、`tools/build_theme_from_image.py`（新 format、保留 id `watermelonchat.default`、默认作者 深屿、文案/海报标签/帮助）。
+- App 用户可见文本：3 个 `strings.xml` 的 `西瓜瓣（OrangeChat）`→`西瓜瓣（WatermelonChat）`（user agreement / disclaimer 共 6 处）；`OrangeThemeImportSection`、主题读取错误文案、`SetupRecoveryDiagnostics`/`StartupRecoveryScreen` 剪贴板标签、`CodexOAuthManager` 登录失败页、`Mermaid` 导出水印、`VisualChatImageExport` 导出页脚、`ChatChartCard` 导出文件名、`AppLockTool` 工具描述、`BackupDatabasePreflight`/`ChatHistoryArchive` 的旧中文品牌 `橘瓣`→`西瓜瓣`。
+- 资源目录：`release/orangechat-themes/` → `release/watermelonchat-themes/`（git mv），重新生成 2 个演示 ZIP + previews；`release/theme-manager-plugin/` 重新生成 `theme-manager-1.1.0.zip`（删除 1.0.2）；最终 APK 改名 `WatermelonChat-2.2.11-theme-videoCoexist-arm64-v8a.apk`（重新构建，非仅改名）。
+- 测试：`OrangeThemeZipReaderTest`（新 format/保留 id/旧 format 兼容/ID）、`OrangeThemeManagerTest`、`OrangeThemeDemoPackagesTest`（新路径/新哈希/作者）、`ConversationConfigTest`（新语义+新回归）、`ConversationConfigPersistenceTest`、`GongduRequestModelTest`。
+
+### 11.3 实际请求工具列表真机验证（非 Mock；R5 诊断版 APK `e7467ca0…`，临时在 `RequestLoggingInterceptor` 解析真实出站 HTTP `tools` 数组 + `ChatMessageCompletionRunner` 打请求时输入；验证后已移除日志并重建正式版）
+
+设备 OPPO PKZ110 / Android 16；真实 provider `api.deepseek.com/v1/chat/completions`（deepseek-flash，工具能力开启）；同一 **已绑定** 的新会话（先发一条消息使 `conversation.config` 生成），全程**未点「会话设置 → 恢复助手默认」**：
+
+| 步骤 | 操作（位置） | assistant.mcpServers / 启用插件 | 实际 HTTP 请求 `tools` 数组 |
+| --- | --- | --- | --- |
+| 基线 | 新会话首条消息 | MCP：机吧♡(2bad5fee)、ombre brain-shenyu(7b19baf0)、心潮(583dd047)；插件 4 个有工具：薄荷绘图·看图版(3)、存钱罐(7)、机机抽卡♡(8)、水印工坊(2) | **141** 个：44 个 `mcp_*`（c729…18 + 9002…18 + b572…8）、20 个 `plg_*`（含 `plg_275e…_watermark_help/result`）、其余内置 + `write_files`；builder=140（HTTP 阶段 +write_files） |
+| MCP 关闭 | **助手设置 → 深屿 → MCP** 关掉「机吧♡」 | assistantMcp 变为 2 个（7b19…,583d…） | **133**（builder 132）：`mcp_b572…` 的 **8 个工具消失**；c729 18 + 9002 18；`plg_*` 仍 20 |
+| MCP 开启（此前关闭的 server） | 同一页打开「囚禁」（49a21798，原为 OFF） | assistantMcp = 7b19…,583d…,49a2… | **135**（builder 134）：新增 `mcp_a549a069c9303a48_captivity_simulator`、`…_reference`（2 个）；c729 18 + 9002 18；`plg_*` 仍 20 |
+| 恢复 MCP | 同一页重新开「机吧♡」、关「囚禁」 | assistantMcp 恢复原 3 个 | **141**：c729 18 + b572 8 + 9002 18；无 a549 工具 → 与原状态一致 |
+| 插件关闭 | **设置 → 插件管理 → 文件夹 1** 关掉「水印工坊」 | 插件统计不再含 水印工坊（其余 3 个有工具插件仍启用） | **139**（builder 138）：`plg_*` 20→**18**，`plg_275e…_watermark_help/result` **消失**；MCP 44 个不变 |
+| 插件重新开启 | 同页重新打开「水印工坊」 | 插件统计重新含 水印工坊 | **141**：`plg_*` 回到 **20**，两个 watermark 工具重新出现；MCP 不变 |
+
+- 原始证据（`D:\DSH-Work\rt\`）：`toolaudit-1.txt`（基线）、`toolaudit-m1.txt`（MCP 关）、`toolaudit-m2.txt`（MCP 开）、`toolaudit-m3.txt`（MCP 恢复）、`toolaudit-m4.txt`（插件关）、`toolaudit-m5.txt`（插件开）；对应截图 `30-mcp-assistant.png`（原开关状态）、`32-mcp-qiujin-on.png`（机吧♡ OFF / 囚禁 ON）、`33-mcp-restored.png`、`34-plugin-list.png`、`35-plugin-watermark-off.png`、`36-plugin-watermark-on.png`。
+- **结论**：MCP（助手级选择）在已绑定会话的下一轮请求中即时生效（关→消失，开→出现，恢复→一致）；第三方 JS 插件的开关链路本来就是实时读取（静态分析确认），真机同一会话也确认下一轮 `plg_*` 工具随之增删。**不需要**"恢复助手默认"。`assistantMcp`/`settings.mcpServers`/`assistant.enabledSkills` 均为实时值；每会话的模型/温度等覆盖未受影响。
+- 测试完已把所有开关恢复原状（MCP 3 个 server、水印工坊重新启用）；测试消息仅发在「新聊天」新会话（约 6 条短消息），未改其他已有会话/模型配置；其他插件未改动。
+- 副作用（如实说明）：移除 4 个能力字段的快照后，**同一助手的所有会话共享助手的 MCP/Skills/模式注入/世界书开关**；在聊天输入栏切换这些开关会同时影响该助手的其它会话（不再只影响当前会话）。模型/温度/上下文/搜索/自定义头体等每会话参数仍然独立。该语义与上游 RikkaHub / `localTools` / `workspace` 一致；如以后需要"默认继承+显式每会话覆盖"，需另加 override 标记（R5 未做）。
+
+### 11.4 自动化测试与最终产物
+
+- 测试（R5 最终源码，无诊断日志）：`build/test-r5-full.log` 共 **144/144 通过**（Orange 主题 44：19 reader + 2 reset + 16 manager + 4 typography + 2 demo + 1 Koin；`AssistantBackgroundUsabilityTest` 2；`ConversationConfigTest` 19；`ConversationConfigPersistenceTest` 7；`GongduRequestModelTest` 5；`AssistantSettingsEditsTest` 10；`ConversationSettingsDialogTest` 3；`ConversationSettingsEditTest` 4；`StrictJsonTest` 25；`ThemePackageReaderTest` 25）；另 `build/test-r5-legacy.log` **31/31 通过**（PackageThemeColors 9 + PackageThemeSurface 5 + WebThemeTokens 8 + PagedChatImageExport 9）。合计 **175/175**。
+  - 新增/调整的回归：`mcpAndSkillTogglesFollowLiveAssistantInAlreadyBoundConversations`、`legacyConfigWithStoredMcpAndSkillsIsIgnoredAndFollowsLiveAssistant`、`assistantCapabilityToggleFromChatInputPersistsToAssistantNotConversationSnapshot`；`legacy orangechat-theme format is still accepted`；演示主题新哈希+作者断言。
+- 插件：`release/theme-manager-plugin/theme-manager-1.1.0.zip`，**17,574 B**，SHA-256 `5966f939c2b23aef0ce701fdb507eecb4d04ee19d379f1d8f7375bc3801b9e17`；`build_theme_manager_plugin.py` AUDIT OK；id `com.watermelonchat.theme.manager`；旧 `theme-manager-1.0.2.zip` 已删除。
+- 演示主题（`release/watermelonchat-themes/`）：`sunset-citrus-1.0.0.zip` **4,687,982 B** / `a40a29041bbc8d6f61517fc2d99e18b6a5961b85e5d5fd168a0e14f408b486c7`（id `com.watermelonchat.demo.sunset`，作者深屿）；`mint-morning-1.0.0.zip` **156,510 B** / `b6ffccf1398a57e7b7c538ff725fa92c742b746c3e02cb16fc5fd29b956e40ca`（id `com.watermelonchat.demo.mint`，作者馨馨）；重新生成后 `OrangeThemeDemoPackagesTest` 通过。
+- 最终 APK：`release/WatermelonChat-2.2.11-theme-videoCoexist-arm64-v8a.apk`，**60,965,346 B**，SHA-256 `e6afb51365770bba5249eee44b80ec30c4fe2f49e92cdb40ef0f4bb786631f6d`（无诊断日志；`build/assemble-videocoexist-r5final2.log` `BUILD SUCCESSFUL in 5m 15s`；`adb install -r` → **Success**，`lastUpdateTime=2026-12-16 13:27:20`，`versionCode 167` / `versionName 2.2.11`）。旧 `OrangeChat-…apk` 已改名覆盖为本次重新构建的产物，并非仅重命名旧文件。
+- **升级/迁移说明（重要，已在真机完成）**：因主题 id / 插件 id 变更，设备上已安装的旧 id 主题与旧插件不会被新代码自动引用/升级（旧 `orangechat-theme` 格式仍可读取，不会崩溃/丢数据）；新包使用 `com.watermelonchat.demo.*` 与 `com.watermelonchat.theme.manager`。R5 最终版真机上已按迁移步骤完成：导入新插件 1.1.0 → 删除旧插件 1.0.2 → 导入并应用新 id 落日橘光（深屿，`com.watermelonchat.demo.sunset`）→ 导入新 id 薄荷晨露（馨馨，`com.watermelonchat.demo.mint`，仅安装未切换）→ 删除旧 `com.orangechat.demo.sunset` / `com.orangechat.demo.mint`。详见 §11.7。`/sdcard/Download/` 现有且仅有 3 个新包：`sunset-citrus-1.0.0.zip`、`mint-morning-1.0.0.zip`、`theme-manager-1.1.0.zip`（旧 1.0.x 插件 ZIP 与临时副本已移除）。
+
+### 11.5 R5 代码审核（独立只读审查 + 修复一轮）
+
+对 `9c4ba82` → R5 工作区做了独立 read-only 审查（scope：主题/插件 id 更名、全局显示文本、赞助删除、ConversationConfig/MCP/Skills/插件工具链路、测试与产物），结论：**无 P0/P1 阻断缺陷**。确认问题与处置：
+
+1. **[P2 · 产品语义，已确认并文档化] 聊天输入栏的 MCP / 技能 / 模式注入 / 世界书开关现在是助手级全局**：移除快照后，在某个会话的输入栏切换会影响同一助手的其它会话（不再只影响当前会话）；旧行为是每个会话独立快照（这也是"必须恢复助手默认才生效"的根源）。本 R5 采纳与上游 RikkaHub / `localTools` / `workspace` 一致的"助手级实时"语义，已在对话设置文案、验收 §11.3/§11.6、release README 明确告知；保留的每会话覆盖仅限模型/思考/温度/上下文/搜索/自定义头体等请求参数。若需"默认继承 + 显式每会话 override"需另做 override 标记（不在 R5 范围）。
+2. **[P3 · 已修] 恢复助手默认确认文案仍承诺"工具"会重置**：R5 后 reset 只清会话请求参数，不改变工具/MCP/Skills；已改为"重新继承助手的模型与请求设置（MCP、技能、模式注入、世界书与工作区始终跟随助手设置，不受影响）"。
+3. **[P3 · 已补测试] 输入栏能力切换的合并路径缺少"会话有模型/温度覆盖"场景**：新增 `assistantCapabilityToggleFromChatInputWorksWhenConversationOverridesRequestFields` —— 构造会话已覆盖 `chatModelId=second`、`temperature=0.9`，模拟 `ChatVM.updateAssistant` 的 `requestFields` 剥离/合并，断言助手能力更新、助手存储的请求字段不被会话快照污染、会话覆盖保留、下一轮解析到新 MCP/Skills + 原覆盖值；真实 `ChatVM`/回调未单独仪器测试，但真机已通过助手设置页路径验证（Chat 输入栏 MCP 走同一 `updateAssistant` 合并逻辑）。
+4. **[P3 · 已补测试] 旧 `orangechat-theme` 的兼容只测了 ZIP 读取**：新增 `installed directory with legacy orangechat-theme format still loads`（`readInstalledDirectory` 直接读旧格式目录）。
+5. **[P3 · 已修] 生成器允许新包 id 含 orangechat**：`build_theme_from_image.py` 现在拒绝新 id 含 `orangechat`（提示改用 watermelonchat）；读取端仍接受旧 id（为兼容已安装/旧 ZIP），不强制拒绝旧 id。
+6. **[P3 · 交付] 新插件 ZIP 曾为未跟踪文件**：提交时 `git add -A release/theme-manager-plugin` 确保 `theme-manager-1.1.0.zip` 入库、旧 1.0.2 删除。
+7. **[P3 · 保留/说明] 旧 v1 主题工具/模板（`me.orangechat.theme.*`）与其它已有插件/网站/Cloud Functions 的旧品牌**：按"新做主题系统更名 + 只改 App 用户可见文本 + 不动其它插件/内部标识"的范围保持原样；已在 §11.6 说明。
+8. 审查复核通过项：赞助相关代码/资源/路由/字符串全部移除且 `launchCount` 仅剩统计用途；删除的 4 个 ConversationConfig 字段无残留消费者，旧 JSON 由 `ignoreUnknownKeys` 兼容；主题/插件 ZIP 哈希、预览图、format、保留 id、旧格式兼容、作者/ID 断言与文档一致；无旧的用户可见 `OrangeChat/橘瓣/橙瓣` 残留（内部标识/链接除外）。
+
+R5 最终提交仅在本地，**未推送 GitHub**（用户明确要求先不推）。
+
+### 11.6 已知边界 / 未做项
+
+- 主题/插件 id 更名不做自动迁移（见 §11.4）；旧已装主题/旧插件保留在设备上，由用户重新导入新包后手动删除旧项。
+- 非显示标识保持原样：包名/applicationId、`me.rerere.orangechat` 系 action、其它已有插件 id（`com.orangechat.localmoments` 等）、`orangeThemeId`、`orange_theme_id`、`orange-theme-previews`、`OrangeTheme*` 类名、`OrangeChatBackgroundTokens`、User-Agent、DB/备份归档/同步内部键、外部链接、旧归档/自动备份文件名前缀、旧 v1 主题包 id `me.orangechat.theme.*`、其它插件与网站/Cloud Functions 的旧品牌；这些属内部标识/外链/已有插件，按需求不改。若用户希望连它们一起改，需要单独迁移方案。
+- 赞助只有一个"关于"分组入口与一个独立赞助页；二者及弹窗触发、状态、API、图/文案/路由全部删除；`launchCount` 仍保留用于统计页"应用启动次数"（若也要移除属另一项统计功能变更）。
+- 未审查/未跑全仓全部测试（只跑上述 173 项相关测试）；未验证其它第三方插件（薄荷绘图、存钱罐、机机抽卡）开关，但链路与已验证的 `水印工坊` 相同；MCP 仅验证了 2 个 server 的开关（机吧♡ / 囚禁），其余 server 同样走统一过滤逻辑。
+- 未涉及：旧版 v1 主题包、网站/CI 文件名、其他插件作者元数据中的 `OrangeChat`（如 `本机朋友圈 v1.0.2 · OrangeChat`，属已有插件 manifest，未修改它以免影响其它插件）。
+
+### 11.7 最终版真机冒烟 + 迁移完成记录（2026-12-16 13:27–13:38）
+
+- **安装/启动**：最终干净版 `e6afb513…`（60,965,346 B）`adb install -r` → `Success`（`lastUpdateTime=2026-12-16 13:27:20`，versionCode 167 / versionName 2.2.11）。冷启动进入「新聊天」，无 crash / `FATAL EXCEPTION`；新版启动后**旧已装 `orangechat-theme` 主题仍正常生效**（自定义主题管理页显示"当前生效：落日橘光（v1.0.0）"，聊天背景仍为新版落日主题）→ 旧格式/旧 id 安装目录的原位兼容在真机确认。
+- **赞助移除（最终版真机）**：设置 → 底部「关于」分组只剩 关于 / 使用文档 / 请求日志 / 安全审计日志 / 分享，**无赞助入口**；关于页只有 关于本APP / 检查更新 / 系统 / 官网 / 问题反馈 / 许可 / 上游声明 / 免责声明，**无赞助、捐赠、Donate、爱发电、Ko-fi 等任何内容**；多次打开设置页未出现「已点击超过 100 次」赞助弹窗（触发代码已删）。截图 `37-r5-settings-about.png`、`38-r5-about-page.png`、`39-r5-about-bottom.png`。
+- **新主题卡片**：设置 → 显示设置 → 主题外观 → 自定义主题管理 → 顶部「WatermelonChat 主题包（新版 ZIP）」+「导入 WatermelonChatTheme.zip…」新文案；旧落日橘光当前生效正常。截图 `40-r5-theme-card.png`、`41-r5-theme-new-card.png`。
+- **插件迁移**：在 设置 → 插件管理 → 导入 选择 `theme-manager-1.1.0.zip`；确认框显示 主题管理 / 版本 1.1.0 / 作者 深屿 / 描述含 `WatermelonChatTheme.zip`；安装成功（toast「插件导入成功」），新插件目录 `.../files/plugins/com.watermelonchat.theme.manager`；在文件夹 1 中删除旧「主题管理 1.0.2（OrangeChat）」；新插件详情页「管理页面」可打开页面：eyebrow `WATERMELONCHAT THEME`、预览顶栏「西瓜瓣」、说明 `WatermelonChatTheme.zip`、无旧品牌；`本机朋友圈 v1.0.2 · OrangeChat` 属其它已有插件，未改。截图 `42`、`44`、`46`。
+- **新主题导入/应用**：用新插件「导入 ZIP 主题」导入新落日 ZIP → 预览头部「作者 深屿」→ 滚动到底「应用此主题」→ 确认「应用主题『落日橘光』？」→ 应用；当前生效卡片变为 `作者：深屿 · 主题 id：com.watermelonchat.demo.sunset`，新卡片标「当前使用」，预览/背景/字体生效。再导入新薄荷 ZIP → 预览头部「作者 馨馨」→ 滚动到底「返回列表」（不切换当前主题）→ 已安装主题含新薄荷 `com.watermelonchat.demo.mint`。随后删除旧 `com.orangechat.demo.sunset` / `com.orangechat.demo.mint`，已安装列表最终为 **2 个新 id 主题**（新落日当前生效 + 新薄荷），旧主题全部移除；当前聊天页显示新落日主题。截图 `52`–`56`、`58`、`61`–`66`。
+- **文件选择器备注**：ColorOS 文件选择器对同一路径历史副本会显示多个同名/`(1)` 旧条目（MediaStore 缓存；磁盘实际只有新包）。为可靠选中新包，导入时临时使用唯一文件名副本（`watermelonchat-sunset-1.0.0.zip` / `watermelonchat-mint-1.0.0.zip`）；迁移完成后已从 Download 删除临时副本。普通导入如遇同名列，按修改时间/大小确认为 4,687,982 B / 156,510 B 的新包即可。
+- **最终设备状态**：最终 APK 已安装；新插件 1.1.0 启用（旧 1.0.2 已删）；新 id 落日橘光当前生效（旧主题已删）；新 id 薄荷晨露已安装；MCP 选择恢复原 3 个 server；所有带工具插件恢复启用（水印工坊已重开）；其它插件未动。测试短消息发在新建的「新聊天」会话中（可在聊天历史删除），未修改既有会话/模型配置。当前前台回到主聊天页（新落日主题）。

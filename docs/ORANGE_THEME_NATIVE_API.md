@@ -1,6 +1,6 @@
-# OrangeChatTheme v2 — 原生主题接口、插件桥接与安全模型
+# WatermelonChatTheme v2 — 原生主题接口、插件桥接与安全模型
 
-> 适用版本：OrangeChat 2.2.11+（`fix/review-2.2.11` → `feat/native-theme-system`）
+> 适用版本：WatermelonChat 2.2.11+（`fix/review-2.2.11` → `feat/native-theme-system`）
 > 主题包格式：[ORANGE_THEME_SPEC.md](ORANGE_THEME_SPEC.md)
 > 实现位置：`app/src/main/java/me/rerere/rikkahub/theme/orange/`、`plugin/webview/ThemeWebBridge.kt`、`plugin/webview/PluginWebViewClient.kt`、`ui/pages/setting/OrangeThemeImportSection.kt`
 
@@ -44,7 +44,7 @@
 ```
 filesDir/
   themes/
-    com.orangechat.demo.sunset/         # 隔离目录 = themeId
+    com.watermelonchat.demo.sunset/         # 隔离目录 = themeId
       manifest.json                     # 原始清单（校验过）
       theme.json                        # 原始 token
       preview.png
@@ -72,7 +72,7 @@ cacheDir/
 
 **恢复默认（`restoreDefault`）**：`orangeThemeId=null`、`themeId=PresetThemes[0].id`（樱花）、`dynamicColor=true`、外观覆盖重置（16 项）。
 
-**删除（`deleteTheme`）**：`orangechat.default` → `forbidden`；目录不存在 → `not_found`；若为当前生效主题 → 先 `restoreDefault()` 再删目录；成功后 `refreshRegistry()`。
+**删除（`deleteTheme`）**：`watermelonchat.default` → `forbidden`；目录不存在 → `not_found`；若为当前生效主题 → 先 `restoreDefault()` 再删目录；成功后 `refreshRegistry()`。
 
 **损坏恢复**：`refreshRegistry` 对每个目录 `runCatching { loadInstalled }`，坏目录跳过并记日志；若 `orangeThemeId` 指向的 id 不在成功加载列表 → `activeId=null`、`activeSpec=null`、`activeWarning="当前主题包“<id>”不存在或已损坏，已回退内置默认主题"`。不会自动修改 `orangeThemeId`；用户重新安装同 id 即可恢复，或 `apply` 会返回 `not_found` 让 UI 提示，`deleteTheme` 可清理坏目录（同时回退默认）。
 
@@ -235,9 +235,9 @@ window.__orangeThemeProgress(stage);   // "validating" | "extracting" | "install
 
 ```jsonc
 {
-  "id": "com.orangechat.demo.sunset", "name": "落日橘光", "author": "...", "version": "1.0.0",
+  "id": "com.watermelonchat.demo.sunset", "name": "落日橘光", "author": "...", "version": "1.0.0",
   "description": "...", "license": "...", "schemaVersion": 2, "appearance": "auto",
-  "compatible": true, "compatibilityMessage": "版本兼容：当前橙瓣 2.2.11",
+  "compatible": true, "compatibilityMessage": "版本兼容：当前西瓜瓣 2.2.11",
   "warnings": ["…"], "assetBase": "https://theme.invalid/installed/<id>/",   // 或 preview/<token>/
   "assets": { "preview": "…/preview.png", "mainFont": "…/fonts/x.ttf", "secondaryFont": null,
               "emptyState": "…", "emptyChat": null, "emptySearch": null, "loading": "…/loading.gif" },
@@ -283,10 +283,10 @@ window.__orangeThemeProgress(stage);   // "validating" | "extracting" | "install
 1. **设置 → 主题**（`SettingThemePage`）顶部新增 `OrangeThemeImportSection`：
    - 说明 + 当前 v2 生效主题名/版本（或损坏警告）；
    - **导入 ZIP 主题包**：SAF → `manager.importZip(uri)` → 成功后弹窗显示名称/版本/warnings → 「立即应用」（`manager.apply(id)`，默认清外观覆盖）或「稍后在主题管理中应用」；
-   - **打开主题管理**：`navController.navigate(Screen.PluginWebView("com.orangechat.theme.manager", "ui/index.html"))`；
+   - **打开主题管理**：`navController.navigate(Screen.PluginWebView("com.watermelonchat.theme.manager", "ui/index.html"))`；
    - **恢复原生默认主题**（当前有 v2 生效**或 `activeWarning` 非空**时显示；R4 修复失效主题无法一键清理的问题）。
    - 原有 v1 `ThemePackageImport`（"导入主题包" JSON/ZIP 声明式主题）保留在其下方；**选择旧预设/旧主题包/插件 Web UI 主题会自动清 `orangeThemeId` 退出 v2**（R4 修复），旧 v1 导入本身的解析/应用逻辑不变。
-2. **插件详情页**：`PluginWebViewPage` 按 `customPageWebView.entry` 加载 `ui/index.html`；插件 manifest `customPageWebView` 已声明；在插件管理导入 `theme-manager-1.0.2.zip` 并启用即可。
+2. **插件详情页**：`PluginWebViewPage` 按 `customPageWebView.entry` 加载 `ui/index.html`；插件 manifest `customPageWebView` 已声明；在插件管理导入 `theme-manager-1.1.0.zip` 并启用即可。
 3. **主题管理插件**（`plugins/theme-manager`）：已装列表（预览图/名称/作者/版本/简介/当前徽标/提示数）、导入进度与结果/warnings、仅预览 ZIP（不安装）、综合预览（浅/深切换、聊天气泡、思考链、工具调用、代码块、引用、特殊消息、背景、字体、空状态/加载插图）、应用/删除/恢复默认确认、刷新。1.0.2 修 R4 的取消进度/并发/浮层提示/`inside` 映射/emptyChat/emptySearch。
 4. **旧入口**：`SettingThemePage` 的 v1 导入、预设、自定义取色、`SettingDisplayThemePage` 原逻辑保留，但选中时会退出 v2（见上）。
 
@@ -319,7 +319,7 @@ window.__orangeThemeProgress(stage);   // "validating" | "extracting" | "install
 - `OrangeThemeDisplayResetTest`：16 项外观覆盖重置；头像框/背景图/模糊/透明度/字号/代码设置等保留；幂等。
 - `OrangeThemeManagerTest`（Robolectric SDK 28）：隔离目录安装且不自动应用、应用清覆盖并保留个性化、`resetDisplayOverrides=false`、恢复默认（樱花+动态取色）、同 id 原子更新与非法更新回滚、删除当前主题先回退、删除内置/不存在错误码、ZIP 预览仅 cache/素材按 token 供给/路径穿越拒绝/清理、损坏主题回退+警告、重启从磁盘恢复、非法包不落盘、字体缺失 warning+回退；R4 补：垃圾字体魔数 warning、`apply` 重新校验损坏磁盘、`registryLoaded`、未声明/未引用素材不供给、穿越 themeId 拒绝、中断 `.backup-*` 恢复与 `.staging-*` 清理。
 - `OrangeThemeTypographyTest`（纯 JVM，R4）：30 个样式（含 Emphasized）字体/scale、仅次字体与无字体 scale 语义。
-- `OrangeThemeDemoPackagesTest`（Robolectric SDK 28）：对 `release/orangechat-themes/` 的真实发布 ZIP 做 SHA-256 / 解析零 warning / 字体真实加载 / 管理器导入应用 / 素材 MIME 与路径安全 / 恢复默认清理的端到端校验。
+- `OrangeThemeDemoPackagesTest`（Robolectric SDK 28）：对 `release/watermelonchat-themes/` 的真实发布 ZIP 做 SHA-256 / 解析零 warning / 字体真实加载 / 管理器导入应用 / 素材 MIME 与路径安全 / 恢复默认清理的端到端校验。
 - `OrangeThemeKoinTest`（Robolectric SDK 28）：用 App 同款真实 Koin modules 解析 `SettingsStore`、`OrangeThemeSettings`、`OrangeThemeManager`；防止接口绑定缺失（真机首测崩溃 R1）回归。
 - `AssistantBackgroundUsabilityTest`（`ui/pages/chat/`，Robolectric SDK 28）：失效助手背景本地路径让位主题背景（真机 R3 回归）。
 

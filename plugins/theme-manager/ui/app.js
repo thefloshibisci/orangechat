@@ -66,7 +66,7 @@
   /* ---------- 原生桥接 ---------- */
   function themesBridge() {
     if (!window.OrangeBridge || !window.OrangeBridge.themes) {
-      throw new Error('当前宿主未提供主题管理接口（需要包含 OrangeChatTheme v2 支持的橙瓣版本）');
+      throw new Error('当前宿主未提供主题管理接口（需要包含 WatermelonChatTheme v2 支持的西瓜瓣版本）');
     }
     return window.OrangeBridge.themes;
   }
@@ -226,7 +226,7 @@
     if (state.busy) return;
     state.busy = true;
     clearNotice();
-    showProgress('请选择要预览的 OrangeChatTheme.zip（不会安装）…');
+    showProgress('请选择要预览的 WatermelonChatTheme.zip（不会安装）…');
     callBridge('previewZip').then(function (res) {
       state.busy = false;
       hideProgress();
@@ -668,7 +668,7 @@
     state.busy = true;
     clearNotice();
     $('btnImport').disabled = true;
-    showProgress('请选择 OrangeChatTheme.zip…');
+    showProgress('请选择 WatermelonChatTheme.zip…');
     callBridge('importZip').then(function (res) {
       if (!res || !res.ok) {
         hideProgress();

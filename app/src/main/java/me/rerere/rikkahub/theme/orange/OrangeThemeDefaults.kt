@@ -27,7 +27,7 @@ object OrangeThemeDefaults {
     fun defaultTheme(): OrangeThemeSpec = OrangeThemeSpec(
         id = OrangeThemeSpec.DEFAULT_THEME_ID,
         name = DEFAULT_NAME,
-        author = "OrangeChat",
+        author = "深屿",
         version = "1.0.0",
         description = "原生内置默认主题（Sakura 预设色板），不依赖任何主题包。",
         previewPath = null,

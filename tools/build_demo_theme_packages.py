@@ -1,18 +1,18 @@
-"""Build the two OrangeChatTheme v2 demo theme packages (self-drawn art + OFL fonts).
+"""Build the two WatermelonChatTheme v2 demo theme packages (self-drawn art + OFL fonts).
 
 Everything visual in the demo packages is generated here from scratch with Pillow:
 chat backgrounds, preview posters, empty-state illustrations and animated loading GIFs.
 The only third-party assets are the two ZCOOL fonts under SIL OFL 1.1 (licence texts
 are shipped next to the ZIPs in licenses/ and summarised in manifest.license).
 
-Output (default release/orangechat-themes/):
+Output (default release/watermelonchat-themes/):
   sunset-citrus-1.0.0.zip   # 落日橘光：完整示例（主/次字体、背景图、插图、加载 GIF、全套 token）
   mint-morning-1.0.0.zip    # 薄荷晨露：不带自定义字体的轻量示例（验证可选资源缺省回退）
   licenses/*.txt            # OFL 许可原文（字体文件本身在 ZIP 内 fonts/ 下）
   previews/*.png            # 各主题预览图副本（方便不进 ZIP 也能查看）
 Usage:
   python tools/build_demo_theme_packages.py
-  python tools/build_demo_theme_packages.py --out release/orangechat-themes
+  python tools/build_demo_theme_packages.py --out release/watermelonchat-themes
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / 'tools/theme-assets'
 FONTS = ASSETS / 'fonts'
 LICENSES = ASSETS / 'licenses'
-DEFAULT_OUT = ROOT / 'release/orangechat-themes'
+DEFAULT_OUT = ROOT / 'release/watermelonchat-themes'
 FIXED_DATE = (2026, 1, 1, 0, 0, 0)
 
 FONT_MAIN = FONTS / 'ZCOOLXiaoWei-Regular.ttf'
@@ -410,7 +410,7 @@ def draw_preview(theme: Dict[str, Any]) -> Image.Image:
     f_chat = ImageFont.truetype(str(FONT_MAIN), 22)
 
     # brand line
-    d.text((54, 46), 'ORANGECHAT THEME · v2', font=f_tiny, fill=sub)
+    d.text((54, 46), 'WATERMELONCHAT THEME · v2', font=f_tiny, fill=sub)
     d.text((52, 66), theme['name'], font=f_title, fill=ink)
     d.text((56, 152), theme['tagline'], font=f_sub, fill=accent)
 
@@ -433,7 +433,7 @@ def draw_preview(theme: Dict[str, Any]) -> Image.Image:
     d.rounded_rectangle([cx0, cy0, cx1, cy1], radius=36, fill=card + (250,), outline=border, width=2)
 
     # mock chat content
-    d.text((cx0 + 30, cy0 + 20), '橘瓣', font=f_sub, fill=ink)
+    d.text((cx0 + 30, cy0 + 20), '西瓜瓣', font=f_sub, fill=ink)
     d.text((cx1 - 126, cy0 + 24), '主题预览', font=f_tiny, fill=sub)
 
     # user bubble (right)
@@ -485,7 +485,7 @@ def draw_preview(theme: Dict[str, Any]) -> Image.Image:
     for c in palette_dark:
         d.rounded_rectangle([x, dy + 70, x + 52, dy + 106], radius=14, fill=hex_to_rgb(c), outline=(255, 255, 255, 30), width=1)
         x += 64
-    foot = 'OrangeChatTheme v2 · 自动跟随明暗'
+    foot = 'WatermelonChatTheme v2 · 自动跟随明暗'
     fw = d.textlength(foot, font=f_tiny)
     d.text((w - 54 - fw, dy + 84), foot, font=f_tiny, fill=hex_to_rgb(dk['onSurfaceVariant']))
     return img.convert('RGB')
@@ -585,14 +585,14 @@ def sunset_theme() -> Dict[str, Any]:
                            'alignment': 'bottom', 'opacity': 1.0, 'overlayColor': '#33000000', 'blurRadiusDp': 0},
     }
     return {
-        'id': 'com.orangechat.demo.sunset',
+        'id': 'com.watermelonchat.demo.sunset',
         'slug': 'sunset-citrus',
         'name': '落日橘光',
         'tagline': 'Sunset Citrus · 暖橘色的傍晚，刚好落在聊天里',
         'version': '1.0.0',
-        'author': 'OrangeChat Demo',
+        'author': '深屿',
         'description': '完整示例主题：暖橘渐变聊天背景、圆润气泡、琥珀色思考链、暖色代码高亮，主字体站酷小薇 + 次字体站酷快乐体；含空状态插图与加载动图。',
-        'license': 'Theme artwork & config: MIT (OrangeChat demo). Fonts: ZCOOL XiaoWei & ZCOOL KuaiLe, SIL Open Font License 1.1 (see licenses/).',
+        'license': 'Theme artwork & config: MIT (WatermelonChat demo). Fonts: ZCOOL XiaoWei & ZCOOL KuaiLe, SIL Open Font License 1.1 (see licenses/).',
         'appearance': 'auto',
         'tokens': {'light': light, 'dark': dark},
         'preview_bg': [(0.0, '#FFF3E5'), (0.55, '#FFE0C4'), (1.0, '#FFD0AE')],
@@ -694,14 +694,14 @@ def mint_theme() -> Dict[str, Any]:
                            'alignment': 'bottom', 'opacity': 1.0, 'overlayColor': '#33000000', 'blurRadiusDp': 0},
     }
     return {
-        'id': 'com.orangechat.demo.mint',
+        'id': 'com.watermelonchat.demo.mint',
         'slug': 'mint-morning',
         'name': '薄荷晨露',
         'tagline': 'Mint Morning · 清透的薄荷绿，像早晨第一口凉风',
         'version': '1.0.0',
-        'author': 'OrangeChat Demo',
+        'author': '馨馨',
         'description': '轻量示例主题：薄荷绿配色与留白气泡、柔和晨露背景与叶片插图；不携带自定义字体，验证字体为可选资源时的默认回退。',
-        'license': 'Theme artwork & config: MIT (OrangeChat demo). No bundled fonts (uses app default typography).',
+        'license': 'Theme artwork & config: MIT (WatermelonChat demo). No bundled fonts (uses app default typography).',
         'appearance': 'auto',
         'tokens': {'light': light, 'dark': dark},
         'preview_bg': [(0.0, '#F4FBF7'), (0.55, '#DDF3E8'), (1.0, '#C6EBDD')],
@@ -771,7 +771,7 @@ def build_theme_zip(theme: Dict[str, Any], out_dir: Path) -> Path:
 
     # manifest
     manifest = {
-        'format': 'orangechat-theme',
+        'format': 'watermelonchat-theme',
         'schemaVersion': 2,
         'id': theme['id'],
         'name': theme['name'],
@@ -821,7 +821,7 @@ def build_theme_zip(theme: Dict[str, Any], out_dir: Path) -> Path:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description='Build OrangeChatTheme v2 demo packages')
+    parser = argparse.ArgumentParser(description='Build WatermelonChatTheme v2 demo packages')
     parser.add_argument('--out', type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
     out_dir: Path = args.out

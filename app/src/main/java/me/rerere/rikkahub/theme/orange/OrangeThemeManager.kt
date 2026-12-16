@@ -288,7 +288,7 @@ class OrangeThemeManager(
                             stagingDir = staging.absolutePath,
                             source = "zip",
                             compatible = true,
-                            compatibilityMessage = "版本兼容：当前橙瓣 ${BuildConfig.VERSION_NAME}",
+                            compatibilityMessage = "版本兼容：当前西瓜瓣 ${BuildConfig.VERSION_NAME}",
                             warnings = spec.warnings,
                         )
                     } catch (error: Exception) {

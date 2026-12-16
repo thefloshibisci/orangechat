@@ -123,7 +123,7 @@ class OrangeThemeManagerTest {
     ).map(::File).firstOrNull { it.isFile }
 
     private fun themeZip(
-        id: String = "com.orangechat.managed.demo",
+        id: String = "com.watermelonchat.managed.demo",
         name: String = "Managed Demo",
         version: String = "1.0.0",
         lightPrimary: String = "#E56B2C",
@@ -150,7 +150,7 @@ class OrangeThemeManagerTest {
             }
             """{"path":"$path","type":"$type","role":"$role","bytes":${bytes.size},"sha256":"${sha256(bytes)}"}"""
         }
-        val manifest = """{"format":"orangechat-theme","schemaVersion":2,"id":"$id","name":"$name","version":"$version","author":"Tester","description":"managed test","license":"MIT","preview":"preview.png","compatibility":{"minAppVersion":"2.2.0","maxAppVersion":"2.99.99"},"resources":[$resources]}"""
+        val manifest = """{"format":"watermelonchat-theme","schemaVersion":2,"id":"$id","name":"$name","version":"$version","author":"Tester","description":"managed test","license":"MIT","preview":"preview.png","compatibility":{"minAppVersion":"2.2.0","maxAppVersion":"2.99.99"},"resources":[$resources]}"""
         val typography = if (fontFile != null) ""","typography":{"mainFont":"fonts/ZCOOLKuaiLe-Regular.ttf","scale":1.0}""" else ""
         val theme = themeOverride ?: """
         {
@@ -192,8 +192,8 @@ class OrangeThemeManagerTest {
     fun `import installs into isolated directory without activating or changing settings`() = runBlocking {
         val result = install(themeZip(withFont = true))
         assertTrue(result.message, result.ok)
-        assertEquals("com.orangechat.managed.demo", result.themeId)
-        val dir = File(themesDir(), "com.orangechat.managed.demo")
+        assertEquals("com.watermelonchat.managed.demo", result.themeId)
+        val dir = File(themesDir(), "com.watermelonchat.managed.demo")
         assertTrue(dir.isDirectory)
         assertTrue(File(dir, "manifest.json").isFile)
         assertTrue(File(dir, "theme.json").isFile)
@@ -204,7 +204,7 @@ class OrangeThemeManagerTest {
         // no staging/backup leftovers
         assertTrue(themesDir().listFiles()!!.none { it.name.startsWith(".") })
 
-        val state = awaitState { it.installed.any { theme -> theme.id == "com.orangechat.managed.demo" } }
+        val state = awaitState { it.installed.any { theme -> theme.id == "com.watermelonchat.managed.demo" } }
         assertTrue(state.registryLoaded)
         val summary = state.installed.single()
         assertEquals("Managed Demo", summary.name)
@@ -226,11 +226,11 @@ class OrangeThemeManagerTest {
     @Test
     fun `apply switches v2 theme resets appearance overrides and keeps personalization`() = runBlocking {
         install(themeZip(withFont = true))
-        val result = manager.apply("com.orangechat.managed.demo")
+        val result = manager.apply("com.watermelonchat.managed.demo")
         assertTrue(result.message, result.ok)
 
         val s = settings.settingsFlow.value
-        assertEquals("com.orangechat.managed.demo", s.orangeThemeId)
+        assertEquals("com.watermelonchat.managed.demo", s.orangeThemeId)
         assertFalse(s.dynamicColor)
         assertEquals("ocean", s.themeId)
         val d = s.displaySetting
@@ -263,8 +263,8 @@ class OrangeThemeManagerTest {
         assertTrue(d.showAssistantBubble)
         assertTrue(d.codeBlockAutoWrap)
 
-        val state = awaitState { it.activeSpec?.id == "com.orangechat.managed.demo" }
-        assertEquals("com.orangechat.managed.demo", state.activeId)
+        val state = awaitState { it.activeSpec?.id == "com.watermelonchat.managed.demo" }
+        assertEquals("com.watermelonchat.managed.demo", state.activeId)
         val spec = state.activeSpec!!
         assertEquals(Color(0xFFE56B2C), spec.light.scheme.primary)
         assertEquals(Color(0xFFFFB68F), spec.dark.scheme.primary)
@@ -279,7 +279,7 @@ class OrangeThemeManagerTest {
     @Test
     fun `apply missing theme fails and leaves settings untouched`() = runBlocking {
         val before = settings.settingsFlow.value
-        val result = manager.apply("com.orangechat.nope")
+        val result = manager.apply("com.watermelonchat.nope")
         assertFalse(result.ok)
         assertEquals("not_found", result.code)
         assertEquals(before, settings.settingsFlow.value)
@@ -289,10 +289,10 @@ class OrangeThemeManagerTest {
     @Test
     fun `apply with resetDisplayOverrides false keeps user overrides`() = runBlocking {
         install(themeZip())
-        val result = manager.apply("com.orangechat.managed.demo", resetDisplayOverrides = false)
+        val result = manager.apply("com.watermelonchat.managed.demo", resetDisplayOverrides = false)
         assertTrue(result.message, result.ok)
         val s = settings.settingsFlow.value
-        assertEquals("com.orangechat.managed.demo", s.orangeThemeId)
+        assertEquals("com.watermelonchat.managed.demo", s.orangeThemeId)
         assertFalse(s.dynamicColor)
         assertEquals(0xFF444444, s.displaySetting.userBubbleColor)
         assertEquals(4f, s.displaySetting.bubbleCornerRadius)
@@ -302,7 +302,7 @@ class OrangeThemeManagerTest {
     @Test
     fun `restoreDefault returns to builtin default preset dynamic color and clears overrides`() = runBlocking {
         install(themeZip())
-        manager.apply("com.orangechat.managed.demo")
+        manager.apply("com.watermelonchat.managed.demo")
         assertNotNull(settings.settingsFlow.value.orangeThemeId)
 
         val restored = manager.restoreDefault()
@@ -325,7 +325,7 @@ class OrangeThemeManagerTest {
     @Test
     fun `updating same id replaces theme and invalid update preserves previous install`() = runBlocking {
         install(themeZip(version = "1.0.0", name = "Managed Demo", lightPrimary = "#E56B2C"))
-        manager.apply("com.orangechat.managed.demo")
+        manager.apply("com.watermelonchat.managed.demo")
         awaitState { it.activeSpec?.version == "1.0.0" }
 
         val updated = install(themeZip(version = "2.0.0", name = "Managed Demo v2", lightPrimary = "#116699"))
@@ -334,13 +334,13 @@ class OrangeThemeManagerTest {
         assertEquals(1, state.installed.size)
         assertEquals("Managed Demo v2", state.installed.single().name)
         assertEquals(Color(0xFF116699), state.activeSpec!!.light.scheme.primary)
-        assertEquals("com.orangechat.managed.demo", settings.settingsFlow.value.orangeThemeId)
+        assertEquals("com.watermelonchat.managed.demo", settings.settingsFlow.value.orangeThemeId)
         assertTrue(themesDir().listFiles()!!.none { it.name.startsWith(".") })
 
         // invalid update for the same id must not damage the active version
         val badZip = File(temp.root, "bad-update.zip")
         ZipOutputStream(FileOutputStream(badZip)).use { out ->
-            out.putNextEntry(ZipEntry("manifest.json")); out.write("""{"format":"orangechat-theme","schemaVersion":2,"id":"com.orangechat.managed.demo","name":"Broken","version":"3.0.0","resources":[]}""".toByteArray()); out.closeEntry()
+            out.putNextEntry(ZipEntry("manifest.json")); out.write("""{"format":"watermelonchat-theme","schemaVersion":2,"id":"com.watermelonchat.managed.demo","name":"Broken","version":"3.0.0","resources":[]}""".toByteArray()); out.closeEntry()
             out.putNextEntry(ZipEntry("theme.json")); out.write("{not valid".toByteArray()); out.closeEntry()
         }
         val bad = install(badZip)
@@ -348,26 +348,26 @@ class OrangeThemeManagerTest {
         assertEquals("invalid_package", bad.code)
         val still = awaitState { it.activeSpec?.version == "2.0.0" }
         assertEquals(Color(0xFF116699), still.activeSpec!!.light.scheme.primary)
-        assertTrue(File(themesDir(), "com.orangechat.managed.demo/theme.json").isFile)
+        assertTrue(File(themesDir(), "com.watermelonchat.managed.demo/theme.json").isFile)
         assertTrue(themesDir().listFiles()!!.none { it.name.startsWith(".") })
     }
 
     @Test
     fun `delete active theme falls back to default first and removes only its directory`() = runBlocking {
-        install(themeZip(id = "com.orangechat.theme.a", name = "A"))
-        install(themeZip(id = "com.orangechat.theme.b", name = "B"))
-        manager.apply("com.orangechat.theme.a")
-        awaitState { it.activeId == "com.orangechat.theme.a" }
+        install(themeZip(id = "com.watermelonchat.theme.a", name = "A"))
+        install(themeZip(id = "com.watermelonchat.theme.b", name = "B"))
+        manager.apply("com.watermelonchat.theme.a")
+        awaitState { it.activeId == "com.watermelonchat.theme.a" }
 
-        val deleteInactive = manager.deleteTheme("com.orangechat.theme.b")
+        val deleteInactive = manager.deleteTheme("com.watermelonchat.theme.b")
         assertTrue(deleteInactive.ok)
-        assertFalse(File(themesDir(), "com.orangechat.theme.b").exists())
-        assertEquals("com.orangechat.theme.a", settings.settingsFlow.value.orangeThemeId)
-        awaitState { it.installed.size == 1 && it.activeId == "com.orangechat.theme.a" }
+        assertFalse(File(themesDir(), "com.watermelonchat.theme.b").exists())
+        assertEquals("com.watermelonchat.theme.a", settings.settingsFlow.value.orangeThemeId)
+        awaitState { it.installed.size == 1 && it.activeId == "com.watermelonchat.theme.a" }
 
-        val deleteActive = manager.deleteTheme("com.orangechat.theme.a")
+        val deleteActive = manager.deleteTheme("com.watermelonchat.theme.a")
         assertTrue(deleteActive.message, deleteActive.ok)
-        assertFalse(File(themesDir(), "com.orangechat.theme.a").exists())
+        assertFalse(File(themesDir(), "com.watermelonchat.theme.a").exists())
         val s = settings.settingsFlow.value
         assertNull(s.orangeThemeId)
         assertEquals(PresetThemes[0].id, s.themeId)
@@ -378,29 +378,29 @@ class OrangeThemeManagerTest {
         val builtIn = manager.deleteTheme(OrangeThemeSpec.DEFAULT_THEME_ID)
         assertFalse(builtIn.ok)
         assertEquals("forbidden", builtIn.code)
-        val missing = manager.deleteTheme("com.orangechat.unknown")
+        val missing = manager.deleteTheme("com.watermelonchat.unknown")
         assertFalse(missing.ok)
         assertEquals("not_found", missing.code)
     }
 
     @Test
     fun `preview zip stages only in cache never installs and serves assets by token`() = runBlocking {
-        install(themeZip(id = "com.orangechat.theme.active", name = "Active"))
-        manager.apply("com.orangechat.theme.active")
-        awaitState { it.activeId == "com.orangechat.theme.active" }
+        install(themeZip(id = "com.watermelonchat.theme.active", name = "Active"))
+        manager.apply("com.watermelonchat.theme.active")
+        awaitState { it.activeId == "com.watermelonchat.theme.active" }
 
-        val zip = themeZip(id = "com.orangechat.theme.previewed", name = "Previewed")
+        val zip = themeZip(id = "com.watermelonchat.theme.previewed", name = "Previewed")
         val preview = manager.previewZip(Uri.fromFile(zip)).getOrThrow()
         assertEquals("zip", preview.source)
         assertTrue(preview.compatible)
-        assertEquals("com.orangechat.theme.previewed", preview.theme.id)
+        assertEquals("com.watermelonchat.theme.previewed", preview.theme.id)
         assertEquals("Previewed", preview.theme.name)
         val staged = File(preview.stagingDir!!)
         assertTrue(staged.isDirectory)
         assertTrue(staged.canonicalPath.startsWith(File(context.cacheDir, "orange-theme-previews").canonicalPath))
-        assertFalse(File(themesDir(), "com.orangechat.theme.previewed").exists())
-        assertEquals("com.orangechat.theme.active", settings.settingsFlow.value.orangeThemeId)
-        assertEquals("com.orangechat.theme.active", manager.state.value.activeId)
+        assertFalse(File(themesDir(), "com.watermelonchat.theme.previewed").exists())
+        assertEquals("com.watermelonchat.theme.active", settings.settingsFlow.value.orangeThemeId)
+        assertEquals("com.watermelonchat.theme.active", manager.state.value.activeId)
         assertEquals(1, manager.state.value.installed.size)
 
         val token = manager.latestPreviewToken()
@@ -421,13 +421,13 @@ class OrangeThemeManagerTest {
         assertNull(manager.assetForPreview("unknown", "preview.png"))
 
         // installed assets are also whitelisted & path-safe
-        assertEquals("image/png", manager.assetForInstalled("com.orangechat.theme.active", "preview.png")?.mime)
-        assertNull(manager.assetForInstalled("com.orangechat.theme.active", "manifest.json"))
-        assertNull(manager.assetForInstalled("com.orangechat.theme.active", "../com.orangechat.theme.active/preview.png"))
-        assertNull(manager.assetForInstalled("com.orangechat.missing", "preview.png"))
+        assertEquals("image/png", manager.assetForInstalled("com.watermelonchat.theme.active", "preview.png")?.mime)
+        assertNull(manager.assetForInstalled("com.watermelonchat.theme.active", "manifest.json"))
+        assertNull(manager.assetForInstalled("com.watermelonchat.theme.active", "../com.watermelonchat.theme.active/preview.png"))
+        assertNull(manager.assetForInstalled("com.watermelonchat.missing", "preview.png"))
         // 编码斜杠/路径穿越的 themeId 不得读到其他目录（R4 P1 回归）
-        assertNull(manager.assetForInstalled("../com.orangechat.theme.active", "preview.png"))
-        assertNull(manager.assetForInstalled("../../plugins/com.orangechat.theme.manager", "assets/x.png"))
+        assertNull(manager.assetForInstalled("../com.watermelonchat.theme.active", "preview.png"))
+        assertNull(manager.assetForInstalled("../../plugins/com.watermelonchat.theme.manager", "assets/x.png"))
         assertNull(manager.assetForPreview("../../files", "preview.png"))
 
         manager.clearPreviews()
@@ -439,38 +439,38 @@ class OrangeThemeManagerTest {
     @Test
     fun `corrupted active theme falls back to builtin with warning and keeps user choice untouched`() = runBlocking {
         install(themeZip())
-        manager.apply("com.orangechat.managed.demo")
+        manager.apply("com.watermelonchat.managed.demo")
         awaitState { it.activeSpec != null }
         // simulate on-disk corruption after installation
-        File(themesDir(), "com.orangechat.managed.demo/theme.json").writeText("{broken json")
+        File(themesDir(), "com.watermelonchat.managed.demo/theme.json").writeText("{broken json")
 
         manager = OrangeThemeManager(context, settings)
         val state = awaitState { it.activeSpec == null && it.activeWarning != null }
         assertNull(state.activeId)
         assertTrue(state.installed.isEmpty())
-        assertTrue(state.activeWarning!!.contains("com.orangechat.managed.demo"))
-        assertEquals("com.orangechat.managed.demo", settings.settingsFlow.value.orangeThemeId)
+        assertTrue(state.activeWarning!!.contains("com.watermelonchat.managed.demo"))
+        assertEquals("com.watermelonchat.managed.demo", settings.settingsFlow.value.orangeThemeId)
 
         // manager APIs treat the broken theme as unavailable
-        val applyResult = manager.apply("com.orangechat.managed.demo")
+        val applyResult = manager.apply("com.watermelonchat.managed.demo")
         assertFalse(applyResult.ok)
-        val deleteResult = manager.deleteTheme("com.orangechat.managed.demo")
+        val deleteResult = manager.deleteTheme("com.watermelonchat.managed.demo")
         assertTrue(deleteResult.ok) // cleans up the broken directory, restores default first
         assertNull(settings.settingsFlow.value.orangeThemeId)
-        assertFalse(File(themesDir(), "com.orangechat.managed.demo").exists())
+        assertFalse(File(themesDir(), "com.watermelonchat.managed.demo").exists())
     }
 
     @Test
     fun `restart reloads installed themes and active spec from disk`() = runBlocking {
         install(themeZip(withFont = true))
-        manager.apply("com.orangechat.managed.demo")
+        manager.apply("com.watermelonchat.managed.demo")
         awaitState { it.activeSpec != null }
 
         val restarted = OrangeThemeManager(context, settings)
         val state = withTimeout(8000) {
-            restarted.state.first { it.activeSpec?.id == "com.orangechat.managed.demo" }
+            restarted.state.first { it.activeSpec?.id == "com.watermelonchat.managed.demo" }
         }
-        assertEquals("com.orangechat.managed.demo", state.activeId)
+        assertEquals("com.watermelonchat.managed.demo", state.activeId)
         assertEquals("Managed Demo", state.installed.single().name)
         assertEquals(Color(0xFFE56B2C), state.activeSpec!!.light.scheme.primary)
         if (bundledFont() != null) assertNotNull(state.activeSpec!!.typography.mainFamily)
@@ -494,7 +494,7 @@ class OrangeThemeManagerTest {
         // wrong format (v1 package) gives a clear compatibility message
         val v1 = File(temp.root, "v1.zip")
         ZipOutputStream(FileOutputStream(v1)).use { out ->
-            out.putNextEntry(ZipEntry("manifest.json")); out.write("""{"format":"orangechat-theme","schemaVersion":1,"id":"com.orangechat.v1","name":"Old","version":"1.0.0","resources":[]}""".toByteArray()); out.closeEntry()
+            out.putNextEntry(ZipEntry("manifest.json")); out.write("""{"format":"watermelonchat-theme","schemaVersion":1,"id":"com.watermelonchat.v1","name":"Old","version":"1.0.0","resources":[]}""".toByteArray()); out.closeEntry()
             out.putNextEntry(ZipEntry("theme.json")); out.write("{}".toByteArray()); out.closeEntry()
         }
         val old = manager.importZip(Uri.fromFile(v1))
@@ -508,7 +508,7 @@ class OrangeThemeManagerTest {
     fun `missing or mismatched font resource degrades with warning instead of failing install`() = runBlocking {
         val override = """
         {
-          "id":"com.orangechat.managed.demo",
+          "id":"com.watermelonchat.managed.demo",
           "name":"Managed Demo",
           "colors":{"light":{"primary":"#E56B2C"}},
           "typography":{"mainFont":"fonts/missing.ttf"},
@@ -518,7 +518,7 @@ class OrangeThemeManagerTest {
         val result = install(themeZip(themeOverride = override))
         assertTrue(result.message, result.ok)
         assertTrue(result.warnings.any { it.contains("字体") || it.contains("mainFont") || it.contains("回退") })
-        manager.apply("com.orangechat.managed.demo")
+        manager.apply("com.watermelonchat.managed.demo")
         val state = awaitState { it.activeSpec != null }
         assertNull(state.activeSpec!!.typography.mainFamily)
         assertTrue(state.activeSpec!!.warnings.isNotEmpty())
@@ -528,7 +528,7 @@ class OrangeThemeManagerTest {
     fun `garbage font bytes degrade with warning instead of silently claiming a font`() = runBlocking {
         val override = """
         {
-          "id":"com.orangechat.managed.demo",
+          "id":"com.watermelonchat.managed.demo",
           "name":"Managed Demo",
           "colors":{"light":{"primary":"#E56B2C"}},
           "typography":{"mainFont":"fonts/bad.ttf","scale":1.0},
@@ -538,7 +538,7 @@ class OrangeThemeManagerTest {
         val result = install(themeZip(extraResources = mapOf("fonts/bad.ttf" to "this is not a font".toByteArray()), themeOverride = override))
         assertTrue(result.message, result.ok)
         assertTrue(result.warnings.any { it.contains("字体") && (it.contains("格式") || it.contains("无效")) })
-        manager.apply("com.orangechat.managed.demo")
+        manager.apply("com.watermelonchat.managed.demo")
         val state = awaitState { it.activeSpec != null }
         assertNull(state.activeSpec!!.typography.mainFamily)
         assertTrue(state.activeSpec!!.warnings.any { it.contains("字体") })
@@ -547,49 +547,49 @@ class OrangeThemeManagerTest {
     @Test
     fun `apply after on-disk corruption revalidates and falls back with warning`() = runBlocking {
         install(themeZip())
-        assertTrue(manager.apply("com.orangechat.managed.demo").ok)
-        val state1 = awaitState { it.activeSpec?.id == "com.orangechat.managed.demo" }
+        assertTrue(manager.apply("com.watermelonchat.managed.demo").ok)
+        val state1 = awaitState { it.activeSpec?.id == "com.watermelonchat.managed.demo" }
         assertTrue(state1.registryLoaded)
 
         // 模拟主题目录在启动扫描后被破坏：apply 必须重新校验磁盘，不能直接返回成功。
-        val dir = File(themesDir(), "com.orangechat.managed.demo")
+        val dir = File(themesDir(), "com.watermelonchat.managed.demo")
         assertTrue(File(dir, "theme.json").delete())
-        val result = manager.apply("com.orangechat.managed.demo")
+        val result = manager.apply("com.watermelonchat.managed.demo")
         assertFalse(result.ok)
         assertEquals("not_found", result.code)
         val state2 = awaitState { it.activeSpec == null && it.registryLoaded }
-        assertTrue(state2.installed.none { it.id == "com.orangechat.managed.demo" })
+        assertTrue(state2.installed.none { it.id == "com.watermelonchat.managed.demo" })
         assertNotNull(state2.activeWarning)
         // 设置值保留以便显示警告；用户可一键恢复默认
-        assertEquals("com.orangechat.managed.demo", settings.settingsFlow.value.orangeThemeId)
+        assertEquals("com.watermelonchat.managed.demo", settings.settingsFlow.value.orangeThemeId)
     }
 
     @Test
     fun `asset endpoint serves only resources referenced by the validated spec`() = runBlocking {
         val result = install(themeZip(extraResources = mapOf("backgrounds/extra.png" to pngBytes)))
         assertTrue(result.message, result.ok)
-        awaitState { it.installed.any { t -> t.id == "com.orangechat.managed.demo" } }
-        assertNotNull(manager.assetForInstalled("com.orangechat.managed.demo", "preview.png"))
-        assertNotNull(manager.assetForInstalled("com.orangechat.managed.demo", "backgrounds/bg.png"))
-        assertNotNull(manager.assetForInstalled("com.orangechat.managed.demo", "illustrations/loading.gif"))
+        awaitState { it.installed.any { t -> t.id == "com.watermelonchat.managed.demo" } }
+        assertNotNull(manager.assetForInstalled("com.watermelonchat.managed.demo", "preview.png"))
+        assertNotNull(manager.assetForInstalled("com.watermelonchat.managed.demo", "backgrounds/bg.png"))
+        assertNotNull(manager.assetForInstalled("com.watermelonchat.managed.demo", "illustrations/loading.gif"))
         // 已声明但未被主题 spec 引用的素材不再通过 theme.invalid 暴露（R4 P2）
-        assertNull(manager.assetForInstalled("com.orangechat.managed.demo", "backgrounds/extra.png"))
+        assertNull(manager.assetForInstalled("com.watermelonchat.managed.demo", "backgrounds/extra.png"))
     }
 
     @Test
     fun `startup recovers interrupted backup swap and cleans stale staging`() = runBlocking {
-        install(themeZip(id = "com.orangechat.theme.keep", name = "Keep"))
-        awaitState { it.installed.any { t -> t.id == "com.orangechat.theme.keep" } }
-        val keepDir = File(themesDir(), "com.orangechat.theme.keep")
+        install(themeZip(id = "com.watermelonchat.theme.keep", name = "Keep"))
+        awaitState { it.installed.any { t -> t.id == "com.watermelonchat.theme.keep" } }
+        val keepDir = File(themesDir(), "com.watermelonchat.theme.keep")
         val backupDir = File(themesDir(), ".backup-interrupted-test")
         assertTrue(keepDir.renameTo(backupDir))
         val staleStaging = File(themesDir(), ".staging-stale-test").apply { mkdirs() }
         File(staleStaging, "junk.txt").writeText("junk")
 
         // 下一次 refresh（由 importZip 触发）应先恢复 .backup-*，并清掉 .staging-*。
-        val other = install(themeZip(id = "com.orangechat.theme.other", name = "Other"))
+        val other = install(themeZip(id = "com.watermelonchat.theme.other", name = "Other"))
         assertTrue(other.message, other.ok)
-        val state = awaitState { s -> s.installed.any { it.id == "com.orangechat.theme.keep" } && s.installed.any { it.id == "com.orangechat.theme.other" } }
+        val state = awaitState { s -> s.installed.any { it.id == "com.watermelonchat.theme.keep" } && s.installed.any { it.id == "com.watermelonchat.theme.other" } }
         assertTrue(keepDir.isDirectory)
         assertTrue(File(keepDir, "theme.json").isFile)
         assertFalse(backupDir.exists())

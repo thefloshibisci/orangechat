@@ -40,12 +40,12 @@ import me.rerere.rikkahub.theme.orange.OrangeThemeOpResult
 import me.rerere.rikkahub.ui.context.LocalNavController
 import org.koin.compose.koinInject
 
-private const val THEME_MANAGER_PLUGIN_ID = "com.orangechat.theme.manager"
+private const val THEME_MANAGER_PLUGIN_ID = "com.watermelonchat.theme.manager"
 private const val THEME_MANAGER_ENTRY = "ui/index.html"
 
 /**
  * 原生「主题设置」页的 OrangeChatTheme v2 入口：
- *  - 导入 `OrangeChatTheme.zip`（安全校验、隔离存储；旧版 JSON 主题包入口保持不变）；
+ *  - 导入 `WatermelonChatTheme.zip`（安全校验、隔离存储；旧版 JSON 主题包入口保持不变）；
  *  - 导入后可直接应用或先取消；
  *  - 一键打开配套「主题管理」插件做完整预览/切换/删除；
  *  - 恢复原生默认主题。
@@ -88,12 +88,12 @@ internal fun OrangeThemeImportSection() {
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "OrangeChat 主题包（新版 ZIP）",
+                "WatermelonChat 主题包（新版 ZIP）",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                "导入 OrangeChatTheme.zip：整套配色、聊天气泡、思考链、代码块、聊天背景、字体与插图。旧版 JSON 主题包入口仍可继续使用；选择旧预设/旧主题包会自动退出当前 v2 主题包。",
+                "导入 WatermelonChatTheme.zip：整套配色、聊天气泡、思考链、代码块、聊天背景、字体与插图。旧版 JSON 主题包入口仍可继续使用；选择旧预设/旧主题包会自动退出当前 v2 主题包。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

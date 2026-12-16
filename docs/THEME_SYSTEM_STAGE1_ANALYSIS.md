@@ -1,5 +1,7 @@
 # OrangeChat 原生主题系统改造 + 主题管理插件
 
+> **R5 更名提示（2026-12-16）**：本文是更名前的第一阶段调研/设计记录（OrangeChat 品牌、旧主题 id/格式）。当前实现与品牌已改为 WatermelonChat，见 [验收记录 §11](ORANGE_THEME_STAGE2_ACCEPTANCE.md) 与 [release/README.md](../release/README.md)。
+
 ## 第一阶段：仓库调研与架构分析（待确认）
 
 > 状态：**仅调研分析，未修改任何应用源码、未构建**。确认后再进入第二阶段。

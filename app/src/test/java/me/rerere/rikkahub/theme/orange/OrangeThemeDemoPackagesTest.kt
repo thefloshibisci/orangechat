@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * 针对仓库里实际发布的演示主题 ZIP（release/orangechat-themes/）做端到端校验：
+ * 针对仓库里实际发布的演示主题 ZIP（release/watermelonchat-themes/）做端到端校验：
  * 真实产物必须零 warning 通过解析、能安装、能应用、素材能按白名单供给。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -34,8 +34,8 @@ class OrangeThemeDemoPackagesTest {
     @get:Rule val temp = TemporaryFolder()
 
     private fun releaseDir(): File? = listOf(
-        "../release/orangechat-themes",
-        "release/orangechat-themes",
+        "../release/watermelonchat-themes",
+        "release/watermelonchat-themes",
     ).map(::File).firstOrNull { it.isDirectory }
 
     private class FakeSettings(initial: Settings) : OrangeThemeSettings {
@@ -47,18 +47,19 @@ class OrangeThemeDemoPackagesTest {
     @Test
     fun `released sunset package is warning free and installs with fonts backgrounds and illustrations`() = runBlocking {
         val dir = releaseDir()
-        assumeTrue("release/orangechat-themes not present in this checkout", dir != null)
+        assumeTrue("release/watermelonchat-themes not present in this checkout", dir != null)
         val zip = File(dir, "sunset-citrus-1.0.0.zip")
         assertTrue("missing ${zip.absolutePath}", zip.isFile)
         assertEquals(
-            "043c4acd4573dfc7a6ed4690685ea44d16fcf637bb4ec36de7bb602d98ec8238",
+            "a40a29041bbc8d6f61517fc2d99e18b6a5961b85e5d5fd168a0e14f408b486c7",
             sha256(zip),
         )
 
         val reader = OrangeThemeZipReader("2.2.11")
         val draft = reader.read(zip, File(temp.root, "sunset-extract"))
         assertTrue("unexpected warnings: ${draft.theme.warnings}", draft.theme.warnings.isEmpty())
-        assertEquals("com.orangechat.demo.sunset", draft.theme.id)
+        assertEquals("com.watermelonchat.demo.sunset", draft.theme.id)
+        assertEquals("深屿", draft.theme.author)
         assertEquals("落日橘光", draft.theme.name)
         assertEquals(OrangeThemeAppearance.AUTO, draft.theme.appearance)
         assertEquals(Color(0xFFE56B2C), draft.theme.light.scheme.primary)
@@ -81,34 +82,34 @@ class OrangeThemeDemoPackagesTest {
         val imported = manager.importZip(Uri.fromFile(zip))
         assertTrue(imported.message, imported.ok)
         assertTrue(imported.warnings.isEmpty())
-        val applied = manager.apply("com.orangechat.demo.sunset")
+        val applied = manager.apply("com.watermelonchat.demo.sunset")
         assertTrue(applied.message, applied.ok)
-        val state = withTimeout(10000) { manager.state.first { it.activeSpec?.id == "com.orangechat.demo.sunset" } }
+        val state = withTimeout(10000) { manager.state.first { it.activeSpec?.id == "com.watermelonchat.demo.sunset" } }
         val spec = state.activeSpec!!
         assertNotNull("main font should load", spec.typography.mainFamily)
         assertNotNull("secondary font should load", spec.typography.secondaryFamily)
         assertEquals(20f, spec.light.bubbles.user.cornerRadiusDp)
-        val themeDir = File(context.filesDir, "themes/com.orangechat.demo.sunset")
+        val themeDir = File(context.filesDir, "themes/com.watermelonchat.demo.sunset")
         assertTrue(File(themeDir, "backgrounds/sunset-light.jpg").isFile)
         assertTrue(File(themeDir, "illustrations/loading.gif").isFile)
         // asset supply by whitelist, correct MIME
-        assertEquals("image/png", manager.assetForInstalled("com.orangechat.demo.sunset", "preview.png")?.mime)
-        assertEquals("image/gif", manager.assetForInstalled("com.orangechat.demo.sunset", "illustrations/loading.gif")?.mime)
-        assertEquals("image/jpeg", manager.assetForInstalled("com.orangechat.demo.sunset", "backgrounds/sunset-dark.jpg")?.mime)
-        assertEquals("font/ttf", manager.assetForInstalled("com.orangechat.demo.sunset", "fonts/ZCOOLXiaoWei-Regular.ttf")?.mime)
-        assertNull(manager.assetForInstalled("com.orangechat.demo.sunset", "manifest.json"))
-        assertNull(manager.assetForInstalled("com.orangechat.demo.sunset", "install.json"))
-        assertNull(manager.assetForInstalled("com.orangechat.demo.sunset", "../com.orangechat.demo.sunset/theme.json"))
+        assertEquals("image/png", manager.assetForInstalled("com.watermelonchat.demo.sunset", "preview.png")?.mime)
+        assertEquals("image/gif", manager.assetForInstalled("com.watermelonchat.demo.sunset", "illustrations/loading.gif")?.mime)
+        assertEquals("image/jpeg", manager.assetForInstalled("com.watermelonchat.demo.sunset", "backgrounds/sunset-dark.jpg")?.mime)
+        assertEquals("font/ttf", manager.assetForInstalled("com.watermelonchat.demo.sunset", "fonts/ZCOOLXiaoWei-Regular.ttf")?.mime)
+        assertNull(manager.assetForInstalled("com.watermelonchat.demo.sunset", "manifest.json"))
+        assertNull(manager.assetForInstalled("com.watermelonchat.demo.sunset", "install.json"))
+        assertNull(manager.assetForInstalled("com.watermelonchat.demo.sunset", "../com.watermelonchat.demo.sunset/theme.json"))
         // Option B: appearance overrides reset, personalization kept
         val s = settings.settingsFlow.value
-        assertEquals("com.orangechat.demo.sunset", s.orangeThemeId)
+        assertEquals("com.watermelonchat.demo.sunset", s.orangeThemeId)
         assertFalse(s.dynamicColor)
         assertNull(s.displaySetting.userBubbleColor)
         // restore default + cleanup
         val restored = manager.restoreDefault()
         assertTrue(restored.ok)
         assertNull(settings.settingsFlow.value.orangeThemeId)
-        manager.deleteTheme("com.orangechat.demo.sunset")
+        manager.deleteTheme("com.watermelonchat.demo.sunset")
         File(context.filesDir, "themes").deleteRecursively()
         Unit
     }
@@ -116,17 +117,18 @@ class OrangeThemeDemoPackagesTest {
     @Test
     fun `released mint package has zero warnings and optional typography falls back to default`() = runBlocking {
         val dir = releaseDir()
-        assumeTrue("release/orangechat-themes not present in this checkout", dir != null)
+        assumeTrue("release/watermelonchat-themes not present in this checkout", dir != null)
         val zip = File(dir, "mint-morning-1.0.0.zip")
         assertTrue("missing ${zip.absolutePath}", zip.isFile)
         assertEquals(
-            "c7484586c41ae63ca2fb66ef951ab1fb15af31108d8a1c2f3c5dec3ff200ac45",
+            "b6ffccf1398a57e7b7c538ff725fa92c742b746c3e02cb16fc5fd29b956e40ca",
             sha256(zip),
         )
         val reader = OrangeThemeZipReader("2.2.11")
         val draft = reader.read(zip, File(temp.root, "mint-extract"))
         assertTrue("unexpected warnings: ${draft.theme.warnings}", draft.theme.warnings.isEmpty())
-        assertEquals("com.orangechat.demo.mint", draft.theme.id)
+        assertEquals("com.watermelonchat.demo.mint", draft.theme.id)
+        assertEquals("馨馨", draft.theme.author)
         assertEquals("薄荷晨露", draft.theme.name)
         assertNull(draft.theme.typography.mainFontPath)
         assertNull(draft.theme.typography.mainFamily)
@@ -142,12 +144,12 @@ class OrangeThemeDemoPackagesTest {
         val imported = manager.importZip(Uri.fromFile(zip))
         assertTrue(imported.message, imported.ok)
         assertTrue(imported.warnings.isEmpty())
-        assertTrue(manager.apply("com.orangechat.demo.mint").ok)
-        val state = withTimeout(10000) { manager.state.first { it.activeSpec?.id == "com.orangechat.demo.mint" } }
+        assertTrue(manager.apply("com.watermelonchat.demo.mint").ok)
+        val state = withTimeout(10000) { manager.state.first { it.activeSpec?.id == "com.watermelonchat.demo.mint" } }
         assertNull(state.activeSpec!!.typography.mainFamily)
         assertNull(state.activeSpec!!.typography.secondaryFamily)
         manager.restoreDefault()
-        manager.deleteTheme("com.orangechat.demo.mint")
+        manager.deleteTheme("com.watermelonchat.demo.mint")
         File(context.filesDir, "themes").deleteRecursively()
         Unit
     }

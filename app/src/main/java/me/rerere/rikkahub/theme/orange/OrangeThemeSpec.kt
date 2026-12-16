@@ -225,7 +225,7 @@ data class OrangeThemeSpec(
     val isPackage: Boolean get() = source == OrangeThemeSource.PACKAGE
 
     companion object {
-        const val DEFAULT_THEME_ID = "orangechat.default"
+        const val DEFAULT_THEME_ID = "watermelonchat.default"
     }
 }
 

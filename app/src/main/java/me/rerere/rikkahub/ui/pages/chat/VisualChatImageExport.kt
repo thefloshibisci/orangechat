@@ -237,7 +237,7 @@ private fun VisualExportPage(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "${LocalDateTime.now().toLocalString()}  orangechat",
+                            text = "${LocalDateTime.now().toLocalString()}  WatermelonChat",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

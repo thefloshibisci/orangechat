@@ -228,7 +228,7 @@ class OrangeThemeZipReader(
         }
 
         val format = required("format", 64)
-        if (format != FORMAT_NAME) throw OrangeThemeFormatException("不是 OrangeChat v2 主题包：format 应为 $FORMAT_NAME（实际 $format）")
+        if (format != FORMAT_NAME && format != LEGACY_FORMAT_NAME) throw OrangeThemeFormatException("不是 WatermelonChat v2 主题包：format 应为 $FORMAT_NAME（实际 $format）")
         val schema = (root["schemaVersion"] as? JsonPrimitive)?.intOrNull
             ?: throw OrangeThemeFormatException("manifest.json 缺少 schemaVersion")
         if (schema != SCHEMA_VERSION) {
@@ -747,9 +747,9 @@ class OrangeThemeZipReader(
         }
         return when {
             min != null && compareSemver(current, min) < 0 ->
-                Compatibility(false, "版本不兼容：主题要求橙瓣版本 $range，当前为 $appVersionName")
+                Compatibility(false, "版本不兼容：主题要求西瓜瓣版本 $range，当前为 $appVersionName")
             max != null && compareSemver(current, max) > 0 ->
-                Compatibility(false, "版本不兼容：主题要求橙瓣版本 $range，当前为 $appVersionName")
+                Compatibility(false, "版本不兼容：主题要求西瓜瓣版本 $range，当前为 $appVersionName")
             else -> Compatibility(true, "版本兼容：需要 $range，当前 $appVersionName")
         }
     }
@@ -827,7 +827,9 @@ class OrangeThemeZipReader(
     private data class ExtractedFile(val path: String, val size: Long, val sha256: String)
 
     companion object {
-        const val FORMAT_NAME = "orangechat-theme"
+        const val FORMAT_NAME = "watermelonchat-theme"
+        /** 旧版 v2 主题包的 format 标识；仅用于向后兼容读取已安装/旧 ZIP，新包一律写 FORMAT_NAME。 */
+        const val LEGACY_FORMAT_NAME = "orangechat-theme"
         const val SCHEMA_VERSION = 2
         /** 隔离目录内的安装元数据（不属于主题包内容）。 */
         const val INSTALL_META_NAME = "install.json"

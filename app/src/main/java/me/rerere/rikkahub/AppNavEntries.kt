@@ -67,7 +67,6 @@ import me.rerere.rikkahub.ui.pages.setting.SettingDisplayNotificationPage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayPage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayThemePage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayTransparencyPage
-import me.rerere.rikkahub.ui.pages.setting.SettingDonatePage
 import me.rerere.rikkahub.ui.pages.setting.SettingExtraInjectionPage
 import me.rerere.rikkahub.ui.pages.setting.SettingFilesPage
 import me.rerere.rikkahub.ui.pages.setting.SettingMcpPage
@@ -266,10 +265,6 @@ private fun EntryProviderScope<NavKey>.registerSettingsEntries() {
 
     entry<Screen.SettingMcp> {
         SettingMcpPage()
-    }
-
-    entry<Screen.SettingDonate> {
-        SettingDonatePage()
     }
 
     entry<Screen.SettingFiles> {
