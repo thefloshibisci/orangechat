@@ -93,7 +93,7 @@ import me.rerere.rikkahub.ui.pages.video.VideoGiftBubblePreview
 import me.rerere.rikkahub.ui.pages.video.VideoGiftBubblePreviewState
 import me.rerere.rikkahub.ui.pages.video.VideoGiftEffectOverlay
 import me.rerere.rikkahub.ui.pages.video.GiftIcon
-import me.rerere.rikkahub.ui.pages.video.giftScene
+import me.rerere.rikkahub.ui.pages.video.giftPoster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.LargeFlexibleTopAppBar
 
@@ -144,7 +144,7 @@ private fun VideoMenu(setting: VideoCallSetting, open: (VideoPage) -> Unit) {
     }
     CardGroup(title = { Text("虚拟礼物") }) {
         destination(VideoPage.GIFTS, if (setting.giftsEnabled) "已开启" else "已关闭", open)
-        destination(VideoPage.PREVIEW, "气泡与全屏动画", open)
+        destination(VideoPage.PREVIEW, "气泡与透明特效", open)
         destination(VideoPage.NAMES, "自定义显示名和文案偏好", open)
         destination(VideoPage.PROMPT, if (setting.giftPrompt.isBlank()) "默认" else "自定义", open)
     }
@@ -217,7 +217,7 @@ internal fun VideoCallSettingsScreen(
 
     // The gallery leaves composition while previewing so no hidden row can receive a tap.
     previewEffect?.let { current ->
-        VideoGiftEffectOverlay(current, Modifier.fillMaxSize().background(Color(0xFF0A102D)), setting.giftSoundGain) { key ->
+        VideoGiftEffectOverlay(current, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), setting.giftSoundGain) { key ->
             if (previewEffect?.key == key) previewEffect = null
         }
         return
@@ -257,7 +257,7 @@ internal fun VideoCallSettingsScreen(
                                 "允许 AI 送礼", "每条回复最多送一件。礼物免费，通话后可在聊天中回看记录。", setting.giftsEnabled,
                             ) { onUpdate(setting.copy(giftsEnabled = it)) }
                             VideoToggle(
-                                "礼物音效", "通话和预览中的全屏动画会播放声音。", setting.giftSoundEnabled,
+                                "礼物音效", "烟火、流星雨和列车会播放声音。", setting.giftSoundEnabled,
                             ) { onUpdate(setting.copy(giftSoundEnabled = it)) }
                             if (setting.giftSoundEnabled) {
                                 CardGroup(items = buildCardGroupItems {
@@ -524,7 +524,7 @@ private fun GiftPreviewGroup(nameOf: (VideoGift) -> String, onPreview: (VideoGif
             }
         }
     }
-    Text("全屏动画", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+    Text("透明特效", style = MaterialTheme.typography.titleSmall, color = colors.primary)
     VideoGiftCatalog.all.filter { it.isFullScreen }.forEach { gift ->
         val frame = when (gift.effect) {
             VideoGiftEffect.Fireworks -> .535f
@@ -534,7 +534,7 @@ private fun GiftPreviewGroup(nameOf: (VideoGift) -> String, onPreview: (VideoGif
         Row(
             Modifier.fillMaxWidth().heightIn(min = 110.dp).clip(shape)
                 .drawBehind {
-                    giftScene(gift.effect, frame)
+                    giftPoster(gift.effect, frame)
                     drawRect(Brush.horizontalGradient(
                         0f to Color(0xF00A102D), .43f to Color(0xB00A102D), .72f to Color.Transparent,
                     ))

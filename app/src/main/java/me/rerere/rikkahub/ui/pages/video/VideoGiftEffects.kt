@@ -50,7 +50,7 @@ import me.rerere.rikkahub.data.video.VideoGiftEffectRequest
  * 三档高礼物各有一段 8.2 秒的完整动画：
  * - 夏日烟火：五轮不同高度的烟火爆发 + 重力下坠的粒子；
  * - 流星雨：倾斜落下的流星带 + 拖尾余晖；
- * - 银河铁道之夜：银河背景 + 星点 + 发光列车 + 流星。
+ * - 银河铁道之夜：发光列车 + 星轨 + 流星。
  *
  * 整段 overlay 按请求的**事件身份**（[VideoGiftEffectRequest.key]）分组：连续两次送同档位
  * 礼物时枚举相等，但 key 不同，进度与 `LaunchedEffect` 都会重建，
@@ -85,7 +85,7 @@ internal fun VideoGiftEffectOverlay(
                 val t = progress.floatValue
                 alpha = minOf(t / .055f, (1f - t) / .09f, 1f).coerceIn(0f, 1f)
             }) {
-                giftScene(gift.effect, progress.floatValue)
+                giftOverlay(gift.effect, progress.floatValue)
             }
             if (onSkip != null) VideoGiftSkip(effect.key, onSkip)
         }
@@ -94,11 +94,11 @@ internal fun VideoGiftEffectOverlay(
 
 @Composable
 internal fun VideoGiftSkip(key: String, onSkip: (String) -> Unit, inCall: Boolean = false) {
-    Box(Modifier.fillMaxSize(), contentAlignment = if (inCall) Alignment.TopCenter else Alignment.TopEnd) {
+    Box(Modifier.fillMaxSize(), contentAlignment = if (inCall) Alignment.TopStart else Alignment.TopEnd) {
         Button(
             onClick = { onSkip(key) },
             modifier = Modifier.statusBarsPadding()
-                .padding(top = if (inCall) 62.dp else 12.dp, end = if (inCall) 0.dp else 16.dp)
+                .padding(start = if (inCall) 12.dp else 0.dp, top = if (inCall) 62.dp else 12.dp, end = if (inCall) 0.dp else 16.dp)
                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .semantics { contentDescription = "跳过当前礼物特效，继续播放队列" },
             colors = ButtonDefaults.buttonColors(

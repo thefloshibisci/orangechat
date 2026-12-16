@@ -33,8 +33,28 @@ private fun noise(seed: Int): Float {
     return ((x xor (x shr 13)) and Int.MAX_VALUE).toFloat() / Int.MAX_VALUE
 }
 
-// Keep the same focal scale on a phone, a landscape call and a wide gallery card.
-internal fun DrawScope.giftScene(effect: VideoGiftEffect, t: Float) {
+// The camera owns every background pixel. Keep the middle half of the frame clear
+// without reading camera frames or tracking a face.
+internal fun DrawScope.giftOverlay(effect: VideoGiftEffect, t: Float) {
+    if (size.minDimension <= 0f || effect == VideoGiftEffect.Bubble) return
+    val unit = minOf(size.width / 400f, size.height / 380f)
+    val w = size.width / unit
+    val h = size.height / unit
+    scale(unit, Offset.Zero) {
+        when (effect) {
+            VideoGiftEffect.Fireworks -> fireworks(t, w / 2f, h, live = true)
+            VideoGiftEffect.MeteorShower -> meteors(t, w, h, train = false, live = true)
+            VideoGiftEffect.GalaxyTrain -> {
+                meteors(t, w, h, train = true, live = true)
+                railway(w, h, t, live = true)
+            }
+            VideoGiftEffect.Bubble -> Unit
+        }
+    }
+}
+
+// Only the static gallery covers have scenery. Never paint these behind live effects.
+internal fun DrawScope.giftPoster(effect: VideoGiftEffect, t: Float) {
     if (effect == VideoGiftEffect.Bubble || size.minDimension <= 0f) return
     val unit = minOf(size.width / 400f, size.height / 280f)
     val w = size.width / unit
@@ -127,19 +147,39 @@ internal fun DrawScope.giftScene(effect: VideoGiftEffect, t: Float) {
     }
 }
 
-private fun DrawScope.meteors(t: Float, w: Float, h: Float, train: Boolean) {
+private fun DrawScope.meteors(t: Float, w: Float, h: Float, train: Boolean, live: Boolean = false) {
     val count = if (train) VIDEO_GIFT_GALAXY_METEOR_COUNT else VIDEO_GIFT_METEOR_COUNT
     repeat(count) { i ->
         val start = (i + noise(i * 19) * .65f) / count * VIDEO_GIFT_METEOR_START_SPAN
         val age = (t - start) / VIDEO_GIFT_METEOR_LIFETIME
         if (age <= 0f || age >= 1f) return@repeat
         val depth = .3f + noise(i * 13) * .7f
-        val head = Offset(w * (1.51f * noise(i * 31) + .16f - age * .87f), h * (age * .74f - .08f))
-        val tail = head + Offset(w * .87f, -h * .74f) * (.24f * depth)
+        val startX = noise(i * 31)
+        val travel: Offset
+        val from: Offset
+        if (!live) {
+            from = Offset(w * (1.51f * startX + .16f), -h * .08f)
+            travel = Offset(-w * .87f, h * .74f)
+        } else if (i % 4 == 0) {
+            // A shallow arc of shooting stars above the portrait.
+            from = Offset(w * (.38f + startX * .8f), 0f)
+            travel = Offset(-w * .4f, h * .19f)
+        } else {
+            val left = i % 2 == 1
+            from = Offset(w * (if (left) .15f else .99f) + w * .048f * startX, h * noise(i * 7) * .32f)
+            travel = Offset(-w * .18f, h * .44f)
+        }
+        val head = from + travel * age
+        val tail = head - travel * (.24f * depth)
         if (head.x > w || tail.x < 0f) return@repeat
         val fade = sin(PI.toFloat() * age)
         val tint = if (i % 4 == 0) light else ice
         val trail = Brush.linearGradient(listOf(tint.copy(alpha = 0f), tint), tail, head)
+        if (live) {
+            val rim = if (i % 4 == 0) Color(0xFFD77936) else Color(0xFF427DD3)
+            drawLine(Brush.linearGradient(listOf(rim.copy(alpha = 0f), rim), tail, head),
+                tail, head, 4f * depth, alpha = fade * .68f)
+        }
         drawLine(trail, tail, head, 7f * depth, alpha = fade * .17f)
         drawLine(trail, tail, head, 2.1f * depth, alpha = fade)
         halo(head, 16f * depth, tint.copy(alpha = fade * .78f))
@@ -151,12 +191,15 @@ private fun DrawScope.meteors(t: Float, w: Float, h: Float, train: Boolean) {
     }
 }
 
-private fun DrawScope.fireworks(t: Float, focus: Float, h: Float) {
+private fun DrawScope.fireworks(t: Float, focus: Float, h: Float, live: Boolean = false) {
     val colors = listOf(brass, Color(0xFFFF83B8), ice, Color(0xFFFF9471), light)
     colors.forEachIndexed { i, tint ->
         val phase = (t - i * .148f) / .405f
         if (phase !in 0f..1f) return@forEachIndexed
-        val origin = Offset(focus + sin(i * 4f) * 88f, h * (.32f + .13f * noise(i * 11)))
+        val spread = if (live) minOf(.65f, focus / 650f) else 1f
+        val origin = if (live) {
+            Offset(focus * (if (i % 2 == 0) .23f else 1.77f), h * (.2f + .24f * noise(i * 11)))
+        } else Offset(focus + sin(i * 4f) * 88f, h * (.32f + .13f * noise(i * 11)))
         if (phase < .2f) {
             val head = origin + Offset(0f, (h * .72f - origin.y) * (1f - phase * 5f))
             val tail = head + Offset(0f, 65f)
@@ -166,13 +209,13 @@ private fun DrawScope.fireworks(t: Float, focus: Float, h: Float) {
         }
         val a = (phase - .2f) / .8f
         val glow = 1f - a * a * a
-        halo(origin, 138f, tint.copy(alpha = .39f * glow))
+        halo(origin, 138f * spread, tint.copy(alpha = .39f * glow))
         // A smaller companion flower opens a beat later, across the bay.
         if (a > .19f) {
             val u = (a - .19f) / .81f
-            val other = Offset(2f * focus - origin.x + 18f, h * .51f)
-            val radius = 76f * (2f - u) * u * minOf(1f, h / 408f)
-            halo(other, 80f, brass.copy(alpha = (1f - u) * .44f))
+            val other = if (live) Offset(2f * focus - origin.x, h * .56f) else Offset(2f * focus - origin.x + 18f, h * .51f)
+            val radius = 76f * spread * (2f - u) * u * minOf(1f, h / 408f)
+            halo(other, 80f * spread, brass.copy(alpha = (1f - u) * .44f))
             repeat(36) { k ->
                 val ray = Offset(cos(k * .174533f), sin(k * .174533f))
                 val pos = other + ray * (radius * (.75f + noise(k) * .25f)) + Offset(0f, u * u * 24f)
@@ -180,15 +223,19 @@ private fun DrawScope.fireworks(t: Float, focus: Float, h: Float) {
                 if (k % 4 == 0) spark(pos, (1f - u) * 6f, Color.White)
             }
         }
-        halo(origin, 40f, light.copy(alpha = .9f * (1f - a)))
+        halo(origin, 40f * spread, light.copy(alpha = .9f * (1f - a)))
         repeat(76) { j ->
             val angle = j * 2.4f
             val speed = (if (j % 3 == 0) 70f else 146f) * (.76f + .24f * noise(j))
-            val velocity = Offset(cos(angle), sin(angle)) * (speed * minOf(1f, h / 424f))
+            val velocity = Offset(cos(angle), sin(angle)) * (speed * spread * minOf(1f, h / 424f))
             val color = if (j % 3 == 0) light else tint
-            fun point(time: Float) = origin + velocity * (time * (2f - time)) + Offset(0f, 75f * time * time)
+            fun point(time: Float) = origin + velocity * (time * (2f - time)) + Offset(0f, 75f * spread * time * time)
             val head = point(a)
-            repeat(8) { k ->
+            if (live) {
+                val edge = if (i == 2) Color(0xFF16729B) else Color(0xFFD65046)
+                drawCircle(edge.copy(alpha = glow * .64f), 2.25f, head)
+            }
+            repeat(if (live) 5 else 8) { k ->
                 val v = (a - k * .023f).coerceAtLeast(0f)
                 val point = point(v)
                 val tintAtTime = color.copy(alpha = glow * (1f - k * .12f))
@@ -217,47 +264,31 @@ private fun DrawScope.skyline(w: Float, horizon: Float, t: Float) {
     }
 }
 
-private fun DrawScope.railway(w: Float, h: Float, t: Float) {
-    val scale = minOf(h / 485f, 1.12f)
-    val rail = Offset(w * .5f, h * .59f)
+private fun DrawScope.railway(w: Float, h: Float, t: Float, live: Boolean = false) {
+    val scale = if (live) minOf(h / 990f, .86f) else minOf(h / 485f, 1.12f)
+    val rail = Offset(w * .5f, h * (if (live) .79f else .59f))
     // Move the engine through the middle of portrait frames before accelerating off screen.
     val distance = (w + 540f * scale) * (.73f * t + .27f * t * t * t)
     val front = distance - 142f * scale
-    rotate(-9f, rail) {
+    rotate(if (live) -minOf(5f, 3f * h / w) else -9f, rail) {
         translate(0f, rail.y) {
-            val pier = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(100f, 0f)
-                lineTo(100f, h)
-                lineTo(94f, h)
-                lineTo(94f, 63f)
-                cubicTo(94f, 5f, 6f, 5f, 6f, 63f)
-                lineTo(6f, h)
-                lineTo(0f, h)
-                close()
+            if (live) {
+                // A short ribbon of light follows the wheels instead of a full-width bridge.
+                val end = Offset(front + 110f * scale, 0f)
+                val start = end - Offset(530f * scale, 0f)
+                val glow = Brush.linearGradient(listOf(brass.copy(alpha = 0f), brass, light), start, end)
+                drawLine(glow, start, end, 8f * scale, alpha = .29f)
+                drawLine(glow, start, end, 2f * scale)
+            } else {
+                viaduct(w, h, t)
             }
-            repeat((w / 100f).toInt() + 5) { i ->
-                translate((i - 2) * 100f - t * 95f, 0f) {
-                    drawPath(pier, ink)
-                    drawPath(pier, Color(0xFF714E79), style = Stroke(1.5f))
-                    plate(-10f, 57f, 20f, 4f, Color(0xFF674266))
-                    plate(-8f, 61f, 16f, 4f, ink)
-                    plate(6f, 7f, 88f, 1f, Color(0xFF8D5877))
-                    repeat(7) { j ->
-                        drawCircle(brass, .95f, Offset(14f + j * 12f, 12f))
-                    }
-                    drawLine(brass, Offset(0f, 4f), Offset(0f, 11f), 2f)
-                    drawCircle(light, 2.6f, Offset(0f, 12f))
-                    halo(Offset(0f, 12f), 20f, Color(0x99FFC471))
-                }
-            }
-            drawLine(brass, Offset(-100f, 0f), Offset(w + 100f, 0f), 2.4f)
             translate(front, 0f) {
                 scale(scale, Offset.Zero) {
                     repeat(16) { i ->
                         val age = (t * 4f + i / 16f) % 1f
-                        val p = Offset(88f - 224f * age, -57f - 64f * age + sin(i * 3f) * 7f)
-                        halo(p, 14f + 32f * age, Color(0xFFFFE7EA).copy(alpha = (1f - age) * .56f))
+                        val rise = if (live) 24f else 64f
+                        val p = Offset(88f - 224f * age, -57f - rise * age + sin(i * 3f) * 7f)
+                        halo(p, 14f + (if (live) 5f else 32f) * age, Color(0xFFFFE7EA).copy(alpha = (1f - age) * .56f))
                         if (i % 2 == 0) spark(p + Offset(-8f, 8f), 4f * (1f - age), light)
                     }
                     val beam = Path().apply {
@@ -289,6 +320,36 @@ private fun DrawScope.railway(w: Float, h: Float, t: Float) {
             }
         }
     }
+}
+
+private fun DrawScope.viaduct(w: Float, h: Float, t: Float) {
+    val pier = Path().apply {
+        moveTo(0f, 0f)
+        lineTo(100f, 0f)
+        lineTo(100f, h)
+        lineTo(94f, h)
+        lineTo(94f, 63f)
+        cubicTo(94f, 5f, 6f, 5f, 6f, 63f)
+        lineTo(6f, h)
+        lineTo(0f, h)
+        close()
+    }
+    repeat((w / 100f).toInt() + 5) { i ->
+        translate((i - 2) * 100f - t * 95f, 0f) {
+            drawPath(pier, ink)
+            drawPath(pier, Color(0xFF714E79), style = Stroke(1.5f))
+            plate(-10f, 57f, 20f, 4f, Color(0xFF674266))
+            plate(-8f, 61f, 16f, 4f, ink)
+            plate(6f, 7f, 88f, 1f, Color(0xFF8D5877))
+            repeat(7) { j ->
+                drawCircle(brass, .95f, Offset(14f + j * 12f, 12f))
+            }
+            drawLine(brass, Offset(0f, 4f), Offset(0f, 11f), 2f)
+            drawCircle(light, 2.6f, Offset(0f, 12f))
+            halo(Offset(0f, 12f), 20f, Color(0x99FFC471))
+        }
+    }
+    drawLine(brass, Offset(-100f, 0f), Offset(w + 100f, 0f), 2.4f)
 }
 
 private fun DrawScope.plate(x: Float, y: Float, w: Float, h: Float, tint: Color) {

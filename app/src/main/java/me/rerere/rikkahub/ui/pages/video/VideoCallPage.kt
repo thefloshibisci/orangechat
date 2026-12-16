@@ -807,8 +807,8 @@ internal fun VideoCallLayout(
             )
         }
 
-        // Keep the controls and transcript above the gift, including during the darkest frames.
-        VideoGiftEffectOverlay(giftEffect, Modifier.fillMaxSize(), giftSoundGain)
+        // Fit the transparent effect to the visible camera area when the keyboard opens.
+        VideoGiftEffectOverlay(giftEffect, Modifier.fillMaxSize().imePadding(), giftSoundGain)
 
         // 2) scrim：顶部压暗白字区，底部压暗字幕/输入区。
         Box(
