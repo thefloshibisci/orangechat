@@ -141,7 +141,7 @@ def main() -> int:
     p.add_argument('--dark', type=Path, default=None, help='深色背景图（不传则复用 --light 并加 #33000000 遮罩）')
     p.add_argument('--name', required=True, help='主题显示名（1..80 字符）')
     p.add_argument('--id', required=True, help='主题 id，如 com.shenyu.theme.seasalt（小写）')
-    p.add_argument('--author', default='深屿', help='作者：深屿 或 馨馨')
+    p.add_argument('--author', required=True, help='作者：深屿 或 馨馨')
     p.add_argument('--version', default='1.0.0')
     p.add_argument('--tagline', default='', help='预览海报副标题')
     p.add_argument('--base', choices=['sunset', 'mint'], default='sunset', help='配色/气泡/代码基底')

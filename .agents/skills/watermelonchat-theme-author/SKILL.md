@@ -35,7 +35,7 @@ description: 制作、修改、校验和打包 WatermelonChat 美化包（Waterm
 ## 不可违反的硬规则（违反即返工）
 
 1. **身份**：`manifest.id` 匹配 `^[a-z0-9][a-z0-9._-]{1,63}$`；不得是 `watermelonchat.default`；**新 id 不得包含 `orangechat`**；不要用 `com.watermelonchat.demo.*`（官方演示专属）。建议 `com.<author>.theme.<slug>`，发布后不改。
-2. **作者**：`manifest.author` 只能是 **深屿** 或 **馨馨**；不要写 `OrangeChat` / `OrangeChat Demo` / 个人昵称。用户没指定时问一下或默认「深屿」并说明。
+2. **作者**：`manifest.author` 只能是 **深屿** 或 **馨馨**；不要写 `OrangeChat` / `OrangeChat Demo` / 个人昵称。用户未指定时先确认署名。
 3. **格式**：`format = "watermelonchat-theme"`，`schemaVersion = 2`（整数）；新包绝不能写 `orangechat-theme`（只用于兼容旧包）。
 4. **结构与白名单**：ZIP 根目录直接放 `manifest.json`、`theme.json`；根目录可再有 `preview.(png|jpg|jpeg|webp|gif)`；素材仅可放 `fonts/*.ttf|otf`、`backgrounds/*`、`illustrations/*`、`assets/*`（`assets/` 可一层子目录）内的 png/jpg/jpeg/webp/gif。**不得把 README、LICENSE/OFL 文本、源代码、`.DS_Store`、`__MACOSX` 等放进 ZIP**；纯声明式，无代码、无加密、无符号链接、无路径穿越。
 5. **路径**：ZIP 内用 `/`，每段只能 ASCII `[A-Za-z0-9][A-Za-z0-9._-]{0,80}`（无空格/中文/反斜杠/括号）；条目名总长 ≤240。
@@ -55,7 +55,7 @@ description: 制作、修改、校验和打包 WatermelonChat 美化包（Waterm
 | --- | --- |
 | 主题名 `name` | 用户给；可中文；1..80 |
 | id | 用户给则校验；否则建议 `com.<深屿对应 shenyu / 馨馨对应 xinxin>.theme.<slug>`，或让用户定 |
-| 作者 | 深屿 或 馨馨（用户指定；否则默认深屿并说明） |
+| 作者 | 深屿 或 馨馨（必须由用户明确指定） |
 | 版本 | `1.0.0`；更新同 id 递增 |
 | 路线 | 有 1~2 张背景图且只要换背景/轻改 → 路线 A；要全套配色/气泡/字体/插图 → 路线 B |
 | 图片 | 浅色 + 可选深色背景；只用用户提供的图；建议竖图 9:16（如 1080×1920）、≤8MB、jpg/png/webp/gif |
@@ -80,7 +80,7 @@ python "<SKILL_DIR>/scripts/build_theme_from_image.py" \
   --scale crop --alignment bottom --out "D:/path/out"
 ```
 
-   选项：`--light`（必填）、`--dark`（不传则深浅复用浅图 + `#33000000` 遮罩）、`--name`、`--id`、`--author`（只接受 深屿/馨馨）、`--version`、`--tagline`、`--base sunset|mint`、`--no-fonts`、`--scale crop|fit|fill|inside|none`、`--alignment center|top|bottom|start|end|top_start|top_end|bottom_start|bottom_end`、`--out`。
+   选项：`--light`（必填）、`--dark`（不传则深浅复用浅图 + `#33000000` 遮罩）、`--name`、`--id`、`--author`（必填，只接受 深屿/馨馨）、`--version`、`--tagline`、`--base sunset|mint`、`--no-fonts`、`--scale crop|fit|fill|inside|none`、`--alignment center|top|bottom|start|end|top_start|top_end|bottom_start|bottom_end`、`--out`。
 2. 脚本会：把图片规范化为 JPEG（EXIF 旋转、长边 ≤1920、≤8MB）、生成 720×960 `preview.png`、拷贝字体（除非 `--no-fonts`）、写完整 36 色与全 token 的 `theme.json` 和 `manifest.json`、输出 `<out>/<slug>-<version>.zip` 与 `previews/<slug>-preview.png`。
 3. 立即自检：
 

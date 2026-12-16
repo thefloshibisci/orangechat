@@ -16,9 +16,9 @@
 
 | 文件（直接发这个） | 改回后得到 | 大小 | SHA-256（改回后 ZIP 的哈希） |
 | --- | --- | ---: | --- |
-| `WatermelonChat-Theme-Author-WorkBuddy-1.0.0.zip.txt` | `WatermelonChat-Theme-Author-WorkBuddy-1.0.0.zip`（WorkBuddy 版） | 351,836 B | `83be056899fde2652ece5fbf438d1baf80038372cd7dff1f6304da26f00045fa` |
+| `WatermelonChat-Theme-Author-WorkBuddy-1.0.0.zip.txt` | `WatermelonChat-Theme-Author-WorkBuddy-1.0.0.zip`（WorkBuddy 版） | 351,779 B | `0dc9318ee7aa90ea374bee153351ea56d024b5ab9e220bae3967b8343a77d4d1` |
 
-**通用完整版（`release/watermelonchat-theme-author-skill-1.0.0.zip`，9,459,675 B，SHA-256 `3d2439f88ecf9dbed1d09dc10224632a48c12078e070e2b85b9a511fecd3d13c`）**：没有在仓库里重复存一份（会被计入 Git）；需要 QQ 发送时，把它复制到别处并改名成 `WatermelonChat-Theme-Author-Skill-1.0.0.zip.txt` 再发即可（本机 `D:\DSH-Work\rt\qq\` 已放了一份改好名的副本可直接发；或直接发上面的 GitHub 链接）。
+**通用完整版（`release/watermelonchat-theme-author-skill-1.0.0.zip`，9,459,645 B，SHA-256 `1d66393c2c3a920a15c501207a9da5e42b7146fe4e58dfc0a3adb57b4c1b9be2`）**：没有在仓库里重复存一份（会被计入 Git）；需要 QQ 发送时，把它复制到别处并改名成 `WatermelonChat-Theme-Author-Skill-1.0.0.zip.txt` 再发即可（本机 `D:\DSH-Work\rt\qq\` 已放了一份改好名的副本可直接发；或直接发上面的 GitHub 链接）。
 
 ## 接收方操作
 

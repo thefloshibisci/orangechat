@@ -43,7 +43,7 @@ author: 深屿
 ## 不可违反的硬规则
 
 1. **身份**：`manifest.id` 匹配 `^[a-z0-9][a-z0-9._-]{1,63}$`；不得是 `watermelonchat.default`；**新 id 不得包含 `orangechat`**；不要用 `com.watermelonchat.demo.*`（官方演示专属）。模板 id 是占位（`com.watermelonchat.template.*`），**交付前必须改**。建议 `com.<命名空间>.theme.<slug>`，发布后不改。
-2. **作者**：`manifest.author` 只能是 **深屿** 或 **馨馨**；不要写 `OrangeChat`、`OrangeChat Demo`、个人昵称。用户没指定时默认「深屿」并说明，或先问。
+2. **作者**：`manifest.author` 只能是 **深屿** 或 **馨馨**；不要写 `OrangeChat`、`OrangeChat Demo`、个人昵称。用户未指定时先确认署名。
 3. **格式**：`format = "watermelonchat-theme"`，`schemaVersion = 2`（整数）；新包绝不能写 `orangechat-theme`。
 4. **结构/白名单**：ZIP 根目录直接放 `manifest.json`、`theme.json`；根目录可再有 `preview.(png|jpg|jpeg|webp|gif)`；素材仅可放 `fonts/*.ttf|otf`、`backgrounds/*`、`illustrations/*`、`assets/*`（`assets/` 可一层子目录）内的 png/jpg/jpeg/webp/gif。不得把 README、许可文本、源代码、`.DS_Store`、`__MACOSX` 放进 ZIP；纯声明式、无代码、无加密、无符号链接、无路径穿越。
 5. **ZIP 路径**：用 `/`；每段只能 ASCII `[A-Za-z0-9][A-Za-z0-9._-]{0,80}`（无空格/中文/反斜杠/括号）；条目名总长 ≤240。
@@ -64,7 +64,7 @@ author: 深屿
 | --- | --- |
 | 主题名 `name` | 用户给；可中文；1..80 |
 | id | 用户给则校验；否则建议 `com.<shenyu/xinxin>.theme.<slug>` 或让用户定；模板 id 必须换 |
-| 作者 | 深屿 或 馨馨（用户指定；否则默认深屿并说明） |
+| 作者 | 深屿 或 馨馨（必须由用户明确指定） |
 | 版本 | `1.0.0`；同 id 更新递增 |
 | 路线 | 有背景图且主要换背景/轻改 → 路线 A；要全套配色/气泡/字体/插图 → 路线 B |
 | 图片 | 浅色 + 可选深色；只用用户提供的图；建议竖图 9:16（如 1080×1920）、≤8MB、jpg/png/webp/gif |
@@ -89,7 +89,7 @@ python "<SKILL_DIR>/scripts/build_theme_from_image.py" \
 python "<SKILL_DIR>/scripts/build_theme_from_image.py" ... --fonts-dir "D:/path/fonts"
 ```
 
-- 选项：`--light`（必填）、`--dark`（不传则深浅复用浅图 + `#33000000` 遮罩）、`--name`、`--id`、`--author`（只接受 深屿/馨馨）、`--version`、`--tagline`、`--base sunset|mint`、`--fonts-dir`（可选）、`--no-fonts`、`--preview-font`（预览海报中文字体）、`--scale crop|fit|fill|inside|none`、`--alignment center|top|bottom|start|end|top_start|top_end|bottom_start|bottom_end`、`--out`。
+- 选项：`--light`（必填）、`--dark`（不传则深浅复用浅图 + `#33000000` 遮罩）、`--name`、`--id`、`--author`（必填，只接受 深屿/馨馨）、`--version`、`--tagline`、`--base sunset|mint`、`--fonts-dir`（可选）、`--no-fonts`、`--preview-font`（预览海报中文字体）、`--scale crop|fit|fill|inside|none`、`--alignment center|top|bottom|start|end|top_start|top_end|bottom_start|bottom_end`、`--out`。
 - 脚本会：规范化图片（EXIF 旋转、长边 ≤1920、≤8MB）→ 生成 720×960 `preview.png`（自动找系统中文字体；找不到可 `--preview-font`）→ 写完整 36 色与全 token 的 `theme.json` + `manifest.json`（含 `surfaceTint`）→ 输出 `<out>/<slug>-<version>.zip` 与 `previews/<slug>-preview.png`。
 - 默认不打包字体；若传 `--fonts-dir` 才写入 `fonts/` 与 `typography`，并附带 OFL 许可说明（你/用户仍需把许可原文放发布目录 `licenses/`）。
 - 立即自检：

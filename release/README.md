@@ -5,9 +5,9 @@
 
 **美化包作者指南（独立制作标准 + 模板 + 校验/打包脚本 + 验收清单）**：[docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md](../docs/WATERMELONCHAT_THEME_AUTHORING_GUIDE.md)
 
-**美化包制作技能（Agent Skill，可在其他 AI 前端制作）**：[watermelonchat-theme-author-skill-1.0.0.zip](watermelonchat-theme-author-skill-1.0.0.zip)（9,459,675 B；SHA-256 `3d2439f88ecf9dbed1d09dc10224632a48c12078e070e2b85b9a511fecd3d13c`）——将作者标准/完整指南、自包含图片生成器、自检/重算/打包脚本、官方演示模板与 OFL 字体打包为可移植的 `watermelonchat-theme-author` 技能；可放入 Claude Code / Codex / DSH 等支持 `SKILL.md` 的前端，其他前端用法见技能内 `README.md`。源目录 `.agents/skills/watermelonchat-theme-author/`，重建/审计：`python tools/build_theme_author_skill.py [--check]`。
+**美化包制作技能（Agent Skill，可在其他 AI 前端制作）**：[watermelonchat-theme-author-skill-1.0.0.zip](watermelonchat-theme-author-skill-1.0.0.zip)（9,459,645 B；SHA-256 `1d66393c2c3a920a15c501207a9da5e42b7146fe4e58dfc0a3adb57b4c1b9be2`）——将作者标准/完整指南、自包含图片生成器、自检/重算/打包脚本、官方演示模板与 OFL 字体打包为可移植的 `watermelonchat-theme-author` 技能；可放入 Claude Code / Codex / DSH 等支持 `SKILL.md` 的前端，其他前端用法见技能内 `README.md`。源目录 `.agents/skills/watermelonchat-theme-author/`，重建/审计：`python tools/build_theme_author_skill.py [--check]`。
 
-**WorkBuddy 版技能包（符合 WorkBuddy 上架规范）**：[watermelonchat-theme-author-workbuddy-1.0.0.zip](watermelonchat-theme-author-workbuddy-1.0.0.zip)（**351,836 B**；SHA-256 `83be056899fde2652ece5fbf438d1baf80038372cd7dff1f6304da26f00045fa`）——根层 `SKILL.md` + 8 个 frontmatter 必填字段 + examples 各 3 条 + 无外链 + 无字体轻量模板（`assets/templates/{sunset-light,mint-light}/`）；≤3 MB 可上传 WorkBuddy 开放平台/技能市场，也已安装到本机 `~/.workbuddy/skills/watermelonchat-theme-author/`。说明：[release/workbuddy/README.md](workbuddy/README.md)；源 `.codebuddy/skills/watermelonchat-theme-author/`；构建/审计：`python tools/build_workbuddy_theme_author_skill.py [--check]`。
+**WorkBuddy 版技能包（符合 WorkBuddy 上架规范）**：[watermelonchat-theme-author-workbuddy-1.0.0.zip](watermelonchat-theme-author-workbuddy-1.0.0.zip)（**351,779 B**；SHA-256 `0dc9318ee7aa90ea374bee153351ea56d024b5ab9e220bae3967b8343a77d4d1`）——根层 `SKILL.md` + 8 个 frontmatter 必填字段 + examples 各 3 条 + 无外链 + 无字体轻量模板（`assets/templates/{sunset-light,mint-light}/`）；≤3 MB 可上传 WorkBuddy 开放平台/技能市场，也已安装到本机 `~/.workbuddy/skills/watermelonchat-theme-author/`。说明：[release/workbuddy/README.md](workbuddy/README.md)；源 `.codebuddy/skills/watermelonchat-theme-author/`；构建/审计：`python tools/build_workbuddy_theme_author_skill.py [--check]`。
 
 **QQ/微信发不出 ZIP？** 见 [release/qq/README.md](qq/README.md)：提供与 ZIP 逐字节相同的 `.zip.txt` 副本（WorkBuddy 版已在 `release/qq/`；通用版本机 `D:\DSH-Work\rt\qq\` 也备了一份改好名的副本），发送后接收方改回 `.zip`；或直接发 GitHub 下载链接。
 
@@ -84,7 +84,7 @@ python tools/build_theme_from_image.py \
   --name "我的主题" --id com.example.mytheme --author "我" --base sunset
 # 可选：--no-fonts（不打包站酷字体，用系统字体）、--scale fit|crop|...、--alignment center、--tagline "…"
 # 默认输出：release/custom-themes/<id最后一段>-<version>.zip 与 previews/*-preview.png
-# 作者默认：深屿；保留 id：watermelonchat.default（不可用）
+# 作者必填，不可留空；保留 id：watermelonchat.default（不可用）
 ```
 
 脚本会：读取你的图片（jpg/png/webp/gif，≤8MB，自动按 EXIF 旋转、长边压到 ≤1920、压成高质量 JPEG 确保 ≤8MB）→ 写入 `backgrounds/…` → 生成 720×960 预告海报 `preview.png` → 计算每个资源的 bytes/sha256 → 以 `sunset`/`mint` 的整套配色、气泡、思考链、代码高亮、圆角为底生成 `theme.json` + `manifest.json` → 确定性打包 ZIP。导入方式同演示包。

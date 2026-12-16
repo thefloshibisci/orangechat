@@ -209,7 +209,7 @@ def main() -> None:
     p.add_argument('--dark', type=Path, default=None, help='dark-mode background image (default: same as --light)')
     p.add_argument('--name', required=True, help='theme display name (<=80 chars)')
     p.add_argument('--id', required=True, help='theme id, e.g. com.example.starrynight (lowercase; [a-z0-9._-], 2..64)')
-    p.add_argument('--author', default='深屿')
+    p.add_argument('--author', required=True)
     p.add_argument('--version', default='1.0.0')
     p.add_argument('--tagline', default='')
     p.add_argument('--base', choices=['sunset', 'mint'], default='sunset',
@@ -221,6 +221,9 @@ def main() -> None:
                    help='how the background image is aligned inside the chat viewport')
     p.add_argument('--out', type=Path, default=ROOT / 'release/custom-themes')
     args = p.parse_args()
+    args.author = args.author.strip()
+    if not 1 <= len(args.author) <= 80:
+        p.error('--author must contain 1 to 80 characters')
 
     import re
     if not re.match(r'^[a-z0-9][a-z0-9._-]{1,63}$', args.id):
@@ -242,7 +245,7 @@ def main() -> None:
     base['id'] = args.id
     base['slug'] = slug
     base['name'] = args.name
-    base['author'] = args.author.strip()[:80] or '深屿'
+    base['author'] = args.author
     base['version'] = args.version
     base['tagline'] = args.tagline.strip() or f"{args.name} · 我的自定义背景主题"
     base['description'] = f"{args.name}：使用自定义背景图片的 WatermelonChatTheme v2 主题（底色系沿用 {args.base} 预设；背景图由制作者提供）。"

@@ -482,7 +482,7 @@ python tools/build_theme_from_image.py --light "D:/Pictures/one.jpg" \
 | `--dark` | — | 同 `--light` | 深色背景图；不传时深色复用浅图并加 `#33000000` 遮罩 |
 | `--name` | ✅ | — | 主题显示名，1..80 字符，可中文 |
 | `--id` | ✅ | — | 小写 id；校验正则、保留名、`orangechat` 禁用、最后一段 slug 合法 |
-| `--author` | — | `深屿` | **按团队标准只能填 `深屿` 或 `馨馨`** |
+| `--author` | 必填 | 无 | **按团队标准只能填 `深屿` 或 `馨馨`** |
 | `--version` | — | `1.0.0` | 1..40 字符 `[0-9A-Za-z._+-]` |
 | `--tagline` | — | 自动 | 预览海报副标题 |
 | `--base` | — | `sunset` | 配色/气泡/语法基础：`sunset`（暖橘）或 `mint`（薄荷） |

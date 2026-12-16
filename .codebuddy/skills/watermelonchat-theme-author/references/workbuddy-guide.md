@@ -116,7 +116,7 @@ python "<SKILL_DIR>/scripts/build_theme_from_image.py" ... \
   --fonts-dir "D:/fonts"   # 需要 ZCOOLXiaoWei-Regular.ttf + ZCOOLKuaiLe-Regular.ttf
 ```
 
-- 参数：`--light`（必填）、`--dark`（不传则复用浅图 + `#33000000` 遮罩）、`--name`、`--id`、`--author`（只接受 深屿/馨馨）、`--version`、`--tagline`、`--base sunset|mint`、`--fonts-dir`、`--no-fonts`、`--preview-font`、`--scale crop|fit|fill|inside|none`、`--alignment center|top|bottom|start|end|top_start|top_end|bottom_start|bottom_end`、`--out`。
+- 参数：`--light`（必填）、`--dark`（不传则复用浅图 + `#33000000` 遮罩）、`--name`、`--id`、`--author`（必填，只接受 深屿/馨馨）、`--version`、`--tagline`、`--base sunset|mint`、`--fonts-dir`、`--no-fonts`、`--preview-font`、`--scale crop|fit|fill|inside|none`、`--alignment center|top|bottom|start|end|top_start|top_end|bottom_start|bottom_end`、`--out`。
 - 生成物：`<out>/<slug>-<version>.zip` + `<out>/previews/<slug>-preview.png`；主题内含 36 色（含 `surfaceTint`）、全部 token、预览、背景、可选字体；**不含演示插图/加载 GIF**（正常）。
 - 预览海报若中文显示方块：用 `--preview-font "C:/Windows/Fonts/msyh.ttc"` 指定一个中文字体，或 Linux 装 Noto/文泉驿中文字体。不影响主题包本体（主题里无字体，App 用系统字体）。
 - 字体许可：若 `--fonts-dir` 打包了字体，发布时把对应 OFL 原文放 ZIP 外的 `licenses/`，并在发布 README 写明。

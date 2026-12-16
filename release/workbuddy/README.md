@@ -4,7 +4,7 @@
 
 | 项目 | 通用版 | WorkBuddy 版（本包） |
 | --- | --- | --- |
-| 发布 ZIP | `release/watermelonchat-theme-author-skill-1.0.0.zip`（9,459,675 B） | **`release/watermelonchat-theme-author-workbuddy-1.0.0.zip`（351,836 B）** |
+| 发布 ZIP | `release/watermelonchat-theme-author-skill-1.0.0.zip`（9,459,645 B） | **`release/watermelonchat-theme-author-workbuddy-1.0.0.zip`（351,779 B）** |
 | ZIP 结构 | 顶层文件夹 `watermelonchat-theme-author/` | **根层直接**：`SKILL.md` + `scripts/` + `references/` + `assets/` |
 | Frontmatter | `name` + `description`（通用 Agent Skills） | **8 个必填字段** + `examples_zh`/`examples_en` 各 3 条、单行流式 |
 | 体积 | 9.46 MB（含字体 + 官方完整演示包） | **0.34 MB**（≤3 MB 限制；不含字体/完整演示包） |
@@ -12,7 +12,7 @@
 | 字体 | 内置站酷小薇 + 快乐体，默认打包 | 不内置；默认不打包字体（用 App 默认字体），可选 `--fonts-dir` 打包用户自备 OFL 字体 |
 | 模板 | 两个官方演示 ZIP（含字体/无字体） | 两个**无字体模板目录**：`assets/templates/sunset-light/`（落日橘光·深屿，全 token + 背景/插图/预览）与 `mint-light/`（薄荷晨露·馨馨）；id 为占位 `com.watermelonchat.template.*`，发布前必须改 |
 
-- SHA-256（WorkBuddy 版 ZIP）：`83be056899fde2652ece5fbf438d1baf80038372cd7dff1f6304da26f00045fa`
+- SHA-256（WorkBuddy 版 ZIP）：`0dc9318ee7aa90ea374bee153351ea56d024b5ab9e220bae3967b8343a77d4d1`
 - 源目录（仓库内，便于后续维护）：`.codebuddy/skills/watermelonchat-theme-author/`
 - 构建/审计：`python tools/build_workbuddy_theme_author_skill.py`（`--check` 审计现有发布 ZIP）
   - 自动检查：根层 `SKILL.md`、8 个必填字段、`examples` ≤3、`display_name` ≤15、正文 ≥200、包 ≤3 MB、全包文本/二进制无 `http://`/`https://` 外链。
@@ -50,7 +50,7 @@ author: 深屿
 
 ## 验证记录（本次构建）
 
-- 构建审计通过：根层 `SKILL.md`；8 字段齐全；examples zh/en 各 3；`display_name` 8 字；`display_name_en` 15 字符；包 351,836 B；23 个文件；全包（文本+二进制）无 `http://`/`https://`；SHA 见上。
+- 构建审计通过：根层 `SKILL.md`；8 字段齐全；examples zh/en 各 3；`display_name` 8 字；`display_name_en` 15 字符；包 351,779 B；23 个文件；全包（文本+二进制）无 `http://`/`https://`；SHA 见上。
 - 用 PyYAML 解析 frontmatter：字段类型/长度/示例数量正确。
 - 干净解压后实测：`build_theme_from_image.py`（mint 双背景、无字体）生成 → `check_theme.py` 通过（36 色、无演示残留）；带 `--fonts-dir` 生成 → 通过；复制 `sunset-light` 模板 → 改 id/name → `rehash → pack → check` 通过。
 - 未做：没有在 WorkBuddy 客户端里实际点「上传技能」验证（本机已按 `~/.workbuddy/skills` 安装；平台校验以官方为准）；主题成品仍需按指南在 WatermelonChat 2.2.11+ 真机验收。
