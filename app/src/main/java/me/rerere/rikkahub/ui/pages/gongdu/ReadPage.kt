@@ -155,15 +155,16 @@ internal fun ReadPage(
                     }.distinctUntilChanged().debounce(250).collect { latestPosition(it) }
                 }
                 Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize().testTag("read-scroll"), state = state,
+                    LazyColumn(Modifier.fillMaxSize().testTag("read-scroll"), state = state, userScrollEnabled = trackProgress,
                         contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacing.dp)) {
                         itemsIndexed(chapter.paragraphs) { index, text ->
                             val imageId = chapter.images[index]
                             if (imageId != null) ReadBookImage(book.images[imageId], Modifier.fillMaxWidth().heightIn(min = 130.dp, max = 320.dp))
                             else ReadParagraphText(text, annotations.filter { it.chapter == chapterIndex && it.paragraph == index },
                                 0, text.length, bodyStyle, Modifier.fillMaxWidth().testTag("read-paragraph-$index"),
-                                onLayout = { lineOffsets[index] = it }, onTap = { latestTap(it) }, onSelect = {
-                                    onSelect(ReadParagraphSelection(book.id, chapterIndex, index, chapter.title, text))
+                                enabled = trackProgress, onLayout = { lineOffsets[index] = it }, onTap = { latestTap(it) },
+                                onSelect = { from, to ->
+                                    onSelect(ReadParagraphSelection(book.id, chapterIndex, index, chapter.title, text, from, to))
                                 })
 
                         }
@@ -253,9 +254,9 @@ internal fun ReadPage(
                                             it.chapter == rendered.chapterIndex && it.paragraph == fragment.paragraph
                                         }, fragment.start, end, rendered.style,
                                             Modifier.fillMaxWidth().testTag("read-paragraph-${fragment.paragraph}"),
-                                            enabled = interactive, onTap = { latestTap(it) }, onSelect = {
+                                            enabled = interactive, onTap = { latestTap(it) }, onSelect = { from, to ->
                                                 onSelect(ReadParagraphSelection(book.id, rendered.chapterIndex, fragment.paragraph,
-                                                    rendered.chapter.title, source, fragment.start, fragment.end))
+                                                    rendered.chapter.title, source, from, to))
                                             })
 
                                     }
@@ -350,7 +351,7 @@ private fun ReadPaperFooter(label: String, interactive: Boolean, previousEnabled
 private fun ReadParagraphText(
     source: String, annotations: List<ReadAnnotation>, start: Int, end: Int, style: TextStyle,
     modifier: Modifier, enabled: Boolean = true, onLayout: (TextLayoutResult) -> Unit = {},
-    onTap: (Float) -> Unit, onSelect: () -> Unit,
+    onTap: (Float) -> Unit, onSelect: (Int, Int) -> Unit,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val valid = annotations.filter { it.start >= 0 && it.end <= source.length && it.start < it.end &&
@@ -385,10 +386,15 @@ private fun ReadParagraphText(
                     }
                 }
             }
-        }.pointerInput(enabled) {
-            if (enabled) detectTapGestures(onTap = { tap(it.x / size.width) }, onLongPress = { select() })
+        }.pointerInput(enabled, start, end, source) {
+            if (enabled && end > start) detectTapGestures(onTap = { tap(it.x / size.width) }, onLongPress = { point ->
+                val measured = layout ?: return@detectTapGestures
+                val offset = measured.getOffsetForPosition(point).coerceIn(0, end - start - 1)
+                val word = measured.getWordBoundary(offset)
+                if (word.collapsed) select(start, end) else select(start + word.min, start + word.max)
+            })
         }.semantics {
-            if (enabled) onLongClick("留下页边话") { select(); true }
+            if (enabled) onLongClick("留下页边话") { select(start, end); true }
         })
 }
 

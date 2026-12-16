@@ -155,7 +155,14 @@ class ReadRepository internal constructor(
         }
     }
 
-    suspend fun openBook(bookId: String, conversationId: String): ReadBook = withContext(Dispatchers.IO) {
+    // A storage reload can retain its exact binding, but cannot transfer it to another book.
+    suspend fun openBook(bookId: String, conversationId: String): ReadBook {
+        val current = session.value
+        val owner = current.assistantId.takeIf { current.bookId == bookId && current.conversationId == conversationId }
+        return openBook(bookId, conversationId, owner)
+    }
+
+    suspend fun openBook(bookId: String, conversationId: String, assistantId: String?): ReadBook = withContext(Dispatchers.IO) {
         ready.await()
         require(conversationId.isNotBlank()) { "请从当前聊天进入共读" }
         mutex.withLock {
@@ -166,10 +173,9 @@ class ReadRepository internal constructor(
             val position = entry.progress.also { validateReadProgress(book, it) }
             synchronized(access) {
                 viewportBinding = null
-                val sameBinding = session.value.bookId == bookId && session.value.conversationId == conversationId
-                if (!sameBinding) revision++
-                mutableSession.value = if (sameBinding) session.value.copy(active = false)
-                    else ReadSession(bookId = bookId, conversationId = conversationId)
+                // Invalidate pending reads even when consent follows the user to the new book.
+                revision++
+                mutableSession.value = session.value.opening(bookId, conversationId, assistantId)
                 mutableBook.value = book
                 mutableProgress.value = position
                 mutableAnnotations.value = savedNotes

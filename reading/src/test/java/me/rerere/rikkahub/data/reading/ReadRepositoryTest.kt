@@ -133,6 +133,32 @@ class ReadRepositoryTest {
         assertTrue(repo.isAuthorized("chat-b", "assistant-b"))
     }
 
+    @Test fun consentFollowsOnlyTheSameChatAndAssistantAcrossBooks() = fixture { repo, _ ->
+        val other = book.copy(id = "b".repeat(64))
+        repo.importParsed(book)
+        repo.importParsed(other)
+        repo.openBook(book.id, "chat", "ai")
+        repo.authorize("chat", "ai", true)
+        repo.openBook(other.id, "chat", "ai")
+        assertEquals(other.id, repo.authorizedSnapshot("chat", "ai")!!.book.id)
+        assertFalse(repo.session.value.active)
+        repo.openBook(book.id, "chat", "ai")
+        assertTrue(repo.isAuthorized("chat", "ai"))
+        repo.authorize("chat", "ai", false)
+        repo.openBook(other.id, "chat", "ai")
+        assertFalse(repo.session.value.authorized)
+        repo.authorize("chat", "ai", true)
+        repo.openBook(book.id, "chat", "other")
+        assertFalse(repo.session.value.authorized)
+        repo.authorize("chat", "other", true)
+        repo.openBook(other.id, "different", "other")
+        assertFalse(repo.session.value.authorized)
+        repo.authorize("different", "other", true)
+        repo.closeBook("different")
+        repo.openBook(other.id, "different", "other")
+        assertFalse(repo.session.value.authorized)
+    }
+
     @Test fun snapshotsFilterOtherChatsOtherAssistantsAndUnreadAnnotations() = fixture { repo, _ ->
         repo.updateSettings(ReadSettings(mode = "scroll"))
         repo.importParsed(book)

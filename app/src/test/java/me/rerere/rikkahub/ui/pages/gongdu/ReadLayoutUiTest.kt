@@ -138,9 +138,42 @@ class ReadLayoutUiTest {
         val selection = ReadParagraphSelection(book.id, 0, 0, "第一章", source, 12, 35)
         var saved: Pair<Int, Int>? = null
         compose.setContent { Themed(ReadSettings()) { ReadAnnotationEditor(selection, false,
-            { start, end, _ -> saved = start to end }, { _, _ -> }) } }
+            { start, end, _ -> saved = start to end }, { _, _, _ -> }) } }
         compose.onNodeWithText("保存划线与批注").performScrollTo().performClick()
         assertEquals(12 to 35, saved)
+    }
+
+    @Test fun bothHandlesCanExpandAndShrinkBeforeSavingAndSharing() {
+        val text = "甲乙丙丁戊己庚辛壬癸"
+        val selected = ReadParagraphSelection(book.id, 0, 0, "第一章", text, 3, 7)
+        var saved: String? = null
+        var shared: String? = null
+        compose.setContent { Themed(ReadSettings()) {
+            ReadAnnotationEditor(selected, false, { a, b, _ -> saved = text.substring(a, b) },
+                { a, b, _ -> shared = text.substring(a, b) })
+        } }
+        val node = compose.onNodeWithTag("read-quote-selection")
+        fun drag(from: Int, to: Int, start: Boolean) {
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val layout = results.single()
+            val cursor = layout.getCursorRect(from)
+            val dest = layout.getCursorRect(to)
+            node.performTouchInput {
+                val grip = if (start) cursor.topCenter else cursor.bottomCenter - Offset(0f, 1f)
+                swipe(grip, grip + (dest.center - cursor.center), durationMillis = 280)
+            }
+        }
+        drag(3, 1, true)
+        drag(7, 9, false)
+        compose.onNodeWithText("和助手聊这句").performScrollTo().performClick()
+        assertEquals(text.substring(1, 9), shared)
+        drag(1, 2, true)
+        drag(9, 8, false)
+        compose.onNodeWithText("保存划线与批注").performScrollTo().performClick()
+        compose.onNodeWithText("和助手聊这句").performScrollTo().performClick()
+        assertEquals(text.substring(2, 8), saved)
+        assertEquals(saved, shared)
     }
 
     @Test fun localEmbeddedCoverAndImageDecodeWithoutRemoteRequests() {

@@ -22,6 +22,8 @@ data class ReadShare(
     val paragraph: Int,
     val quote: String,
     val note: String,
+    val contextBefore: String = "",
+    val contextAfter: String = "",
 )
 
 /** The source text is retained in ordinary messages, exports and backups. No book access is granted by a card. */
@@ -59,7 +61,10 @@ fun readPageShareText(book: ReadBook, anchor: ReadProgress, viewport: ReadViewpo
     return card(low)
 }
 
-private fun encodeReadShare(book: ReadBook, chapter: Int, paragraph: Int, quote: String, note: String): String =
+private fun encodeReadShare(
+    book: ReadBook, chapter: Int, paragraph: Int, quote: String, note: String,
+    before: String = "", after: String = "",
+): String =
     READ_SHARE_HEADER + buildJsonObject {
         put("bookId", book.id)
         put("title", book.title.readTake(160))
@@ -69,6 +74,8 @@ private fun encodeReadShare(book: ReadBook, chapter: Int, paragraph: Int, quote:
         put("paragraph", paragraph)
         put("quote", quote)
         put("note", note)
+        if (before.isNotBlank()) put("contextBefore", before)
+        if (after.isNotBlank()) put("contextAfter", after)
     }
 
 fun parseReadShare(text: String): ReadShare? {
@@ -91,6 +98,8 @@ fun parseReadShare(text: String): ReadShare? {
             paragraph = index("paragraph"),
             quote = string("quote", READ_QUOTE_LIMIT).also { require(it.isNotBlank()) },
             note = string("note", 4000),
+            contextBefore = if ("contextBefore" in value) string("contextBefore", CONTEXT_LIMIT) else "",
+            contextAfter = if ("contextAfter" in value) string("contextAfter", CONTEXT_LIMIT) else "",
         )
     }.getOrNull()
 }
@@ -99,4 +108,49 @@ fun String.readTake(limit: Int): String {
     if (length <= limit) return this
     val end = if (limit > 0 && this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) limit - 1 else limit
     return substring(0, end.coerceAtLeast(0))
+}
+
+private const val CONTEXT_LIMIT = 800
+
+/** Build an optional preview from the exact selection, without looking up a book from a received card. */
+fun contextualReadShare(
+    book: ReadBook, card: String, start: Int, progress: ReadProgress, pageMode: Boolean,
+    viewport: ReadViewport?, wholePage: Boolean = false,
+): String? {
+    val share = parseReadShare(card) ?: return null
+    if (book.id != share.bookId) return null
+    val chapter = book.chapters.getOrNull(share.chapter) ?: return null
+    val source = chapter.paragraphs.getOrNull(share.paragraph) ?: return null
+    if (start !in source.indices || source.readSplitsPair(start) || share.paragraph in chapter.images) return null
+    if (!wholePage && !source.startsWith(share.quote, start)) return null
+    val page = if (pageMode) viewport ?: return null else null
+    if (page != null && runCatching { page.validate(book, progress) }.isFailure) return null
+    if (wholePage && (page == null || card != readPageShareText(book, progress, page))) return null
+    val snapshot = ReadSnapshot(book, progress, emptyList(), viewport = page)
+    val limit = snapshot.readLimit()
+    val end = start + share.quote.length
+    if (!wholePage && source.readSplitsPair(end)) return null
+    if (!snapshot.containsPosition(share.chapter, share.paragraph, if (wholePage) start else end)) return null
+
+    val before = (maxOf(0, share.paragraph - 3)..share.paragraph)
+        .filterNot { it in chapter.images }
+        .joinToString("\n") { index ->
+            val text = chapter.paragraphs[index]
+            val stop = if (index == share.paragraph) start else text.length
+            text.take(stop)
+        }.takeLast(CONTEXT_LIMIT).dropWhile { it.isLowSurrogate() }.trim()
+
+    // A whole page already ends at the furthest visible fragment.
+    val lastIndex = if (share.chapter == limit.chapter) limit.paragraph else chapter.paragraphs.lastIndex
+    val after = if (wholePage) "" else (share.paragraph..minOf(lastIndex, share.paragraph + 3))
+        .filterNot { it in chapter.images }
+        .joinToString("\n") { index ->
+            val text = chapter.paragraphs[index]
+            val stop = if (pageMode && share.chapter == limit.chapter && index == lastIndex) limit.offset else text.length
+            val from = if (index == share.paragraph) end else 0
+            text.substring(from, stop)
+        }.readTake(CONTEXT_LIMIT).trim()
+    if (before.isBlank() && after.isBlank()) return null
+    return encodeReadShare(book, share.chapter, share.paragraph, share.quote, share.note, before, after)
+        .takeIf { it.length <= READ_SHARE_LIMIT }
 }

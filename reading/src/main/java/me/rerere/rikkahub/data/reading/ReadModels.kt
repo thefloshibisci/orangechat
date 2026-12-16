@@ -80,6 +80,13 @@ data class ReadSession(
     val active: Boolean = false,
 )
 
+/** An explicit grant follows an identified chat/assistant pair, never a bare book ID. */
+internal fun ReadSession.opening(book: String, chat: String, assistant: String?): ReadSession {
+    val sameOwner = authorized && conversationId == chat && !assistant.isNullOrBlank() && assistantId == assistant
+    return if (sameOwner) copy(bookId = book, active = false)
+    else ReadSession(bookId = book, conversationId = chat)
+}
+
 fun ReadBook.entry(progress: ReadProgress = ReadProgress()) = ReadBookEntry(
     id, title, author, format, chapters.size, chapters.sumOf { it.paragraphs.size }, progress, importedAt,
 )

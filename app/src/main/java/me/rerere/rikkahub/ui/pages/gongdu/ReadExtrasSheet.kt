@@ -165,11 +165,13 @@ internal fun ReadExtrasContent(
     val assistantReads = records.count { it.kind == "assistant_reading" }
     val journals = records.filter { it.kind == "journal" }.sortedByDescending { it.createdAt }
     val formatter = remember { SimpleDateFormat("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE) }
-    LazyColumn(modifier.testTag("read-extras"), contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val sectionGap = 12.dp
+    val itemGap = 6.dp
+    LazyColumn(modifier.testTag("read-extras"), contentPadding = PaddingValues(horizontal = 22.dp, vertical = sectionGap),
+        verticalArrangement = Arrangement.spacedBy(sectionGap)) {
         item {
             ReadSheetHeading(if (bookTitle == null) "备份与恢复" else "我们的阅读札记", onDismiss)
-            Text(bookTitle?.let { "《$it》 · 当前聊天" } ?: "保存整个书架，或从已有的阅读备份恢复。", Modifier.padding(top = 8.dp),
+            Text(bookTitle?.let { "《$it》 · 当前聊天" } ?: "保存整个书架，或从已有的阅读备份恢复。", Modifier.padding(top = itemGap),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
@@ -182,7 +184,7 @@ internal fun ReadExtrasContent(
             item {
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(sectionGap), verticalArrangement = Arrangement.spacedBy(itemGap)) {
                         Text("我的阅读 ${seconds / 60} 分 ${seconds % 60} 秒",
                             style = MaterialTheme.typography.titleLarge)
                         Text("助手读取 $assistantReads 个片段 · 札记 ${journals.size} 则", style = MaterialTheme.typography.bodyMedium)
@@ -197,15 +199,19 @@ internal fun ReadExtrasContent(
             }
             item {
                 OutlinedTextField(value = draft, onValueChange = onDraft, label = { Text("读完这一页，想记住什么？") },
-                    supportingText = { Text("${draft.length} / 4000") }, minLines = 3, maxLines = 6,
+                    minLines = 3, maxLines = 6,
                     enabled = !busy && canWrite, modifier = Modifier.fillMaxWidth().testTag("read-journal-input"))
-                TextButton(enabled = !busy && canWrite && draft.isNotBlank(), onClick = onSave,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text("留下札记") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("${draft.length} / 4000", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(enabled = !busy && canWrite && draft.isNotBlank(), onClick = onSave,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("留下札记") }
+                }
             }
             items(journals, key = { it.id }) { record ->
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(sectionGap), verticalArrangement = Arrangement.spacedBy(itemGap)) {
                         Text("${if (record.author == "assistant") "助手" else "我"} · ${formatter.format(Date(record.createdAt))}",
                             color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                         Text(record.text, style = MaterialTheme.typography.bodyLarge)
@@ -218,19 +224,18 @@ internal fun ReadExtrasContent(
         item {
             HorizontalDivider()
             Text("把阅读留存下来", style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+                modifier = Modifier.padding(top = sectionGap, bottom = itemGap))
             Text(if (bookTitle == null) "包含书籍、进度、批注和记录，恢复时跳过已有书籍。"
                 else "阅读备份包含整个书架；本书导出包含当前聊天的批注和札记。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(top = itemGap), horizontalArrangement = Arrangement.spacedBy(itemGap)) {
                 OutlinedButton(onClick = onBackup, enabled = !busy) { Text("保存阅读备份") }
                 OutlinedButton(onClick = onRestore, enabled = !busy) { Text("从备份恢复") }
             }
-            if (bookTitle != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (bookTitle != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(itemGap)) {
                 TextButton(onClick = onMarkdown, enabled = !busy) { Text("导出 Markdown") }
                 TextButton(onClick = onEpub, enabled = !busy) { Text("导出批注 EPUB") }
             }
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
