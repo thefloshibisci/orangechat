@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +98,7 @@ fun SettingSpeechPage(vm: SettingVM = koinViewModel()) {
     var selectedPage by remember { mutableIntStateOf(0) }
     // 视频设置是**独立可滚页**：它自己底部可能很长，塞进本页的非滚动 Column 顶部
     // 会把 TTS/ASR 列表挤成 0 高度（真机上表现为"展开后划不动、底部项点不到"）。
-    var videoSettingsOpen by remember { mutableStateOf(false) }
+    var videoSettingsOpen by rememberSaveable { mutableStateOf(false) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     if (videoSettingsOpen) {

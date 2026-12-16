@@ -21,10 +21,13 @@ import me.rerere.rikkahub.ui.theme.CustomColors
 @Composable
 fun BackButton(modifier: Modifier = Modifier) {
     val navController = LocalNavController.current
+    BackButton(modifier) { navController.popBackStack() }
+}
+
+@Composable
+fun BackButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     FilledTonalIconButton(
-        onClick = {
-            navController.popBackStack()
-        },
+        onClick = onClick,
         modifier = modifier,
         shapes = IconButtonDefaults.shapes(),
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = CustomColors.listItemColors.containerColor),
