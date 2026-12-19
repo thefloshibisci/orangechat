@@ -20,6 +20,17 @@ import java.io.OutputStream
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginImageSaveTest {
+    @Test fun previewOnlyAcceptsExactPageAndAsset() {
+        val url = "https://plugin-image.invalid/page/nai.asset.test_001"
+        assertEquals("nai.asset.test_001", previewAssetKey(url, "page"))
+        assertNull(previewAssetKey(url, "other"))
+        for (suffix in listOf(".0", "?query", "/other", "%2F", "#fragment")) {
+            assertNull(previewAssetKey(url + suffix, "page"))
+        }
+        assertNull(previewAssetKey(url.replace("nai.asset", "nai.job"), "page"))
+        assertNull(previewAssetKey(url.replace("https:", "http:"), "page"))
+    }
+
     @Test fun saveOriginalAndUpscaledBytesWithoutReencoding() {
         val store = PluginDataStore(RuntimeEnvironment.getApplication(), "image-save-test")
         for (size in listOf(64, 128)) {
@@ -30,9 +41,12 @@ class PluginImageSaveTest {
             val bytes = source.toByteArray() + "preserved-source-metadata".toByteArray()
             val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
             val key = "nai.asset.original_$size"
-            val chunks = encoded.chunked(24000)
+            val chunks = encoded.chunked(32)
             chunks.forEachIndexed { i, v -> store.setData("$key.$i", v) }
             store.setData(key, JSONObject().put("chunks", chunks.size).put("mime", "image/png").toString())
+            val preview = PluginImageSave.preview(store, key)
+            assertEquals("image/png", preview.mime)
+            assertArrayEquals(bytes, preview.bytes)
             val asset = PluginImageSave.load(store, key)
             val output = ByteArrayOutputStream()
             assertTrue(PluginImageSave.write(asset.encoded, false) { output }.getBoolean("success"))

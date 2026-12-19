@@ -94,6 +94,13 @@ internal const val bridgeJavascript = """
         writeFile: function(fileName, base64Data) {
             return bridgeCall('writeFile', {fileName: fileName, data: base64Data});
         },
+        // Page-local <img> source only. Never use the privileged bridge token in a resource URL.
+        getImageAssetUrl: function(assetKey) {
+            if (typeof assetKey !== 'string' || !/^nai[.]asset[.][A-Za-z0-9_-]{8,80}$/.test(assetKey)) {
+                throw new Error('Invalid image asset key');
+            }
+            return 'https://plugin-image.invalid/__IMAGE_PREVIEW_NONCE__/' + assetKey;
+        },
         saveImageAsset: function(assetKey) {
             return bridgeCall('saveImageAsset', {assetKey: assetKey});
         },
