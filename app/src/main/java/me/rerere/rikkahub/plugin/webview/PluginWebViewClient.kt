@@ -94,6 +94,7 @@ internal class PluginWebViewClient(
     @Volatile private var destroyed = false
     @Volatile private var trustedPage = false
     @Volatile private var pageEpoch = 0L
+    @Volatile private var previewNonce = UUID.randomUUID().toString()
     private var pageToken = UUID.randomUUID().toString()
 
     fun markDestroyed() {
@@ -113,12 +114,33 @@ internal class PluginWebViewClient(
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         trustedPage = false
         pageEpoch++
+        previewNonce = UUID.randomUUID().toString()
         pageToken = UUID.randomUUID().toString()
         super.onPageStarted(view, url, favicon)
     }
 
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         val url = request?.url ?: return null
+        if (url.host.equals("plugin-image.invalid", ignoreCase = true)) {
+            val nonce = previewNonce
+            val referer = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+            if (destroyed || !trustedPage || request.isForMainFrame || request.method != "GET" ||
+                (referer != null && !isTrustedLocalPluginPage(referer, pluginInfo.directory))
+            ) return deniedMedia()
+            val key = previewAssetKey(url.toString(), nonce) ?: return deniedMedia()
+            // WebView intercepts subresources off the UI thread. Only this plugin's store is in scope.
+            val image = try {
+                PluginImageSave.preview(dataStore, key)
+            } catch (_: Exception) {
+                return deniedMedia()
+            }
+            if (destroyed || !trustedPage || nonce != previewNonce) return deniedMedia()
+            return WebResourceResponse(
+                image.mime, null, 200, "OK",
+                mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
+                image.bytes.inputStream(),
+            )
+        }
         if (isLocalDataMediaRequest(url.toString())) {
             val referer = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
             val trustedReferer = referer == null || isTrustedLocalPluginPage(referer, pluginInfo.directory)
@@ -324,7 +346,9 @@ internal class PluginWebViewClient(
         trustedPage = isTrustedLocalPluginPage(url, pluginInfo.directory) &&
             isTrustedLocalPluginPage(view?.url, pluginInfo.directory)
         if (trustedPage) {
-            view?.evaluateJavascript(bridgeJavascript.replace("__ORANGE_PAGE_TOKEN__", pageToken), null)
+            val script = bridgeJavascript.replace("__ORANGE_PAGE_TOKEN__", pageToken)
+                .replace("__IMAGE_PREVIEW_NONCE__", previewNonce)
+            view?.evaluateJavascript(script, null)
             val theme = JSONObject(localData.themeTokens())
             view?.evaluateJavascript(
                 "(function(t){Object.keys(t).forEach(function(k){document.documentElement.style.setProperty(k,t[k]);});})($theme);",
@@ -577,4 +601,10 @@ internal class PluginWebViewClient(
     private fun postBridgeJson(webView: WebView, callbackId: String, value: JSONObject) {
         postJavascript(webView, pluginBridgeResultJavascript(callbackId, value))
     }
+}
+
+internal fun previewAssetKey(url: String, nonce: String): String? {
+    val prefix = "https://plugin-image.invalid/$nonce/"
+    if (!url.startsWith(prefix)) return null
+    return url.removePrefix(prefix).takeIf { it.matches(Regex("nai[.]asset[.][A-Za-z0-9_-]{8,80}")) }
 }

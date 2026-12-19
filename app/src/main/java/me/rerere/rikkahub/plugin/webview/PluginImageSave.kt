@@ -10,7 +10,21 @@ import java.io.OutputStream
 internal object PluginImageSave {
     data class Asset(val fileName: String, val encoded: String)
 
-    fun load(store: PluginDataStore, key: String): Asset {
+    data class Image(val bytes: ByteArray, val mime: String)
+
+    fun load(store: PluginDataStore, key: String): Asset = read(store, key) { encoded, _, _, extension ->
+        Asset("${key.removePrefix("nai.asset.")}.$extension", encoded)
+    }
+
+    fun preview(store: PluginDataStore, key: String): Image = read(store, key) { _, bytes, mime, _ ->
+        Image(bytes, mime)
+    }
+
+    private fun <T> read(
+        store: PluginDataStore,
+        key: String,
+        result: (String, ByteArray, String, String) -> T,
+    ): T {
         require(Regex("nai\\.asset\\.[A-Za-z0-9_-]{8,80}").matches(key))
         val metadata = requireNotNull(store.getData(key))
         require(metadata.length <= 4096)
@@ -37,7 +51,7 @@ internal object PluginImageSave {
             "image/webp" -> "webp"
             else -> error("Unsupported image format")
         }
-        return Asset("${key.removePrefix("nai.asset.")}.$extension", encoded)
+        return result(encoded, bytes, meta.getString("mime"), extension)
     }
 
     fun write(encoded: String?, cancelled: Boolean, open: () -> OutputStream?): JSONObject {
