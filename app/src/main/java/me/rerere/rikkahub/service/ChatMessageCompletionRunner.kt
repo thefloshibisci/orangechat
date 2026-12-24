@@ -186,7 +186,9 @@ internal class ChatMessageCompletionRunner(
         var completedGenerationReplyId: Uuid? = null
         val hookObservedAt = System.currentTimeMillis()
         val hookReceipt = "orangechat:${Uuid.random()}"
-        suspend fun reportHook(status: String, delivered: List<String> = emptyList()) {
+        var hookHistory = emptyList<UIMessage>()
+        suspend fun reportHook(status: String, delivered: List<String> = emptyList(),
+            companionDelivered: List<String> = emptyList(), reply: UIMessage? = null) {
             val user = hookUser ?: return
             if (!hookParticipating || !hookIsCurrent()) return
             try {
@@ -200,6 +202,9 @@ internal class ChatMessageCompletionRunner(
                     status,
                     hookElapsedMs,
                     hookObservedAt,
+                    reply = reply,
+                    history = hookHistory,
+                    companionDelivered = companionDelivered,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -252,7 +257,13 @@ internal class ChatMessageCompletionRunner(
                                 messagesForGeneration.lastOrNull()?.role == MessageRole.USER,
                                 ::hookIsCurrent,
                                 retryFailed = retryFailedRecall,
-                            ).also { hookRecall = it }
+                            ).also { result ->
+                                hookRecall = result
+                                if (result?.evaluationRequired == true && hookConfig.companionEvaluation) {
+                                    val index = messagesForGeneration.indexOfLast { it.id == latestUserMessage.id }
+                                    if (index > 0) hookHistory = messagesForGeneration.subList(0, index).takeLast(16)
+                                }
+                            }
                         } finally {
                             hookElapsedMs = (System.nanoTime() - started) / 1_000_000
                         }
@@ -630,7 +641,7 @@ internal class ChatMessageCompletionRunner(
         hookConfig: SereinHookConfig,
         completedGenerationReplyId: Uuid?,
         hookTransformer: SereinRecallTransformer?,
-        reportHook: suspend (String, List<String>) -> Unit,
+        reportHook: suspend (String, List<String>, List<String>, UIMessage?) -> Unit,
         activityUserId: String?,
         activityStore: ProactiveActivityStore,
         activityTransformer: ProactiveActivityTransformer?,
@@ -649,9 +660,13 @@ internal class ChatMessageCompletionRunner(
                 }
                 val valid = completedReply.isSereinCompletedReply()
                 // Completion is an observed model event; ACK/upload eligibility remains stricter.
+                val memoryDelivered = if (status == "completed" && valid) hookTransformer?.deliveredIds.orEmpty() else emptyList()
+                val companionDelivered = if (status == "completed" && valid) hookTransformer?.deliveredCompanionIds.orEmpty() else emptyList()
                 reportHook(
                     status,
-                    if (status == "completed" && valid) hookTransformer?.deliveredIds.orEmpty() else emptyList(),
+                    memoryDelivered,
+                    companionDelivered,
+                    completedReply,
                 )
             } catch (e: CancellationException) {
                 throw e

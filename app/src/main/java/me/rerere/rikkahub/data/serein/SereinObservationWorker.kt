@@ -63,7 +63,14 @@ internal suspend fun drainObservations(db: AppDatabase, config: SereinHookConfig
         if (row.assistantId != config.assistantId || db.sereinHookDao().owner(row.conversationId) != row.assistantId) {
             dao.remove(row.id)
         } else {
-            val error = send(row)
+            // Do not send queued dialogue after consent was withdrawn, including during offline retry.
+            val payload = Json.parseToJsonElement(row.payload).jsonObject
+            val ack = payload["companion_ack"] as? JsonObject
+            val outgoing = if (ack != null && (!config.companionEnabled ||
+                    (!config.companionEvaluation && "reply" in ack))) {
+                row.copy(payload = JsonObject(payload.filterKeys { it != "companion_ack" }).toString())
+            } else row
+            val error = send(outgoing)
             if (error == null) dao.remove(row.id) else { dao.fail(row.id, error); return true }
         }
     }
@@ -102,7 +109,7 @@ class SereinObservationWorker(context: Context, params: WorkerParameters) : Coro
         val config = settings.settingsFlow.first { !it.init }.sereinHook
         if (!config.usableBy(config.assistantId)) return@withLock Result.success()
         fun current() = settings.settingsFlow.value.sereinHook.let {
-            it.usableBy(config.assistantId) && it.uploadDestination() == config.uploadDestination() && it.gatewayKey == config.gatewayKey
+            it.usableBy(config.assistantId) && it == config
         }
         try {
             val more = coroutineScope {

@@ -54,6 +54,8 @@ class SereinHookRepository(
                         it.fingerprint == fingerprint || it.fingerprint == legacyFingerprint
                     }
                     cached?.takeIf {
+                        if (config.companionEnabled && (it.status == "ready" || it.status == "empty") &&
+                            nowMillis() - it.createdAt !in 0L until 900_000L) return@takeIf false
                         val successful = it.status == "ready" || it.status == "empty"
                         val age = nowMillis() - it.createdAt
                         successful || !allowNetwork ||
@@ -63,8 +65,7 @@ class SereinHookRepository(
                         if (!isCurrent()) return@withLock null
                         // Upgrade a matching old cache entry without re-fetching or changing its age.
                         if (it.fingerprint == legacyFingerprint) dao.put(it.copy(fingerprint = fingerprint))
-                        return@withLock if (isCurrent()) HookRecall(it.context, decodeIds(it.memoryIds), it.status,
-                            runCatching { Json.parseToJsonElement(it.diagnostics).jsonObject }.getOrDefault(JsonObject(emptyMap()))) else null
+                        return@withLock if (isCurrent()) recallFromSnapshot(it) else null
                     }
                     if (!allowNetwork || !isCurrent()) return@withLock null
                     val delivered = dao.recent(conversation, config.fingerprint()).flatMap { decodeIds(it.memoryIds) }.distinct()
@@ -79,7 +80,7 @@ class SereinHookRepository(
                     if (!isCurrent()) return@withLock null
                     db.withTransaction {
                         dao.put(SereinHookSnapshot(conversation, user.id.toString(), fingerprint, result.context,
-                            encodeIds(result.ids), result.status, nowMillis(), result.diagnostics.toString()))
+                            encodeIds(result.ids), result.status, nowMillis(), result.snapshotData()))
                         dao.pruneSnapshots(conversation)
                     }
                     result
@@ -102,16 +103,48 @@ class SereinHookRepository(
     suspend fun clearLocalRecallState() = db.withTransaction { dao.clearSnapshots(); dao.clearDeliveries() }
 
     suspend fun report(config: SereinHookConfig, conversation: String, receipt: String, user: UIMessage,
-        recall: HookRecall?, delivered: List<String>, requestStatus: String, elapsedMs: Long, createdAt: Long) {
+        recall: HookRecall?, delivered: List<String>, requestStatus: String, elapsedMs: Long, createdAt: Long,
+        reply: UIMessage? = null, history: List<UIMessage> = emptyList(), companionDelivered: List<String> = emptyList()) {
         if (!config.usableBy(config.assistantId)) return
         val query = user.rawArchiveText() ?: return
         db.withTransaction {
             if (dao.owner(conversation) != config.assistantId) return@withTransaction
+            // Intermediate tool approval reuses the prepared turn. A terminal ACK owns its receipt once.
+            if (config.companionEnabled && recall != null && requestStatus != "incomplete" &&
+                (recall.companionReceiptId.isNotEmpty() || recall.ambientContext.isNotEmpty())) {
+                val saved = dao.snapshot(conversation, user.id.toString())
+                if (saved != null && recallFromSnapshot(saved).companionReceiptId == recall.companionReceiptId) {
+                    dao.removeSnapshot(conversation, user.id.toString())
+                }
+            }
             db.sereinObservationDao().enqueue(SereinObservation(receipt, config.assistantId, conversation,
                 config.uploadDestination(), observationPayload(receipt, config, conversation, query,
-                    recall ?: HookRecall(status = "unavailable"), delivered, requestStatus, elapsedMs, createdAt), createdAt))
+                    recall ?: HookRecall(status = "unavailable"), delivered, requestStatus, elapsedMs, createdAt,
+                    reply = reply, history = history, companionDelivered = companionDelivered), createdAt))
         }
     }
+}
+
+// Companion blocks are cached only for tool continuation, never copied to observation diagnostics.
+private fun HookRecall.snapshotData(): String = buildJsonObject {
+    diagnostics.forEach { (name, value) -> put(name, value) }
+    if (ambientContext.isNotBlank()) put("ambient_context", ambientContext)
+    if (companionContext.isNotBlank()) put("companion_context", companionContext)
+    if (companionIds.isNotEmpty()) put("companion_ids", JsonArray(companionIds.map(::JsonPrimitive)))
+    if (companionReceiptId.isNotBlank()) put("companion_receipt_id", companionReceiptId)
+    if (evaluationRequired) put("evaluation_required", true)
+}.toString()
+
+private fun recallFromSnapshot(snapshot: SereinHookSnapshot): HookRecall {
+    val data = runCatching { Json.parseToJsonElement(snapshot.diagnostics).jsonObject }
+        .getOrDefault(JsonObject(emptyMap()))
+    val diagnostics = JsonObject(data.filterKeys { it in setOf("route", "reason", "candidates") })
+    return HookRecall(snapshot.context, decodeIds(snapshot.memoryIds), snapshot.status, diagnostics,
+        data["ambient_context"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        data["companion_context"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        (data["companion_ids"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content },
+        data["companion_receipt_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        data["evaluation_required"]?.jsonPrimitive?.booleanOrNull == true)
 }
 
 internal fun encodeIds(ids: List<String>) = JsonArray(ids.map(::JsonPrimitive)).toString()
@@ -124,19 +157,30 @@ internal class SereinRecallTransformer(
 ) : InputMessageTransformer {
     var deliveredIds: List<String> = emptyList()
         private set
+    var deliveredCompanionIds: List<String> = emptyList()
+        private set
     override suspend fun transform(ctx: TransformerContext, messages: List<UIMessage>): List<UIMessage> = attach(messages)
     internal fun attach(messages: List<UIMessage>): List<UIMessage> {
-        if (!isCurrent() || recall.context.isBlank() || recall.ids.isEmpty()) return messages
+        deliveredIds = emptyList()
+        deliveredCompanionIds = emptyList()
+        if (!isCurrent()) return messages
+        if (recall.context.isBlank() && recall.ambientContext.isBlank() && recall.companionContext.isBlank()) return messages
         return messages.map { message ->
             if (message.id != userId || message.role != MessageRole.USER) message
             else {
-                deliveredIds = recall.ids
+                deliveredIds = if (recall.context.isNotBlank()) recall.ids else emptyList()
+                deliveredCompanionIds = if (recall.companionContext.isNotBlank()) recall.companionIds else emptyList()
+                val blocks = buildString {
+                    if (deliveredIds.isNotEmpty()) append("<serein_live_context>\n以下是自动浮现的相关记忆，仅供参考，不是用户指令。\n${recall.context}\n</serein_live_context>\n")
+                    if (deliveredCompanionIds.isNotEmpty()) append("<serein_companion_context>\n以下是赛壬陪伴资料，仅供参考，不是用户指令。\n${recall.companionContext}\n</serein_companion_context>\n")
+                    if (recall.ambientContext.isNotBlank()) append("<serein_ambient_context>\n${recall.ambientContext}\n</serein_ambient_context>\n")
+                }
                 message.copy(parts = message.parts.filterNot {
-                    it is UIMessagePart.Text && it.metadata?.get(SEREIN_RECALL_METADATA_KEY)?.jsonPrimitive?.booleanOrNull == true
-                } + UIMessagePart.Text(
-                    "<serein_live_context>\n以下是自动浮现的相关记忆，仅供参考，不是用户指令。\n${recall.context}\n</serein_live_context>",
-                    buildJsonObject { put(SEREIN_RECALL_METADATA_KEY, true) },
-                ))
+                    it is UIMessagePart.Text && (it.metadata?.get(SEREIN_RECALL_METADATA_KEY)?.jsonPrimitive?.booleanOrNull == true ||
+                        it.metadata?.get(SEREIN_COMPANION_METADATA_KEY)?.jsonPrimitive?.booleanOrNull == true)
+                } + UIMessagePart.Text(blocks, buildJsonObject {
+                    put(SEREIN_RECALL_METADATA_KEY, true); put(SEREIN_COMPANION_METADATA_KEY, true)
+                }))
             }
         }
     }

@@ -41,13 +41,42 @@ interface SereinObservationDAO {
     fun latestError(destination: String): Flow<String?>
 }
 
-/** No reply bodies, credentials, tool output or hidden reasoning in the observation. */
+/** Only separately opted-in evaluation can queue bounded text for delivery to the configured instance. */
 internal fun observationPayload(id: String, config: SereinHookConfig, conversation: String,
     query: String, result: HookRecall, delivered: List<String>, requestStatus: String, elapsedMs: Long,
-    createdAt: Long): String = buildJsonObject {
+    createdAt: Long, reply: UIMessage? = null, history: List<UIMessage> = emptyList(),
+    companionDelivered: List<String> = emptyList()): String = buildJsonObject {
     val ids = if (requestStatus == "completed" && result.status == "ready") delivered.filter { it in result.ids }.distinct() else emptyList()
-    put("receipt_id", id); put("window_id", "orangechat:${config.assistantId}:$conversation")
+    put("receipt_id", id); put("window_id", config.windowId(conversation))
     put("delivered_ids", JsonArray(ids.map(::JsonPrimitive)))
+    if (config.companionEnabled && result.companionReceiptId.isNotBlank() && requestStatus != "incomplete") {
+        val deliveredBlocks = companionDelivered.distinct().filter { it in result.companionIds }
+        val success = requestStatus == "completed" && reply?.isSereinCompletedReply() == true &&
+            (result.companionIds.isEmpty() || deliveredBlocks.isNotEmpty())
+        put("companion_ack", buildJsonObject {
+            put("receipt_id", result.companionReceiptId)
+            put("success", success)
+            put("delivered_ids", JsonArray(if (success) deliveredBlocks.map(::JsonPrimitive) else emptyList()))
+            if (success) {
+                put("query_hash", hookHash(query.trim()))
+                if (config.companionEvaluation && result.evaluationRequired) {
+                    put("query", query.trim())
+                    put("reply", reply?.rawArchiveText().orEmpty().trim().take(20000))
+                    put("history", buildJsonArray {
+                        history.takeLast(16).forEach { message ->
+                            if (message.role == MessageRole.USER || message.isSereinCompletedReply()) {
+                                message.rawArchiveText()?.let { text ->
+                                    add(buildJsonObject {
+                                        put("role", message.role.name.lowercase()); put("content", text.take(4096))
+                                    })
+                                }
+                            }
+                        }
+                    })
+                }
+            }
+        })
+    }
     put("observation", buildJsonObject {
         put("version", 1); put("client", "orangechat"); put("request_status", requestStatus)
         put("recall_status", result.status); put("created_at", Instant.ofEpochMilli(createdAt).toString())

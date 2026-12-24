@@ -65,7 +65,7 @@ internal suspend fun SereinUploadDAO.capture(config: SereinHookConfig, assistant
         val sourceId = "orangechat:$assistant:$conversation:${message.id}"
         val payload = buildJsonObject {
             put("source", "orangechat"); put("client", "orangechat")
-            put("conversation_id", conversation); put("session_id", "orangechat:$assistant:$conversation")
+            put("conversation_id", conversation); put("session_id", config.windowId(conversation))
             put("events", buildJsonArray { add(buildJsonObject {
                 put("source_event_id", sourceId); put("role", message.role.name.lowercase())
                 put("text", text); put("created_at", message.createdAt.toInstant(TimeZone.currentSystemDefault()).toString())
