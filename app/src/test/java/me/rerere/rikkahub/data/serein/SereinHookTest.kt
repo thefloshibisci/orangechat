@@ -337,4 +337,17 @@ class SereinHookTest {
         val withExtra = original.copy(parts = original.parts + extraInfoMessagePart("private device context"))
         assertEquals("real text", withExtra.rawArchiveText())
     }
+    @Test fun `companion-only response parses without treating it as memory`() {
+        val parsed = parseHookRecall("""{"ok":true,"injected":false,"memory_context":"","additional_context":"Companion block",
+            "companion_context":"Companion block","companion_ids":["memo:test"],"companion_receipt_id":"companion:synthetic"}""")
+        assertEquals("", parsed.context)
+        assertEquals("Companion block", parsed.companionContext)
+        assertEquals(listOf("memo:test"), parsed.companionIds)
+        assertEquals("companion:synthetic", parsed.companionReceiptId)
+    }
+
+    @Test fun `companion setting changes the recall cache fingerprint`() {
+        assertNotEquals(config.fingerprint(), config.copy(companionEnabled = true).fingerprint())
+    }
+
 }

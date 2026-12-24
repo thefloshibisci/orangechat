@@ -6,6 +6,7 @@ import kotlinx.serialization.json.*
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.db.entity.ConversationEntity
+import me.rerere.rikkahub.data.serein.rawArchiveText
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -41,13 +42,31 @@ interface SereinObservationDAO {
     fun latestError(destination: String): Flow<String?>
 }
 
-/** No reply bodies, credentials, tool output or hidden reasoning in the observation. */
+/** Persisted diagnostics omit reply bodies; companion_ack is transiently sent for post-reply evaluation. */
 internal fun observationPayload(id: String, config: SereinHookConfig, conversation: String,
     query: String, result: HookRecall, delivered: List<String>, requestStatus: String, elapsedMs: Long,
-    createdAt: Long): String = buildJsonObject {
+    createdAt: Long, reply: UIMessage? = null, history: List<UIMessage> = emptyList(),
+    companionDelivered: List<String> = result.companionIds): String = buildJsonObject {
     val ids = if (requestStatus == "completed" && result.status == "ready") delivered.filter { it in result.ids }.distinct() else emptyList()
     put("receipt_id", id); put("window_id", "orangechat:${config.assistantId}:$conversation")
     put("delivered_ids", JsonArray(ids.map(::JsonPrimitive)))
+    if (result.companionReceiptId.isNotBlank()) {
+        val success = requestStatus == "completed" && reply?.isSereinCompletedReply() == true
+        val historyItems = history.asSequence().filter { it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT }
+            .mapNotNull { message -> message.rawArchiveText()?.let { text ->
+                buildJsonObject { put("role", message.role.name.lowercase()); put("content", text.take(4096)) }
+            } }.toList().takeLast(16)
+        put("companion_ack", buildJsonObject {
+            put("receipt_id", result.companionReceiptId)
+            put("success", success)
+            put("delivered_ids", buildJsonArray {
+            if (success) companionDelivered.distinct().forEach { add(JsonPrimitive(it)) }
+        })
+            put("query", query.take(20000))
+            put("reply", if (success) reply?.rawArchiveText().orEmpty().take(20000) else "")
+            put("history", buildJsonArray { historyItems.forEach { add(it) } })
+        })
+    }
     put("observation", buildJsonObject {
         put("version", 1); put("client", "orangechat"); put("request_status", requestStatus)
         put("recall_status", result.status); put("created_at", Instant.ofEpochMilli(createdAt).toString())

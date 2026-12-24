@@ -108,4 +108,21 @@ class SereinHookUiTest {
         compose.waitUntil(5000) { !compose.onAllNodes(isDialog()).fetchSemanticsNodes().any() }
         assertFalse(saved!!.enabled)
     }
+    @Test fun `companion context is opt in and saves independently from recall`() {
+        val assistant = Assistant(name = "南枳")
+        var saved: SereinHookConfig? = null
+        compose.setContent {
+            var config by remember { mutableStateOf(SereinHookConfig(enabled = true, assistantId = assistant.id.toString(),
+                baseUrl = "https://memory.example", gatewayKey = "synthetic-key")) }
+            MemoryTestTheme { Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                SereinHookControls(assistant, config, { saved = it; config = it }, { "synthetic" })
+            } }
+        }
+        compose.onNodeWithTag("serein-companion").assertIsOff().performClick()
+        compose.waitUntil(5000) { saved?.companionEnabled == true }
+        assertTrue(saved!!.enabled)
+        compose.onNodeWithTag("serein-companion").assertIsOn().performClick()
+        compose.waitUntil(5000) { saved?.companionEnabled == false }
+    }
+
 }

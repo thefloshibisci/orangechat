@@ -14,6 +14,7 @@ data class SereinHookConfig(
     val generation: String = "",
     val uploadEnabled: Boolean = false,
     val uploadStartedAt: String = "",
+    val companionEnabled: Boolean = false,
 ) {
     val waitMs: Long get() = timeoutMs.coerceIn(2000, 5000)
     fun rootUrl(): String? = baseUrl.trim().toHttpUrlOrNull()?.takeIf {
@@ -25,7 +26,7 @@ data class SereinHookConfig(
         gatewayKey.isNotBlank() && uploadStartedAt.isNotBlank()
     // Key rotation and recall timeout changes must not reroute or duplicate originals.
     fun uploadDestination() = hookHash("$assistantId\u0000${rootUrl()}")
-    fun fingerprint(): String = hookHash("$assistantId\u0000${rootUrl()}\u0000$gatewayKey\u0000$generation\u0000$waitMs")
+    fun fingerprint(): String = hookHash("$assistantId\u0000${rootUrl()}\u0000$gatewayKey\u0000$generation\u0000$waitMs\u0000$companionEnabled")
     override fun toString() = "SereinHookConfig(enabled=$enabled, timeoutMs=$waitMs, credentials=redacted)"
 }
 

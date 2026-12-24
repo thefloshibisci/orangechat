@@ -114,6 +114,23 @@ internal fun SereinHookControls(
                 },
             )
             item(
+                headlineContent = { Text("陪伴上下文") },
+                supportingContent = { Text(if (mine && config.companionEnabled) "梦境、备忘与当前时间会随本轮注入" else "只使用记忆召回，不注入陪伴资料") },
+                trailingContent = {
+                    Switch(modifier = Modifier.testTag("serein-companion"), checked = mine && config.companionEnabled,
+                        enabled = available && mine && config.enabled && !busy,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                busy = true
+                                try { onSave(config.copy(companionEnabled = enabled)) }
+                                catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { error = "设置未保存，请重试。" }
+                                finally { busy = false }
+                            }
+                        })
+                },
+            )
+            item(
                 headlineContent = { Text("上传新聊天") },
                 supportingContent = { Text("后台上传，断网重试") },
                 trailingContent = {

@@ -71,6 +71,7 @@ import me.rerere.rikkahub.data.serein.SereinHookRepository
 import me.rerere.rikkahub.data.serein.SereinRecallTransformer
 import me.rerere.rikkahub.data.serein.isSereinCompletedReply
 import me.rerere.rikkahub.data.serein.sereinSuccessfulRequestStatus
+import me.rerere.rikkahub.data.serein.rawArchiveText
 import me.rerere.rikkahub.data.service.ProactiveActivity
 import me.rerere.rikkahub.data.service.ProactiveActivityStore
 import me.rerere.rikkahub.data.service.ProactiveActivityTransformer
@@ -186,7 +187,11 @@ internal class ChatMessageCompletionRunner(
         var completedGenerationReplyId: Uuid? = null
         val hookObservedAt = System.currentTimeMillis()
         val hookReceipt = "orangechat:${Uuid.random()}"
-        suspend fun reportHook(status: String, delivered: List<String> = emptyList()) {
+        fun hookHistory(messages: List<UIMessage>, exclude: Set<Uuid> = emptySet()): List<UIMessage> =
+            messages.asSequence().filter { it.id !in exclude && (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) }
+                .filter { it.rawArchiveText() != null }.takeLast(16).toList()
+        suspend fun reportHook(status: String, delivered: List<String> = emptyList(),
+            companionDelivered: List<String> = emptyList(), reply: UIMessage? = null, history: List<UIMessage> = emptyList()) {
             val user = hookUser ?: return
             if (!hookParticipating || !hookIsCurrent()) return
             try {
@@ -200,6 +205,9 @@ internal class ChatMessageCompletionRunner(
                     status,
                     hookElapsedMs,
                     hookObservedAt,
+                    reply = reply,
+                    history = history,
+                    companionDelivered = companionDelivered,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -549,7 +557,10 @@ internal class ChatMessageCompletionRunner(
                 hookConfig = hookConfig,
                 completedGenerationReplyId = completedGenerationReplyId,
                 hookTransformer = hookTransformer,
-                reportHook = ::reportHook,
+                hookUser = hookUser,
+                reportHook = { status, delivered, companionDelivered, reply, history ->
+                    reportHook(status, delivered, companionDelivered, reply, history)
+                },
                 activityUserId = activityUserId,
                 activityStore = activityStore,
                 activityTransformer = activityTransformer,
@@ -630,7 +641,8 @@ internal class ChatMessageCompletionRunner(
         hookConfig: SereinHookConfig,
         completedGenerationReplyId: Uuid?,
         hookTransformer: SereinRecallTransformer?,
-        reportHook: suspend (String, List<String>) -> Unit,
+        hookUser: UIMessage?,
+        reportHook: suspend (String, List<String>, List<String>, UIMessage?, List<UIMessage>) -> Unit,
         activityUserId: String?,
         activityStore: ProactiveActivityStore,
         activityTransformer: ProactiveActivityTransformer?,
@@ -649,9 +661,14 @@ internal class ChatMessageCompletionRunner(
                 }
                 val valid = completedReply.isSereinCompletedReply()
                 // Completion is an observed model event; ACK/upload eligibility remains stricter.
+                val memoryDelivered = if (status == "completed" && valid) hookTransformer?.deliveredIds.orEmpty() else emptyList()
+                val companionDelivered = if (status == "completed" && valid) hookTransformer?.deliveredCompanionIds.orEmpty() else emptyList()
                 reportHook(
                     status,
-                    if (status == "completed" && valid) hookTransformer?.deliveredIds.orEmpty() else emptyList(),
+                    memoryDelivered,
+                    companionDelivered,
+                    completedReply,
+                    hookHistory(finalConversation.currentMessages, setOfNotNull(completedReply.id, hookUser?.id)),
                 )
             } catch (e: CancellationException) {
                 throw e

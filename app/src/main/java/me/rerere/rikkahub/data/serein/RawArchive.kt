@@ -12,6 +12,7 @@ import kotlin.uuid.Uuid
 /** Reserved metadata for request-only memory and synthetic messages; literal user tags are not removed. */
 const val SEREIN_RECALL_METADATA_KEY = "orangechat_serein_recall"
 const val SYNTHETIC_METADATA_KEY = "orangechat_synthetic"
+const val SEREIN_COMPANION_METADATA_KEY = "orangechat_serein_companion"
 
 internal fun UIMessage.rawArchiveText(): String? {
     if (role != MessageRole.USER && role != MessageRole.ASSISTANT) return null
