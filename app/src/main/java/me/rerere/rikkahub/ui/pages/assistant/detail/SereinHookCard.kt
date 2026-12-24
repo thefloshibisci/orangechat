@@ -105,7 +105,7 @@ internal fun SereinHookControls(
                         if (enabled) { enableRecallOnSave = true; editing = true }
                         else scope.launch {
                             busy = true
-                            try { onSave(config.copy(enabled = false, generation = Uuid.random().toString())) }
+                            try { onSave(config.copy(enabled = false, companionEnabled = false, companionEvaluation = false, generation = Uuid.random().toString())) }
                             catch (e: CancellationException) { throw e }
                             catch (_: Exception) { error = "设置未保存，请重试。" }
                             finally { busy = false }
@@ -122,7 +122,7 @@ internal fun SereinHookControls(
                         onCheckedChange = { enabled ->
                             scope.launch {
                                 busy = true
-                                try { onSave(config.copy(companionEnabled = enabled)) }
+                                try { onSave(config.copy(companionEnabled = enabled, companionEvaluation = false)) }
                                 catch (e: CancellationException) { throw e }
                                 catch (_: Exception) { error = "设置未保存，请重试。" }
                                 finally { busy = false }
@@ -130,6 +130,24 @@ internal fun SereinHookControls(
                         })
                 },
             )
+            if (mine && config.enabled && config.companionEnabled) {
+                item(
+                    headlineContent = { Text("允许 Hook 心绪与防撤退评估") },
+                    supportingContent = { Text("实例需要评估时，会排队发送本轮问答和此前最多 16 条文字。与上传新聊天独立；开启上传时心绪由上传处理。") },
+                    trailingContent = {
+                        Switch(modifier = Modifier.testTag("serein-evaluation"), checked = config.companionEvaluation,
+                            enabled = !busy, onCheckedChange = { enabled ->
+                                scope.launch {
+                                    busy = true
+                                    try { onSave(config.copy(companionEvaluation = enabled)) }
+                                    catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) { error = "设置未保存，请重试。" }
+                                    finally { busy = false }
+                                }
+                            })
+                    },
+                )
+            }
             item(
                 headlineContent = { Text("上传新聊天") },
                 supportingContent = { Text("后台上传，断网重试") },
@@ -211,7 +229,8 @@ internal fun SereinHookControls(
         var working by remember { mutableStateOf(false) }
         var accepted by remember { mutableStateOf(false) }
         fun draft() = config.copy(enabled = config.enabled || enableRecallOnSave, assistantId = owner, baseUrl = url.trim(), gatewayKey = key.trim(),
-            timeoutMs = wait, generation = Uuid.random().toString())
+            timeoutMs = wait, generation = Uuid.random().toString(),
+            companionEvaluation = config.companionEvaluation && url.trim() == config.baseUrl && key.trim() == config.gatewayKey)
         val valid = draft().rootUrl() != null && key.isNotBlank()
         AlertDialog(onDismissRequest = { if (!working) editing = false }, title = { Text("连接 Serein") },
             text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),

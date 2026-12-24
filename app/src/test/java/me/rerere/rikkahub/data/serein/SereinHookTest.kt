@@ -337,17 +337,82 @@ class SereinHookTest {
         val withExtra = original.copy(parts = original.parts + extraInfoMessagePart("private device context"))
         assertEquals("real text", withExtra.rawArchiveText())
     }
-    @Test fun `companion-only response parses without treating it as memory`() {
-        val parsed = parseHookRecall("""{"ok":true,"injected":false,"memory_context":"","additional_context":"Companion block",
-            "companion_context":"Companion block","companion_ids":["memo:test"],"companion_receipt_id":"companion:synthetic"}""")
+    private val companionWire = """{"ok":true,"injected":false,"memory_context":"","recalled_ids":[],
+        "additional_context":"Companion block","companion_context":"Companion block","ambient_context":"Clock",
+        "companion_ids":["memo:test"],"companion_receipt_id":"companion:synthetic","evaluation_required":true}"""
+
+    @Test fun `companion only response stays separate and cannot enable itself`() {
+        val parsed = parseHookRecall(companionWire, companion = true)
         assertEquals("", parsed.context)
+        assertEquals("empty", parsed.status)
         assertEquals("Companion block", parsed.companionContext)
         assertEquals(listOf("memo:test"), parsed.companionIds)
         assertEquals("companion:synthetic", parsed.companionReceiptId)
-    }
-
-    @Test fun `companion setting changes the recall cache fingerprint`() {
+        assertFalse(parsed.evaluationRequired)
+        assertEquals(HookRecall(), parseHookRecall(companionWire))
+        assertEquals("invalid_response", parseHookRecall(companionWire.replace("Companion block", ""), true).status)
+        assertEquals("invalid_response", parseHookRecall(companionWire.replace("memo:test", "memo:"), true).status)
         assertNotEquals(config.fingerprint(), config.copy(companionEnabled = true).fingerprint())
     }
 
+    @Test fun `companion replay and ack use the same window and never export history by default`() = runBlocking {
+        val db = database()
+        try {
+            val seen = mutableListOf<okhttp3.Request>()
+            val client = SereinHookClient(OkHttpClient.Builder().addInterceptor { chain ->
+                seen += chain.request()
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("synthetic").body(companionWire.toResponseBody()).build()
+            }.build())
+            val cfg = config.copy(companionEnabled = true)
+            val repo = SereinHookRepository(db, client)
+            val user = UIMessage.user("  original question  ")
+            val result = requireNotNull(repo.prepare(cfg, "a", "chat", user, true, { true }))
+            val buffer = okio.Buffer()
+            seen.single().body!!.writeTo(buffer)
+            val request = Json.parseToJsonElement(buffer.readUtf8()).jsonObject
+            assertEquals("orangechat:a:chat", request.getValue("session_id").jsonPrimitive.content)
+            assertEquals(false, request.getValue("companion_evaluation").jsonPrimitive.boolean)
+            val transformer = SereinRecallTransformer(user.id, result) { true }
+            val attached = transformer.attach(listOf(user)).single()
+            assertTrue(attached.toText().contains("Companion block"))
+            assertTrue(attached.toText().contains("Clock"))
+            assertFalse(attached.toText().contains("serein_live_context"))
+            assertEquals(user.rawArchiveText(), attached.rawArchiveText())
+            repo.report(cfg, "chat", "pending", user, result, emptyList(), "incomplete", 10, 10)
+            val dao = db.sereinObservationDao()
+            assertFalse(dao.next(cfg.uploadDestination())!!.payload.contains("companion_ack"))
+            dao.remove("pending")
+            assertEquals(result, repo.prepare(cfg, "a", "chat", user, false, { true }))
+            assertEquals(1, seen.size)
+            repo.report(cfg, "chat", "end", user, result, emptyList(), "completed", 11, 11,
+                reply(), listOf(UIMessage.user("private history")), transformer.deliveredCompanionIds)
+            val row = dao.next(cfg.uploadDestination())!!
+            val body = Json.parseToJsonElement(row.payload).jsonObject
+            assertEquals(request["session_id"], body["window_id"])
+            val ack = body.getValue("companion_ack").jsonObject
+            assertTrue(ack.getValue("success").jsonPrimitive.boolean)
+            assertEquals(hookHash("original question"), ack.getValue("query_hash").jsonPrimitive.content)
+            assertEquals(listOf("memo:test"), decodeIds(ack["delivered_ids"].toString()))
+            assertFalse("reply" in ack || "history" in ack || "query" in ack)
+            assertFalse(row.payload.contains("private history") || row.payload.contains("Companion block"))
+            assertNull(db.sereinHookDao().snapshot("chat", user.id.toString()))
+        } finally { db.close() }
+    }
+
+    @Test fun `evaluation needs consent valid completion and actual delivery`() {
+        val result = parseHookRecall(companionWire, true, true)
+        val cfg = config.copy(companionEnabled = true, companionEvaluation = true)
+        fun ack(status: String, delivered: List<String>) = Json.parseToJsonElement(observationPayload(
+            "id", cfg, "chat", "q", result, emptyList(), status, 0, 0, reply(),
+            List(20) { UIMessage.user("entry-$it") }, delivered,
+        )).jsonObject.getValue("companion_ack").jsonObject
+        val success = ack("completed", result.companionIds)
+        assertEquals(16, success.getValue("history").jsonArray.size)
+        assertEquals("synthetic reply", success.getValue("reply").jsonPrimitive.content)
+        for (failed in listOf(ack("failed", result.companionIds), ack("completed", emptyList()))) {
+            assertFalse(failed.getValue("success").jsonPrimitive.boolean)
+            assertFalse("history" in failed || "reply" in failed)
+        }
+    }
 }

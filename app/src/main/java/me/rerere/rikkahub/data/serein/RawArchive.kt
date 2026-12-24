@@ -20,7 +20,7 @@ internal fun UIMessage.rawArchiveText(): String? {
     fun UIMessagePart.Text.flag(key: String) = (metadata?.get(key) as? JsonPrimitive)?.booleanOrNull == true
     if (texts.any { it.flag(SYNTHETIC_METADATA_KEY) }) return null
     return texts.filterNot {
-        it.flag(EXTRA_INFO_METADATA_KEY) || it.flag(SEREIN_RECALL_METADATA_KEY)
+        it.flag(EXTRA_INFO_METADATA_KEY) || it.flag(SEREIN_RECALL_METADATA_KEY) || it.flag(SEREIN_COMPANION_METADATA_KEY)
     }.joinToString("\n\n") { it.text }.takeIf { it.isNotBlank() }
 }
 

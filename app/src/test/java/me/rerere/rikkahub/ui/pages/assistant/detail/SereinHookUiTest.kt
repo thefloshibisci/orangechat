@@ -118,11 +118,15 @@ class SereinHookUiTest {
                 SereinHookControls(assistant, config, { saved = it; config = it }, { "synthetic" })
             } }
         }
-        compose.onNodeWithTag("serein-companion").assertIsOff().performClick()
+        compose.onNodeWithTag("serein-companion").performScrollTo().assertIsOff().performClick()
         compose.waitUntil(5000) { saved?.companionEnabled == true }
         assertTrue(saved!!.enabled)
-        compose.onNodeWithTag("serein-companion").assertIsOn().performClick()
+        assertFalse(saved!!.companionEvaluation)
+        compose.onNodeWithTag("serein-evaluation").performScrollTo().assertIsOff().performClick()
+        compose.waitUntil(5000) { saved?.companionEvaluation == true }
+        compose.onNodeWithTag("serein-companion").performScrollTo().assertIsOn().performClick()
         compose.waitUntil(5000) { saved?.companionEnabled == false }
+        assertFalse(saved!!.companionEvaluation)
     }
 
 }

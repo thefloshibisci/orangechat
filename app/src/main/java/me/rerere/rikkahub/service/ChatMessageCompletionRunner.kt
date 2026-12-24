@@ -71,7 +71,6 @@ import me.rerere.rikkahub.data.serein.SereinHookRepository
 import me.rerere.rikkahub.data.serein.SereinRecallTransformer
 import me.rerere.rikkahub.data.serein.isSereinCompletedReply
 import me.rerere.rikkahub.data.serein.sereinSuccessfulRequestStatus
-import me.rerere.rikkahub.data.serein.rawArchiveText
 import me.rerere.rikkahub.data.service.ProactiveActivity
 import me.rerere.rikkahub.data.service.ProactiveActivityStore
 import me.rerere.rikkahub.data.service.ProactiveActivityTransformer
@@ -187,11 +186,9 @@ internal class ChatMessageCompletionRunner(
         var completedGenerationReplyId: Uuid? = null
         val hookObservedAt = System.currentTimeMillis()
         val hookReceipt = "orangechat:${Uuid.random()}"
-        fun hookHistory(messages: List<UIMessage>, exclude: Set<Uuid> = emptySet()): List<UIMessage> =
-            messages.asSequence().filter { it.id !in exclude && (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) }
-                .filter { it.rawArchiveText() != null }.takeLast(16).toList()
+        var hookHistory = emptyList<UIMessage>()
         suspend fun reportHook(status: String, delivered: List<String> = emptyList(),
-            companionDelivered: List<String> = emptyList(), reply: UIMessage? = null, history: List<UIMessage> = emptyList()) {
+            companionDelivered: List<String> = emptyList(), reply: UIMessage? = null) {
             val user = hookUser ?: return
             if (!hookParticipating || !hookIsCurrent()) return
             try {
@@ -206,7 +203,7 @@ internal class ChatMessageCompletionRunner(
                     hookElapsedMs,
                     hookObservedAt,
                     reply = reply,
-                    history = history,
+                    history = hookHistory,
                     companionDelivered = companionDelivered,
                 )
             } catch (e: CancellationException) {
@@ -260,7 +257,13 @@ internal class ChatMessageCompletionRunner(
                                 messagesForGeneration.lastOrNull()?.role == MessageRole.USER,
                                 ::hookIsCurrent,
                                 retryFailed = retryFailedRecall,
-                            ).also { hookRecall = it }
+                            ).also { result ->
+                                hookRecall = result
+                                if (result?.evaluationRequired == true && hookConfig.companionEvaluation) {
+                                    val index = messagesForGeneration.indexOfLast { it.id == latestUserMessage.id }
+                                    if (index > 0) hookHistory = messagesForGeneration.subList(0, index).takeLast(16)
+                                }
+                            }
                         } finally {
                             hookElapsedMs = (System.nanoTime() - started) / 1_000_000
                         }
@@ -557,10 +560,7 @@ internal class ChatMessageCompletionRunner(
                 hookConfig = hookConfig,
                 completedGenerationReplyId = completedGenerationReplyId,
                 hookTransformer = hookTransformer,
-                hookUser = hookUser,
-                reportHook = { status, delivered, companionDelivered, reply, history ->
-                    reportHook(status, delivered, companionDelivered, reply, history)
-                },
+                reportHook = ::reportHook,
                 activityUserId = activityUserId,
                 activityStore = activityStore,
                 activityTransformer = activityTransformer,
@@ -641,8 +641,7 @@ internal class ChatMessageCompletionRunner(
         hookConfig: SereinHookConfig,
         completedGenerationReplyId: Uuid?,
         hookTransformer: SereinRecallTransformer?,
-        hookUser: UIMessage?,
-        reportHook: suspend (String, List<String>, List<String>, UIMessage?, List<UIMessage>) -> Unit,
+        reportHook: suspend (String, List<String>, List<String>, UIMessage?) -> Unit,
         activityUserId: String?,
         activityStore: ProactiveActivityStore,
         activityTransformer: ProactiveActivityTransformer?,
@@ -668,7 +667,6 @@ internal class ChatMessageCompletionRunner(
                     memoryDelivered,
                     companionDelivered,
                     completedReply,
-                    hookHistory(finalConversation.currentMessages, setOfNotNull(completedReply.id, hookUser?.id)),
                 )
             } catch (e: CancellationException) {
                 throw e
