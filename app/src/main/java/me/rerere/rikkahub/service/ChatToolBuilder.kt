@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -54,6 +54,7 @@ import me.rerere.rikkahub.data.service.ProactiveWakeup
 import me.rerere.rikkahub.data.service.ProactiveWakeupStore
 import me.rerere.rikkahub.data.service.acceptsWindow
 import me.rerere.rikkahub.plugin.provider.PluginToolProvider
+import me.rerere.rikkahub.plugin.provider.TurnImageScope
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.uuid.Uuid
@@ -182,10 +183,12 @@ internal class ChatToolBuilder(
         allowImageGeneration: Boolean = false,
         headless: Boolean = false,
         momentsTurnAnchorUserId: Uuid? = null,
+        turnImageScope: TurnImageScope? = null,
+        suppressAppWebSearch: Boolean = false,
     ): List<Tool> = buildList {
         addAll(buildProactiveWakeupTools(settings, assistant, conversation))
         addAll(gongduTools(settings, assistant.id))
-        if (settings.enableWebSearch) {
+        if (settings.enableWebSearch && !suppressAppWebSearch) {
             addAll(createSearchTools(settings))
         }
         val invocationContext = buildToolInvocationContext(
@@ -224,7 +227,17 @@ internal class ChatToolBuilder(
                 ),
             ),
         )
-        if (allowImageGeneration) add(localTools.imageGenerationTool())
+        if (allowImageGeneration) {
+            add(
+                localTools.imageGenerationTool(
+                    settingsSnapshot = settings,
+                    assistant = assistant,
+                    conversationId = conversationId,
+                    conversation = conversation,
+                    turnImageScope = turnImageScope,
+                )
+            )
+        }
 
         val systemToolsOptions = settings.systemToolsSetting.getEnabledOptions().toMutableSet()
         if (!allowAppUsage) {
@@ -275,7 +288,15 @@ internal class ChatToolBuilder(
                 ),
             )
         }
-        addAll(pluginToolProvider.getTools(conversation.currentMessages, conversation.id.toString()))
+        val pluginTools = pluginToolProvider.getTools(
+            recentMessages = turnImageScope?.baseMessages ?: conversation.currentMessages,
+            conversationId = conversation.id.toString(),
+            turnImageScope = turnImageScope,
+        )
+        addAll(pluginTools)
+        if (allowImageGeneration && pluginTools.none { it.name == "image_hub" }) {
+            localTools.imageHubBrowserTool()?.let { add(it) }
+        }
         addAll(
             buildAssistantSelfCustomizationTools(assistant) { patch ->
                 customizeCurrentAssistant(conversationId, assistant.id, patch)
@@ -322,6 +343,7 @@ internal class ChatToolBuilder(
                         add,
                         quote,
                     )
+                    Unit
                 },
                 onManageReactionPresets = manageReactionPresets,
             ),

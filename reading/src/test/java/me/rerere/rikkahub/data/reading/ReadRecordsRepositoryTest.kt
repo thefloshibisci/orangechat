@@ -145,7 +145,7 @@ class ReadRecordsRepositoryTest {
             repo.recordAssistantReading("chat", "ai", snapshot, 0, listOf(ReadFragment(1, 1, 4)))
             assertEquals(2, repo.records.value.size)
             assertTrue(runCatching {
-                repo.recordAssistantReading("other-chat", "ai", snapshot, 0, listOf(ReadFragment(0, 0, 2)))
+                repo.recordAssistantReading("other-chat", "other-ai", snapshot, 0, listOf(ReadFragment(0, 0, 2)))
             }.isFailure)
             assertTrue(runCatching {
                 repo.recordAssistantReading("chat", "ai", snapshot, 1, listOf(ReadFragment(0, 0, 2)))
@@ -170,7 +170,7 @@ class ReadRecordsRepositoryTest {
             repo.reply(note.id, "第二层回应", "chat", "ai")
             assertEquals(1, repo.annotations.value.single().replies.size)
             assertTrue(runCatching { repo.addCompanionAnnotation("chat", "ai", 0, 1, "未来段落", "不能预读") }.isFailure)
-            assertTrue(runCatching { repo.addCompanionAnnotation("other", "ai", 0, 0, "你好", "不能串聊天") }.isFailure)
+            assertTrue(runCatching { repo.addCompanionAnnotation("chat", "other-ai", 0, 0, "你好", "不能串助手") }.isFailure)
             assertEquals(ReadProgress(0, 1), repo.progress.value)
         } finally { repo.close() }
     }

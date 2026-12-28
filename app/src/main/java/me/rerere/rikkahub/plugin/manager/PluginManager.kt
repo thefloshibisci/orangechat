@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -52,6 +52,7 @@ class PluginManager(
      */
     private val stopActiveTasks: (String) -> Int = { 0 },
     private val releaseActiveTasks: (String) -> Unit = { _ -> },
+    private val onPluginUninstalled: suspend (String) -> Unit = {},
 ) {
     private val _plugins = MutableStateFlow<List<PluginInfo>>(emptyList())
     val plugins: StateFlow<List<PluginInfo>> = _plugins.asStateFlow()
@@ -236,6 +237,7 @@ class PluginManager(
                 val revocation = withContext(Dispatchers.IO) { hostGrantStore.revokeAll(pluginId) }
                 loader.unloadPlugin(pluginId)
                 withContext(Dispatchers.IO) { scanner.deletePlugin(pluginId).getOrThrow() }
+                runCatching { onPluginUninstalled(pluginId) }
                 repository.removePlugin(pluginId)
                 repository.setPluginFolder(pluginId, null)
                 // Legacy per-plugin KV/files keep their original uninstall semantics.

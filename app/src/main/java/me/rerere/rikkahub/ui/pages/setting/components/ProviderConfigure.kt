@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -49,6 +49,7 @@ fun ProviderConfigure(
     modifier: Modifier = Modifier,
     onEdit: (provider: ProviderSetting) -> Unit
 ) {
+    val toaster = LocalToaster.current
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
@@ -69,7 +70,12 @@ fun ProviderConfigure(
                                         Text(type.simpleName ?: "", maxLines = 1, softWrap = false)
                                     },
                                     selected = provider::class == type,
-                                    onClick = { onEdit(provider.convertTo(type)) }
+                                    onClick = {
+                                        if (provider::class != type) {
+                                            onEdit(provider.convertTo(type))
+                                            toaster.show("已切换协议，请核对 API Key 和接口地址后再测试或获取模型。")
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -117,6 +123,14 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
         is ProviderSetting.Codex -> "https://chatgpt.com/backend-api/codex"
         is ProviderSetting.Claude -> this.baseUrl
     }
+    fun defaultName(protocol: KClass<out ProviderSetting>) = when (protocol) {
+        ProviderSetting.OpenAI::class -> "OpenAI"
+        ProviderSetting.Google::class -> "Google"
+        ProviderSetting.Claude::class -> "Claude"
+        ProviderSetting.Codex::class -> "OpenAI Codex (ChatGPT)"
+        else -> error("Unsupported provider type: $protocol")
+    }
+    val convertedName = if (name.isBlank() || name.trim() == defaultName(this::class)) defaultName(type) else name
     val targetDefaultBaseUrl = when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI().baseUrl
         ProviderSetting.Google::class -> ProviderSetting.Google().baseUrl
@@ -124,14 +138,14 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
         ProviderSetting.Claude::class -> ProviderSetting.Claude().baseUrl
         else -> error("Unsupported provider type: $type")
     }
-    val convertedBaseUrl = if (this is ProviderSetting.Codex) targetDefaultBaseUrl
+    val convertedBaseUrl = if (this is ProviderSetting.Codex || sourceBaseUrl.isBlank()) targetDefaultBaseUrl
     else sourceBaseUrl.convertToTargetBaseUrl(targetDefaultBaseUrl)
 
     return when (type) {
         ProviderSetting.OpenAI::class -> ProviderSetting.OpenAI(
             id = this.id,
             enabled = this.enabled,
-            name = this.name,
+            name = convertedName,
             models = this.models,
             balanceOption = this.balanceOption,
             builtIn = this.builtIn,
@@ -144,7 +158,7 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
         ProviderSetting.Google::class -> ProviderSetting.Google(
             id = this.id,
             enabled = this.enabled,
-            name = this.name,
+            name = convertedName,
             models = this.models,
             balanceOption = this.balanceOption,
             builtIn = this.builtIn,
@@ -154,11 +168,11 @@ fun ProviderSetting.convertTo(type: KClass<out ProviderSetting>): ProviderSettin
             baseUrl = convertedBaseUrl
         )
 
-        ProviderSetting.Codex::class -> ProviderSetting.Codex(id = id, name = "OpenAI Codex (ChatGPT)", enabled = enabled)
+        ProviderSetting.Codex::class -> ProviderSetting.Codex(id = id, name = convertedName, enabled = enabled)
         ProviderSetting.Claude::class -> ProviderSetting.Claude(
             id = this.id,
             enabled = this.enabled,
-            name = this.name,
+            name = convertedName,
             models = this.models,
             balanceOption = this.balanceOption,
             builtIn = this.builtIn,

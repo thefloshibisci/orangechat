@@ -83,7 +83,7 @@ fun ChatChartCard(spec: ChartSpec, modifier: Modifier = Modifier) {
                     }
                 }
                 val captured = checkNotNull(bitmap)
-                val filename = "OrangeChat-${if (mode == ChartDisplayMode.Table) "table" else "chart"}-${Uuid.random()}.png"
+                val filename = "WatermelonChat-${if (mode == ChartDisplayMode.Table) "table" else "chart"}-${Uuid.random()}.png"
                 val file = File(context.appTempFolder, filename)
                 encodedFile = file
                 withContext(Dispatchers.IO) {

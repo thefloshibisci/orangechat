@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -8,6 +8,7 @@ package me.rerere.rikkahub.plugin.manager
 
 import android.content.Context
 import android.net.Uri
+import me.rerere.rikkahub.plugin.imagehub.ImageHubGrantStore
 import me.rerere.rikkahub.plugin.localdata.LocalDataGrant
 import me.rerere.rikkahub.plugin.localdata.LocalDataPaths
 import me.rerere.rikkahub.plugin.localdata.LocalDataSession
@@ -230,6 +231,7 @@ class PluginLocalDataStorage(context: Context) {
 data class PluginGrantRevocation(
     val localDataGrantRemoved: Boolean,
     val toolGrantsRemoved: Int,
+    val imageHubGrantRemoved: Boolean = false,
 )
 
 /**
@@ -274,11 +276,13 @@ class PluginHostGrantStore(context: Context) {
         return PluginGrantRevocation(
             localDataGrantRemoved = localDataGrantRemoved,
             toolGrantsRemoved = keys.size,
+            imageHubGrantRemoved = ImageHubGrantStore(appContext).revokeAll(pluginId),
         )
     }
 
     companion object {
         const val LOCAL_DATA_GRANTS_PREFERENCES = "localdata_host_grants"
+        const val IMAGE_HUB_GRANTS_PREFERENCES = "imagehub_host_grants"
         const val TOOL_GRANTS_PREFERENCES = "localdata_host_tool_grants"
 
         /**

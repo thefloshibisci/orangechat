@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -32,13 +33,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingToolbarDefaults.ScreenOffset
 import androidx.compose.material3.FloatingToolbarDefaults.floatingToolbarVerticalNestedScroll
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -50,7 +52,7 @@ import me.rerere.rikkahub.ui.theme.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +71,7 @@ import kotlinx.coroutines.launch
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
+import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.ModelCapabilitySync
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ai.ProviderBalanceText
@@ -84,8 +86,10 @@ import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConnectionTester
 import me.rerere.rikkahub.ui.pages.setting.components.SettingProviderBalanceOption
 import me.rerere.rikkahub.ui.pages.setting.components.isUsingDefaultBaseUrl
+import me.rerere.rikkahub.ui.pages.setting.components.modelListingError
 import me.rerere.rikkahub.ui.pages.setting.components.resetBaseUrlToDefault
 import me.rerere.rikkahub.utils.plus
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import sh.calvin.reorderable.ReorderableItem
@@ -96,16 +100,39 @@ import kotlin.uuid.Uuid
 fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
-    val provider = settings.providers.find { it.id == id } ?: return
+    val saved = settings.providers.find { it.id == id } ?: return
+    var draft by remember(id) { mutableStateOf<ProviderSetting?>(null) }
+    var draftBaseSettings by remember(id) { mutableStateOf<Settings?>(null) }
+    val provider = draft ?: saved
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
-    val context = LocalContext.current
     val resources = LocalResources.current
 
-    val onEdit = { newProvider: ProviderSetting ->
-        val newSettings = settings.copy(
-            providers = settings.providers.map {
+    fun ProviderSetting.hostOrNull(): String? = when (this) {
+        is ProviderSetting.OpenAI -> baseUrl.toHttpUrlOrNull()?.host?.lowercase()
+        is ProviderSetting.Google -> baseUrl.toHttpUrlOrNull()?.host?.lowercase()
+        is ProviderSetting.Claude -> baseUrl.toHttpUrlOrNull()?.host?.lowercase()
+        is ProviderSetting.Codex -> "chatgpt.com"
+    }
+    val crossHostProtocolSwitch = draft != null &&
+        draft!!::class != saved::class &&
+        provider.hostOrNull() != saved.hostOrNull()
+
+    fun updateDraft(updated: ProviderSetting) {
+        if (updated == saved) {
+            draft = null
+            draftBaseSettings = null
+        } else {
+            if (draftBaseSettings == null) draftBaseSettings = settings
+            draft = updated
+        }
+    }
+
+    val persist = { newProvider: ProviderSetting ->
+        val base = draftBaseSettings ?: settings
+        val newSettings = base.copy(
+            providers = base.providers.map {
                 if (newProvider.id == it.id) {
                     newProvider
                 } else {
@@ -113,11 +140,38 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                 }
             }
         )
-        vm.updateSettings(settings, newSettings)
+        vm.updateSettings(base, newSettings)
+    }
+    LaunchedEffect(saved) {
+        if (draft == saved) {
+            draft = null
+            draftBaseSettings = null
+        }
+    }
+    val save: () -> Unit = {
+        val base = draftBaseSettings ?: settings
+        val toSave = provider
+        val newSettings = base.copy(
+            providers = base.providers.map {
+                if (toSave.id == it.id) toSave else it
+            }
+        )
+        scope.launch {
+            try {
+                vm.saveSettings(base, newSettings)
+                draft = null
+                draftBaseSettings = null
+                toaster.show(resources.getString(R.string.setting_provider_page_save_success), type = ToastType.Success)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                toaster.show(e.message ?: "保存失败，请重试", type = ToastType.Error)
+            }
+        }
     }
     val onDelete = {
         val newSettings = settings.copy(
-            providers = settings.providers - provider
+            providers = settings.providers - saved
         )
         vm.updateSettings(settings, newSettings)
         navController.popBackStack()
@@ -139,11 +193,14 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                     }
                 },
                 actions = {
+                    if (draft != null && pager.currentPage == 1) {
+                        TextButton(onClick = save) { Text("保存") }
+                    }
                     val shareSheetState = rememberShareSheetState()
                     ShareSheet(shareSheetState)
                     IconButton(
                         onClick = {
-                            shareSheetState.show(provider)
+                            shareSheetState.show(saved)
                         }
                     ) {
                         Icon(HugeIcons.Share01, null)
@@ -187,24 +244,24 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                 0 -> {
                     SettingProviderConfigPage(
                         provider = provider,
-                        onEdit = {
-                            onEdit(it)
-                            toaster.show(
-                                resources.getString(R.string.setting_provider_page_save_success),
-                                type = ToastType.Success
-                            )
-                        },
+                        onChange = ::updateDraft,
+                        onSave = save,
                         onDelete = {
                             onDelete()
                         }
                     )
                 }
 
-                1 -> {
+                // Pager prefetch must not send requests while credentials are being typed.
+                1 -> if (pager.currentPage == 1) {
                     SettingProviderModelPage(
                         provider = provider,
-                        onEdit = onEdit,
-                        onEditModel = { previous, desired -> vm.updateProviderModel(provider.id, previous, desired) },
+                        requireManualFetch = crossHostProtocolSwitch,
+                        onEdit = { if (draft == null) persist(it) else updateDraft(it) },
+                        onEditModel = { previous, desired ->
+                            if (draft == null) vm.updateProviderModel(id, previous, desired)
+                            else updateDraft(provider.editModel(desired))
+                        },
                     )
                 }
             }
@@ -215,10 +272,10 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
 @Composable
 private fun SettingProviderConfigPage(
     provider: ProviderSetting,
-    onEdit: (ProviderSetting) -> Unit,
+    onChange: (ProviderSetting) -> Unit,
+    onSave: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var internalProvider by remember(provider) { mutableStateOf(provider) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -230,17 +287,15 @@ private fun SettingProviderConfigPage(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ProviderConfigure(
-            provider = internalProvider,
-            onEdit = {
-                internalProvider = it
-            }
+            provider = provider,
+            onEdit = onChange
         )
 
-        if (internalProvider is ProviderSetting.OpenAI) {
+        if (provider is ProviderSetting.OpenAI) {
             SettingProviderBalanceOption(
-                provider = internalProvider,
-                balanceOption = internalProvider.balanceOption,
-                onEdit = { internalProvider = internalProvider.copyProvider(balanceOption = it) }
+                provider = provider,
+                balanceOption = provider.balanceOption,
+                onEdit = { onChange(provider.copyProvider(balanceOption = it)) }
             )
             ProviderBalanceText(providerSetting = provider, style = MaterialTheme.typography.labelSmall)
         }
@@ -251,12 +306,12 @@ private fun SettingProviderConfigPage(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ProviderConnectionTester(
-                internalProvider = internalProvider,
+                internalProvider = provider,
             )
 
             Spacer(Modifier.weight(1f))
 
-            if (!internalProvider.builtIn) {
+            if (!provider.builtIn) {
                 IconButton(
                     onClick = {
                         showDeleteDialog = true
@@ -268,9 +323,9 @@ private fun SettingProviderConfigPage(
 
             IconButton(
                 onClick = {
-                    internalProvider = internalProvider.resetBaseUrlToDefault()
+                    onChange(provider.resetBaseUrlToDefault())
                 },
-                enabled = !internalProvider.isUsingDefaultBaseUrl(),
+                enabled = !provider.isUsingDefaultBaseUrl(),
             ) {
                 Icon(
                     imageVector = HugeIcons.Refresh03,
@@ -278,11 +333,7 @@ private fun SettingProviderConfigPage(
                 )
             }
 
-            Button(
-                onClick = {
-                    onEdit(internalProvider)
-                }
-            ) {
+            Button(onClick = onSave) {
                 Text(stringResource(R.string.setting_provider_page_save))
             }
         }
@@ -329,11 +380,13 @@ private fun SettingProviderConfigPage(
 @Composable
 private fun SettingProviderModelPage(
     provider: ProviderSetting,
+    requireManualFetch: Boolean,
     onEdit: (ProviderSetting) -> Unit,
     onEditModel: (Model, Model) -> Unit,
 ) {
     ModelList(
         providerSetting = provider,
+        requireManualFetch = requireManualFetch,
         onUpdateProvider = onEdit,
         onEditModel = onEditModel,
     )
@@ -342,6 +395,7 @@ private fun SettingProviderModelPage(
 @Composable
 private fun ModelList(
     providerSetting: ProviderSetting,
+    requireManualFetch: Boolean,
     onUpdateProvider: (ProviderSetting) -> Unit,
     onEditModel: (Model, Model) -> Unit,
 ) {
@@ -350,24 +404,30 @@ private fun ModelList(
     val capabilityState by capabilitySync.state.collectAsStateWithLifecycle()
     val capabilityScope = rememberCoroutineScope()
     var modelListRefresh by remember(providerSetting.id) { mutableStateOf(0) }
-    var loadingModels by remember(providerSetting.id) { mutableStateOf(false) }
-    var modelListError by remember(providerSetting.id) { mutableStateOf<String?>(null) }
-    // Capability saves and model reordering must not trigger another authenticated list request.
     val listingProvider = remember(providerSetting) { providerSetting.copyProvider(models = emptyList()) }
-    val modelList by produceState(emptyList(), listingProvider, modelListRefresh) {
-        loadingModels = true
-        modelListError = null
+    var manualFetchRequested by remember(listingProvider) { mutableStateOf(false) }
+    val shouldFetch = !requireManualFetch || manualFetchRequested
+    val library = remember(listingProvider, modelListRefresh, shouldFetch) {
+        ModelLibraryState().also { if (!shouldFetch) it.loading = false }
+    }
+    var showLibrary by remember { mutableStateOf(false) }
+    val refresh: () -> Unit = {
+        manualFetchRequested = true
+        modelListRefresh++
+    }
+    LaunchedEffect(library, shouldFetch) {
+        if (!shouldFetch) return@LaunchedEffect
         try {
             val discovered = providerManager.getProviderByType(listingProvider).listModels(listingProvider)
                 .sortedBy { it.modelId }
-            value = discovered
+            library.models = discovered
             if (listingProvider is ProviderSetting.Codex) capabilitySync.applyCodexMetadata(discovered, listingProvider)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            modelListError = "模型列表更新失败，继续使用已保存的模型能力。"
+        } catch (e: Exception) {
+            library.error = modelListingError(e)
         } finally {
-            loadingModels = false
+            library.loading = false
         }
     }
     var expanded by rememberSaveable { mutableStateOf(true) }
@@ -395,16 +455,62 @@ private fun ModelList(
             item {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (!shouldFetch) {
+                            Text(
+                                "已切换渠道协议与目标域名，为避免将旧渠道密钥发往新服务商，请核对 API Key 并保存后手动点击「获取可用模型」。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        library.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        // Keep a fixed 48dp height across idle, loading, and loaded states so the page never jumps vertically.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (library.loading) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                                ) {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp),
+                                    )
+                                    Text(
+                                        text = "正在获取可用模型…",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = refresh, enabled = !library.loading) {
+                                        Text(
+                                            when {
+                                                library.error != null || modelListRefresh > 0 -> "重新获取"
+                                                else -> "获取可用模型"
+                                            }
+                                        )
+                                    }
+                                    if (shouldFetch && library.error == null) {
+                                        TextButton(onClick = { showLibrary = true }) {
+                                            Text("可用模型 (${library.models.size})")
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (providerSetting is ProviderSetting.Codex) {
                             Text("Codex 官方模型能力", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "点底部模型库可自由勾选或移除 Codex 官方模型；已添加且开启自动识别的模型会随刷新更新图片、工具和推理能力，原有或手动设置保留。",
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            modelListError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                            TextButton(onClick = { modelListRefresh++ }, enabled = !loadingModels) {
-                                Text(if (loadingModels) "正在刷新官方模型…" else "刷新官方模型资料")
-                            }
                         } else {
                             Text("模型能力资料", style = MaterialTheme.typography.titleSmall)
                             Text(
@@ -431,7 +537,7 @@ private fun ModelList(
                 item {
                     Column(
                         modifier = Modifier
-                            .fillParentMaxHeight(0.8f)
+                            .padding(vertical = 12.dp)
                             .fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
@@ -442,10 +548,11 @@ private fun ModelList(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = stringResource(R.string.setting_provider_page_add_models_hint),
+                            text = "打开模型库勾选，或手动输入模型 ID。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
+                        Button(onClick = { showLibrary = true }) { Text("从可用模型添加") }
                     }
                 }
             } else {
@@ -484,7 +591,10 @@ private fun ModelList(
                 .offset(y = -ScreenOffset),
         ) {
             AddModelButton(
-                models = modelList,
+                library = library,
+                showLibrary = showLibrary,
+                onShowLibrary = { showLibrary = it },
+                onRetry = refresh,
                 selectedModels = providerSetting.models,
                 onAddModel = {
                     onUpdateProvider(providerSetting.addModel(it))

@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,8 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -105,6 +108,7 @@ internal fun MessagePartsBlock(
     onBubbleLongClick: (() -> Unit)? = null,
     onBubbleDoubleClick: (() -> Unit)? = null,
     onBubbleQuote: ((String) -> Unit)? = null,
+    onBubbleSegmentLongClick: ((String) -> Unit)? = null,
     timestamp: String? = null,
     afterTools: @Composable (List<UIMessagePart.Tool>) -> Unit = {},
 ) {
@@ -150,6 +154,38 @@ internal fun MessagePartsBlock(
 
     // Render parts in original order (group thinking/tool as chain-of-thought)
     val groupedParts = remember(parts) { parts.groupMessageParts() }
+    val xhsGroupedImagesByTextIndex = remember(groupedParts) {
+        val map = mutableMapOf<Int, List<String>>()
+        val consumedIndices = mutableSetOf<Int>()
+        var idx = 0
+        while (idx < groupedParts.size) {
+            val block = groupedParts[idx]
+            if (block is MessagePartBlock.ContentBlock &&
+                block.part is UIMessagePart.Text &&
+                me.rerere.rikkahub.data.gongdu.parseGongduNoteShare(block.part.text) != null
+            ) {
+                val imgs = mutableListOf<String>()
+                var next = idx + 1
+                while (next < groupedParts.size) {
+                    val nb = groupedParts[next]
+                    if (nb is MessagePartBlock.ContentBlock && nb.part is UIMessagePart.Image) {
+                        imgs += nb.part.url
+                        consumedIndices += nb.index
+                        next++
+                    } else {
+                        break
+                    }
+                }
+                map[block.index] = imgs
+                idx = next
+            } else {
+                idx++
+            }
+        }
+        map to consumedIndices
+    }
+    val xhsAttachedImages = xhsGroupedImagesByTextIndex.first
+    val xhsConsumedImageIndices = xhsGroupedImagesByTextIndex.second
     groupedParts.fastForEach { block ->
         when (block) {
             is MessagePartBlock.ThinkingBlock -> {
@@ -195,9 +231,35 @@ internal fun MessagePartsBlock(
                 ChatChartCard(block.spec)
             }
 
-            is MessagePartBlock.ContentBlock -> key(block.index) {
+            is MessagePartBlock.ToolImageBlock -> key("tool_image", block.index, block.image.url) {
                 ChatBubbleRow(
-                    enabled = everyday && block.part !is UIMessagePart.Text,
+                    enabled = everyday,
+                    isUser = role == MessageRole.USER,
+                    avatar = bubbleAvatar,
+                    onLongClick = onBubbleLongClick,
+                    onDoubleClick = onBubbleDoubleClick,
+                    timestamp = timestamp,
+                ) {
+                    ZoomableAsyncImage(
+                        model = block.image.url,
+                        contentDescription = null,
+                        alignment = Alignment.CenterStart,
+                        contentScale = ContentScale.Fit,
+                        onLongClick = if (everyday) onBubbleLongClick else null,
+                        onDoubleClick = if (everyday) onBubbleDoubleClick else null,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .widthIn(min = 160.dp, max = 300.dp)
+                            .heightIn(min = 120.dp, max = 420.dp)
+                            .testTag("single_tool_image_${block.index}"),
+                    )
+                }
+            }
+
+            is MessagePartBlock.ContentBlock -> if (block.index !in xhsConsumedImageIndices) key(block.index) {
+                val isXhsShareText = block.part is UIMessagePart.Text && block.index in xhsAttachedImages
+                ChatBubbleRow(
+                    enabled = everyday && (block.part !is UIMessagePart.Text || isXhsShareText),
                     isUser = role == MessageRole.USER,
                     avatar = bubbleAvatar,
                     onLongClick = onBubbleLongClick,
@@ -206,7 +268,12 @@ internal fun MessagePartsBlock(
                 ) {
                     when (val part = block.part) {
                         is UIMessagePart.Text -> {
-                            GongduShareMessageContent(part.text, listenConversationId, listenReadOnly) { plainText ->
+                            GongduShareMessageContent(
+                                text = part.text,
+                                conversationId = listenConversationId,
+                                readOnly = listenReadOnly,
+                                attachedImages = xhsAttachedImages[block.index].orEmpty(),
+                            ) { plainText ->
                                 // Filter internal archive markers only from ordinary text. A card's
                                 // excerpt or note may legitimately contain the same literal text.
                                 val displayText = remember(plainText) {
@@ -225,6 +292,7 @@ internal fun MessagePartsBlock(
                                     onLongClick = onBubbleLongClick,
                                     onDoubleClick = onBubbleDoubleClick,
                                     onQuote = onBubbleQuote,
+                                    onSegmentLongClick = onBubbleSegmentLongClick,
                                     timestamp = timestamp,
                                 )
                             }

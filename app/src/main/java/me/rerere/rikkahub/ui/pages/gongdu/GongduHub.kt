@@ -122,8 +122,8 @@ fun GongduHub(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val pageScale = (maxWidth.value / 360f).coerceIn(.9f, 1.18f)
             HubPaperDecoration(paper, Modifier.matchParentSize())
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 16.dp, bottom = 12.dp)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(top = 6.dp, bottom = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onNavigateBack) { Icon(HugeIcons.ArrowLeft01, contentDescription = "返回", tint = paper.soft) }
                     Spacer(Modifier.weight(1f))
                     Text("%02d / %02d".format(pager.currentPage + 1, rooms.size), color = paper.muted,
@@ -133,23 +133,26 @@ fun GongduHub(
                 Column(Modifier.padding(horizontal = 28.dp)) {
                     Text("GONGDU INDEX · OURS", color = paper.muted, fontFamily = GongduBook, fontWeight = FontWeight.Normal,
                         fontSize = (9.5f * pageScale).sp, lineHeight = (13 * pageScale).sp, letterSpacing = 1.2.sp)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text("共度", color = paper.ink, fontFamily = GongduBook, fontWeight = FontWeight.Normal,
                         fontSize = (31 * pageScale).sp, lineHeight = (39 * pageScale).sp, letterSpacing = 1.4.sp)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text("每一张牌，通往一件一起做的事", color = paper.soft, fontFamily = GongduBook,
                         fontWeight = FontWeight.Normal, fontSize = (12 * pageScale).sp, lineHeight = (17 * pageScale).sp)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     GongduCelestialRule(paper.line)
                 }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    // Use the available viewport, not a small fixed dp cap on tall phones.
+                BoxWithConstraints(
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp, bottom = 22.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Lift the card deck slightly upward to clear the lower lace motifs while keeping full presence.
                     val cardHeight = minOf(500.dp, maxHeight * 0.96f, (maxWidth * 0.70f) * (392f / 236f))
                     val cardWidth = cardHeight * (236f / 392f)
                     HorizontalPager(
                         state = pager,
                         contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
-                        pageSpacing = (-cardWidth * 0.2f),
+                        pageSpacing = (-cardWidth * 0.16f),
                         beyondViewportPageCount = 2,
                         modifier = Modifier.fillMaxWidth(),
                     ) { page ->
@@ -174,7 +177,7 @@ fun GongduHub(
                 PageDots(pager, paper)
                 Text("左右滑动挑一间 · 轻点进入", color = paper.muted, fontSize = (10 * pageScale).sp, lineHeight = (14 * pageScale).sp, letterSpacing = .8.sp,
                     fontFamily = GongduBook, fontWeight = FontWeight.Normal,
-                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 24.dp))
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp))
             }
         }
     }
@@ -221,23 +224,33 @@ private fun LaceImage(@DrawableRes resource: Int, paper: GongduPaper, modifier: 
 @Composable
 private fun HubPaperDecoration(paper: GongduPaper, modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(0.dp))) {
+        // Keep paper grain gentle so the page base stays clean and the celestial lace motifs read clearly.
         Image(painterResource(R.drawable.gongdu_lace_paper), null, Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop, alpha = if (LocalDarkMode.current) .045f else .75f)
-        Box(Modifier.matchParentSize().systemBarsPadding().padding(horizontal = 5.dp, vertical = 4.dp)) {
-            LaceImage(R.drawable.gongdu_lace_page_top, paper, Modifier.align(Alignment.TopCenter).fillMaxWidth().aspectRatio(829f / 88f))
-            // Restored lower halves of the original moon/stars, with a little transparent edge clearance.
-            LaceImage(R.drawable.gongdu_lace_page_bottom, paper, Modifier.align(Alignment.BottomCenter).fillMaxWidth().aspectRatio(832f / 110f))
-            LaceImage(R.drawable.gongdu_lace_cloud_moon, paper, Modifier.align(Alignment.TopEnd).offset(y = 65.dp).width(166.dp).aspectRatio(369f / 460f), .85f)
-            LaceImage(R.drawable.gongdu_lace_cloud_left, paper, Modifier.align(Alignment.CenterStart).offset(y = (-115).dp).width(130.dp).aspectRatio(249f / 152f), .7f)
-            LaceImage(R.drawable.gongdu_lace_flower_left, paper, Modifier.align(Alignment.BottomStart).offset(y = (-22).dp).width(121.dp).aspectRatio(265f / 310f), .9f)
-            LaceImage(R.drawable.gongdu_lace_flower_right, paper, Modifier.align(Alignment.BottomEnd).offset(y = (-22).dp).width(121.dp).aspectRatio(266f / 322f), .9f)
-            Canvas(Modifier.matchParentSize().padding(horizontal = 2.dp, vertical = 33.dp)) {
-                val ink = paper.line.copy(alpha = .42f)
-                for (x in listOf(0f, size.width)) {
-                    drawLine(ink, Offset(x, 0f), Offset(x, size.height), .45.dp.toPx())
+            contentScale = ContentScale.Crop, alpha = if (LocalDarkMode.current) .04f else .34f)
+        BoxWithConstraints(Modifier.matchParentSize().systemBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            val topFrameHeight = maxWidth * (88f / 829f)
+            val bottomFrameHeight = maxWidth * (110f / 832f)
+            LaceImage(R.drawable.gongdu_lace_page_top, paper, Modifier.align(Alignment.TopCenter).fillMaxWidth().height(topFrameHeight))
+            LaceImage(R.drawable.gongdu_lace_page_bottom, paper, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomFrameHeight))
+            LaceImage(R.drawable.gongdu_lace_cloud_moon, paper, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 42.dp).width(152.dp).aspectRatio(369f / 460f), .92f)
+            LaceImage(R.drawable.gongdu_lace_cloud_left, paper, Modifier.align(Alignment.CenterStart).offset(x = (-2).dp, y = (-140).dp).width(122.dp).aspectRatio(249f / 152f), .82f)
+            LaceImage(R.drawable.gongdu_lace_flower_left, paper, Modifier.align(Alignment.BottomStart).offset(x = 2.dp, y = (-16).dp).width(114.dp).aspectRatio(265f / 310f), .95f)
+            LaceImage(R.drawable.gongdu_lace_flower_right, paper, Modifier.align(Alignment.BottomEnd).offset(x = (-2).dp, y = (-16).dp).width(114.dp).aspectRatio(266f / 322f), .95f)
+            Canvas(Modifier.matchParentSize().padding(
+                start = 2.dp,
+                end = 2.dp,
+                top = (topFrameHeight * 0.72f).coerceAtLeast(24.dp),
+                bottom = (bottomFrameHeight * 0.62f).coerceAtLeast(24.dp),
+            )) {
+                val ink = paper.line.copy(alpha = .50f)
+                val stroke = .65.dp.toPx()
+                val edgeInset = 1.dp.toPx()
+                for (x in listOf(edgeInset, (size.width - edgeInset).coerceAtLeast(edgeInset))) {
+                    drawLine(ink, Offset(x, 0f), Offset(x, size.height), stroke)
                     for (fraction in listOf(.23f, .84f)) {
                         val y = size.height * fraction
-                        drawLine(ink, Offset(x - 2.dp.toPx(), y), Offset(x + 2.dp.toPx(), y), 1.dp.toPx())
+                        drawLine(ink, Offset((x - 2.dp.toPx()).coerceAtLeast(0f), y),
+                            Offset((x + 2.dp.toPx()).coerceAtMost(size.width), y), 1.dp.toPx())
                     }
                 }
             }
@@ -289,16 +302,15 @@ private fun RoomCard(room: GongduRoom, paper: GongduPaper, modifier: Modifier, o
             .testTag("gongdu-card-${room.id}"),
     ) {
         Image(painterResource(R.drawable.gongdu_lace_paper), null, Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop, alpha = if (LocalDarkMode.current) .03f else .28f)
-        CardLaceFrame(paper, Modifier.matchParentSize().padding(9.dp))
+            contentScale = ContentScale.Crop, alpha = if (LocalDarkMode.current) .025f else .14f)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val cardScale = (maxWidth.value / 236f).coerceIn(.86f, 1.35f)
             val dividerHeight = 12.dp
             val illustrationHeight = maxHeight * (2f / 3f) - dividerHeight / 2
-            val footerInset = maxHeight * .12f
-            Column(Modifier.fillMaxSize().padding(horizontal = 22.dp * cardScale)) {
+            val footerInset = maxHeight * .135f
+            Column(Modifier.fillMaxSize().padding(horizontal = 25.dp * cardScale)) {
                 // Give the art the upper two thirds; measure from the whole card, not its padded body.
-                Column(Modifier.fillMaxWidth().height(illustrationHeight).padding(top = 28.dp * cardScale, bottom = 6.dp)) {
+                Column(Modifier.fillMaxWidth().height(illustrationHeight).padding(top = 30.dp * cardScale, bottom = 6.dp)) {
                     Row(Modifier.fillMaxWidth()) {
                         Text("No.${room.numeral}", color = paper.muted, fontFamily = GongduBook, fontWeight = FontWeight.Normal,
                             fontSize = (9 * cardScale).sp, lineHeight = (12 * cardScale).sp, letterSpacing = 1.2.sp)
@@ -312,7 +324,7 @@ private fun RoomCard(room: GongduRoom, paper: GongduPaper, modifier: Modifier, o
                                 painter = painterResource(room.illustration), contentDescription = null,
                                 colorFilter = ColorFilter.tint(paper.line),
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
                             )
                         } else ComingSoonMark(paper)
                     }
@@ -344,6 +356,7 @@ private fun RoomCard(room: GongduRoom, paper: GongduPaper, modifier: Modifier, o
                 }
             }
         }
+        CardLaceFrame(paper, Modifier.matchParentSize().padding(8.dp))
     }
 }
 

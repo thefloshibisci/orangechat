@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -9,6 +9,8 @@ package me.rerere.ai.provider.providers
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -16,6 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.InputSchema
+import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
@@ -85,6 +88,102 @@ class GoogleProviderMessageTest {
         assertEquals(null, request(model)["tools"])
         val enabled = request(model.copy(tools = setOf(BuiltInTools.Search)))
         assertEquals(buildJsonObject { put("googleSearch", JsonObject(emptyMap())) }, enabled["tools"]!!.jsonArray.single())
+    }
+
+    @Test
+    fun `native search and function tools are combined without overwriting and server-side tool parts are ignored safely`() {
+        val method2 = GoogleProvider::class.java.getDeclaredMethod(
+            "buildCompletionRequestBody", List::class.java, TextGenerationParams::class.java
+        ).apply { isAccessible = true }
+        val method3 = GoogleProvider::class.java.getDeclaredMethod(
+            "buildCompletionRequestBody",
+            List::class.java,
+            TextGenerationParams::class.java,
+            Boolean::class.javaPrimitiveType!!,
+        ).apply { isAccessible = true }
+
+        val tool = Tool(
+            name = "lookup_weather",
+            description = "Lookup weather",
+            parameters = { InputSchema.Obj(properties = buildJsonObject {}, required = emptyList()) },
+            execute = { emptyList() },
+        )
+        val params = TextGenerationParams(
+            model = Model(
+                modelId = "gemini-2.5-flash",
+                abilities = listOf(ModelAbility.TOOL, ModelAbility.REASONING),
+                tools = setOf(BuiltInTools.Search),
+            ),
+            tools = listOf(tool),
+        )
+
+        val developerBody = method2.invoke(provider, listOf(UIMessage.user("test")), params) as JsonObject
+        val tools = developerBody["tools"]!!.jsonArray
+        assertEquals(2, tools.size)
+        assertTrue(tools.any { it.jsonObject.containsKey("functionDeclarations") })
+        assertTrue(tools.any { it.jsonObject.containsKey("googleSearch") })
+        assertEquals(
+            true,
+            developerBody["toolConfig"]!!.jsonObject["includeServerSideToolInvocations"]!!.jsonPrimitive.boolean,
+        )
+
+        val vertexBody = method3.invoke(provider, listOf(UIMessage.user("test")), params, true) as JsonObject
+        assertEquals(2, vertexBody["tools"]!!.jsonArray.size)
+        assertTrue("toolConfig" !in vertexBody)
+
+        val parseMessageMethod = GoogleProvider::class.java.getDeclaredMethod(
+            "parseMessage", JsonObject::class.java
+        ).apply { isAccessible = true }
+        val parsed = parseMessageMethod.invoke(
+            provider,
+            buildJsonObject {
+                put("role", "model")
+                put("content", buildJsonObject {
+                    put("parts", buildJsonArray {
+                        add(buildJsonObject {
+                            put("toolCall", buildJsonObject { put("toolType", "GOOGLE_SEARCH") })
+                        })
+                        add(buildJsonObject {
+                            put("toolResponse", buildJsonObject { put("toolType", "GOOGLE_SEARCH") })
+                        })
+                        add(buildJsonObject { put("text", "最终答案") })
+                    })
+                })
+            },
+        ) as UIMessage
+        assertEquals(listOf(UIMessagePart.Text("最终答案")), parsed.parts)
+    }
+
+    @Test
+    fun `thinkingConfig handles Gemini 2_5 Pro, Gemini 3 Pro vs Flash, and Gemini 4 gateway aliases`() {
+        val method = GoogleProvider::class.java.getDeclaredMethod(
+            "buildCompletionRequestBody", List::class.java, TextGenerationParams::class.java
+        ).apply { isAccessible = true }
+        fun thinkingConfig(modelId: String, level: ReasoningLevel): JsonObject {
+            val model = Model(modelId = modelId, abilities = listOf(ModelAbility.REASONING))
+            val body = method.invoke(
+                provider,
+                listOf(UIMessage.user("test")),
+                TextGenerationParams(model, reasoningLevel = level),
+            ) as JsonObject
+            return body["generationConfig"]!!.jsonObject["thinkingConfig"]!!.jsonObject
+        }
+
+        val pro25Off = thinkingConfig("gemini-2.5-pro", ReasoningLevel.OFF)
+        assertEquals(false, pro25Off["includeThoughts"]!!.jsonPrimitive.boolean)
+        assertEquals(128, pro25Off["thinkingBudget"]!!.jsonPrimitive.content.toInt())
+
+        val pro3Off = thinkingConfig("gemini-3-pro", ReasoningLevel.OFF)
+        assertEquals(false, pro3Off["includeThoughts"]!!.jsonPrimitive.boolean)
+        assertEquals("low", pro3Off["thinkingLevel"]!!.jsonPrimitive.content)
+
+        val flash3Off = thinkingConfig("gemini-3-flash", ReasoningLevel.OFF)
+        assertEquals(false, flash3Off["includeThoughts"]!!.jsonPrimitive.boolean)
+        assertEquals("minimal", flash3Off["thinkingLevel"]!!.jsonPrimitive.content)
+
+        val gateway4High = thinkingConfig("[GCP]gemini-4-argon", ReasoningLevel.XHIGH)
+        assertEquals(true, gateway4High["includeThoughts"]!!.jsonPrimitive.boolean)
+        assertEquals("high", gateway4High["thinkingLevel"]!!.jsonPrimitive.content)
     }
 
     // Helper to invoke private buildContents method via reflection

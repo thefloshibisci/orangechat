@@ -22,7 +22,7 @@ internal object StartupRecoveryDiagnostics {
 
     /** Run off Main; Android may read system exit traces from disk. Nothing is uploaded. */
     fun report(context: Context): String = buildString {
-        appendLine("OrangeChat RecoveryEntry-v2 / ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("WatermelonChat RecoveryEntry-v2 / ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("Android API ${Build.VERSION.SDK_INT}")
         val prefs = preferences(context)
         appendLine("上次启动最后阶段：${prefs.getString("previous", "无记录")}")

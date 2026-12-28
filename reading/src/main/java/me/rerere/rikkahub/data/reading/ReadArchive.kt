@@ -115,7 +115,10 @@ object ReadArchive {
                     notes[chapterIndex to paragraphIndex].orEmpty().forEach { note ->
                         append("> **").append(if (note.author == "assistant") "陪读批注" else "我的批注").append("** · ")
                             .append(md(note.quote)).append("\n> ").append(md(note.note).replace("\n", "\n> ")).append("\n\n")
-                        note.replies.forEach { reply -> append("> **陪读回应** · ").append(md(reply.text).replace("\n", "\n> ")).append("\n\n") }
+                        note.replies.forEach { reply ->
+                            val replyLabel = if (reply.author == "human") "我的回应" else "陪读回应"
+                            append("> **").append(replyLabel).append("** · ").append(md(reply.text).replace("\n", "\n> ")).append("\n\n")
+                        }
                     }
                 }
             }
@@ -162,7 +165,10 @@ object ReadArchive {
                     notes[index to paragraphIndex].orEmpty().forEach { note ->
                         append("<aside><h2>").append(if (note.author == "assistant") "陪读批注" else "我的批注").append("</h2><blockquote>")
                             .append(xml(note.quote)).append("</blockquote><p>").append(xml(note.note)).append("</p>")
-                        note.replies.forEach { append("<p><strong>陪读回应：</strong>").append(xml(it.text)).append("</p>") }
+                        note.replies.forEach { reply ->
+                            val replyLabel = if (reply.author == "human") "我的回应" else "陪读回应"
+                            append("<p><strong>").append(replyLabel).append("：</strong>").append(xml(reply.text)).append("</p>")
+                        }
                         append("</aside>")
                     }
                 }

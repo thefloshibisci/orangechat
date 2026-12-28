@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -23,7 +23,7 @@ import me.rerere.rikkahub.service.ActionLogEntry
 private const val DEFAULT_SWIPE_MS = 300L
 
 private fun numOrNull(input: kotlinx.serialization.json.JsonElement, key: String): Double? =
-    input.jsonObject[key]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() && it >= 0.0 }
+    input.jsonObject[key]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() }
 
 fun swipeTool(
     invocationContext: ToolInvocationContext = ToolInvocationContext.EMPTY,
@@ -52,7 +52,6 @@ fun swipeTool(
     },
     execute = { input ->
         AgentTurnTracker.recordAutomationAction()
-        me.rerere.rikkahub.service.RikkaAccessibilityService.instance?.let { wakeScreenIfNeeded(it) }
         val sx = numOrNull(input, "start_x")
         val sy = numOrNull(input, "start_y")
         val ex = numOrNull(input, "end_x")
@@ -66,7 +65,8 @@ fun swipeTool(
                 )
             )
         }
-        val duration = input.jsonObject["duration_ms"]?.jsonPrimitive?.longOrNull ?: DEFAULT_SWIPE_MS
+        val duration = input.jsonObject["duration_ms"]?.jsonPrimitive?.longOrNull
+            ?: if ("duration_ms" in input.jsonObject) -1L else DEFAULT_SWIPE_MS
         if (duration < 50L || duration > 5000L) {
             return@Tool listOf(
                 UIMessagePart.Text(
@@ -77,6 +77,8 @@ fun swipeTool(
             )
         }
         val payload = AccessibilityServiceHandle.withService { svc ->
+            svc.displayBounds().coordinateError(sx to sy, ex to ey)?.let { return@withService it }
+            wakeScreenIfNeeded(svc)?.let { return@withService it }
             val path = svc.buildSwipePath(sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat())
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withTimeoutOrNull
+import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.ui.MessageChunk
@@ -86,7 +87,12 @@ internal class CompressionEngine(
                     handler.streamText(
                         providerSetting = provider,
                         messages = listOf(UIMessage.user(prompt)),
-                        params = TextGenerationParams(model = model),
+                        params = TextGenerationParams(
+                            model = model,
+                            reasoningLevel = ReasoningLevel.AUTO,
+                            customHeaders = model.customHeaders,
+                            customBody = model.customBodies,
+                        ),
                     )
                 }
             }

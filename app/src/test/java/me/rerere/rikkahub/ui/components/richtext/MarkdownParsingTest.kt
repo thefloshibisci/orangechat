@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.components.richtext
 
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -87,5 +88,16 @@ class MarkdownParsingTest {
         assertEquals("a\\\\b", processLatex("${'$'}${'$'} a\\\\[-.5em]b ${'$'}${'$'}"))
         assertEquals("[4pt]", processLatex("[4pt]"))
         assertEquals("a\\\\[label]b", processLatex("a\\\\[label]b"))
+    }
+
+    @Test
+    fun `markdown image link url validation allows safe web schemes and blocks unsafe ones`() {
+        assertTrue(isSafeMarkdownLinkUrl("https://example.invalid/album"))
+        assertTrue(isSafeMarkdownLinkUrl("http://example.invalid/album"))
+        assertTrue(isSafeMarkdownLinkUrl("mailto:user@example.invalid"))
+        assertFalse(isSafeMarkdownLinkUrl("javascript:alert(1)"))
+        assertFalse(isSafeMarkdownLinkUrl("file:///etc/passwd"))
+        assertFalse(isSafeMarkdownLinkUrl("intent://scan/#Intent"))
+        assertFalse(isSafeMarkdownLinkUrl("   "))
     }
 }

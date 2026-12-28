@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -41,6 +41,7 @@ sealed interface MessagePartBlock {
     data class ThinkingBlock(val steps: List<ThinkingStep>) : MessagePartBlock
     data class ContentBlock(val part: UIMessagePart, val index: Int) : MessagePartBlock
     data class ChartBlock(val spec: ChartSpec, val index: Int) : MessagePartBlock
+    data class ToolImageBlock(val image: UIMessagePart.Image, val index: Int) : MessagePartBlock
 }
 
 /**
@@ -66,9 +67,12 @@ fun List<UIMessagePart>.groupMessageParts(): List<MessagePartBlock> {
 
             is UIMessagePart.Tool -> {
                 currentThinkingSteps.add(ThinkingStep.ToolStep(part))
-                part.displayedChart()?.let { chart ->
+                val chart = part.displayedChart()
+                val singleImage = part.singleDisplayedToolImage()
+                if (chart != null || singleImage != null) {
                     flushThinkingSteps()
-                    result.add(MessagePartBlock.ChartBlock(chart, index))
+                    chart?.let { result.add(MessagePartBlock.ChartBlock(it, index)) }
+                    singleImage?.let { result.add(MessagePartBlock.ToolImageBlock(it, index)) }
                 }
             }
 
@@ -91,4 +95,25 @@ internal fun UIMessagePart.Tool.displayedChart(): ChartSpec? {
     val success = payload["success"] as? JsonPrimitive ?: return null
     if (success.isString || success.booleanOrNull != true || "error" in payload) return null
     return runCatching { ChartSpec.fromJson(Json.parseToJsonElement(input)) }.getOrNull()
+}
+
+private val SINGLE_TOOL_IMAGE_EXCLUDED_TOOLS = setOf("chat_images", "image_hub")
+private val EMPTY_BASE64_IMAGE_REGEX = Regex("^data:image/[^;]*;base64,\\s*$")
+
+/**
+ * When an executed tool returns exactly one valid image (e.g. `generate_image` or an image plugin),
+ * render a clean tool bar above and display the image as a standalone URL-style large image below.
+ * Multi-image tool outputs keep the compact thumbnail strip inside the tool card.
+ */
+internal fun UIMessagePart.Tool.singleDisplayedToolImage(): UIMessagePart.Image? {
+    if (!isExecuted ||
+        approvalState is ToolApprovalState.Pending ||
+        approvalState is ToolApprovalState.Denied ||
+        toolName in SINGLE_TOOL_IMAGE_EXCLUDED_TOOLS
+    ) return null
+    val validImages = output.filterIsInstance<UIMessagePart.Image>()
+        .filter { image ->
+            image.url.isNotBlank() && !EMPTY_BASE64_IMAGE_REGEX.matches(image.url)
+        }
+    return validImages.singleOrNull()
 }

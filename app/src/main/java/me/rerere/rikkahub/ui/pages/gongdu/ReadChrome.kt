@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -55,7 +56,7 @@ internal fun ReadReaderControls(book: ReadBook, chapter: Int, dark: Boolean, ena
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     TextButton(onClick = { onChapter(chapter - 1) }, enabled = enabled && chapter > 0,
-                        contentPadding = PaddingValues(horizontal = 5.dp)) { Text("上一章", fontSize = 12.sp) }
+                        contentPadding = PaddingValues(horizontal = 6.dp)) { Text("上一章", fontSize = 13.sp) }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Box(Modifier.fillMaxWidth().height(32.dp).background(colors.surfaceContainer, CircleShape))
                         if (book.chapters.size > 1) {
@@ -72,7 +73,7 @@ internal fun ReadReaderControls(book: ReadBook, chapter: Int, dark: Boolean, ena
                         } else Text("1 / 1 章", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                     TextButton(onClick = { onChapter(chapter + 1) }, enabled = enabled && chapter < book.chapters.lastIndex,
-                        contentPadding = PaddingValues(horizontal = 5.dp)) { Text("下一章", fontSize = 12.sp) }
+                        contentPadding = PaddingValues(horizontal = 6.dp)) { Text("下一章", fontSize = 13.sp) }
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
                     ReadToolbarAction(HugeIcons.Menu03, "目录", onContents, Modifier.weight(1f))
@@ -91,7 +92,7 @@ private fun ReadToolbarAction(icon: ImageVector, label: String, onClick: () -> U
         .padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
         Icon(icon, null, Modifier.size(22.dp))
-        Text(label, fontSize = 11.sp, lineHeight = 15.sp)
+        Text(label, fontSize = 12.sp, lineHeight = 16.sp)
     }
 }
 
@@ -99,7 +100,11 @@ private fun ReadToolbarAction(icon: ImageVector, label: String, onClick: () -> U
 internal fun ReadContents(book: ReadBook, chapter: Int, onSelect: (Int) -> Unit, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val details = readSettingColors()
+    val dark = colors.surface.luminance() < .5f
     val chapterStyle = LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 20.sp)
+    val rowShape = RoundedCornerShape(8.dp)
+    val rowHorizontalInset = 12.dp
+    val rowHeight = 40.dp
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (chapter - 2).coerceAtLeast(0))
     LaunchedEffect(chapter) { state.scrollToItem((chapter - 2).coerceAtLeast(0)) }
     ModalDrawerSheet(Modifier.widthIn(max = 360.dp).fillMaxWidth(.9f).testTag("read-contents-drawer"),
@@ -111,43 +116,50 @@ internal fun ReadContents(book: ReadBook, chapter: Int, onSelect: (Int) -> Unit,
             IconButton(onClick = onClose) { Icon(HugeIcons.Cancel01, "关闭目录", Modifier.size(18.dp)) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Surface(shape = RoundedCornerShape(topEnd = 5.dp, bottomEnd = 5.dp), color = colors.surfaceContainer) {
-                ReadBookImage(book.coverImageId?.let { book.images[it] }, Modifier.size(32.dp, 45.dp), cover = true)
-            }
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ReadMiniBookCover(
+                bookId = book.id,
+                title = book.title,
+                author = book.author,
+                format = book.format,
+                image = book.coverImageId?.let(book.images::get),
+                dark = dark,
+                modifier = Modifier.size(38.dp, 52.dp).testTag("read-contents-cover"),
+            )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(book.title, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (book.author.isNotBlank()) Text(book.author, fontSize = 11.sp, maxLines = 1,
+                Text(book.title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (book.author.isNotBlank()) Text(book.author, fontSize = 12.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
             }
         }
         HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.outlineVariant)
         book.chapters.getOrNull(chapter)?.let { current ->
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp)
+            Row(Modifier.fillMaxWidth().padding(start = rowHorizontalInset, end = rowHorizontalInset, top = 8.dp)
+                .height(rowHeight)
                 .semantics(mergeDescendants = true) {}.testTag("read-pinned-chapter")
-                .border(.75.dp, details.edge, RoundedCornerShape(6.dp))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .border(.75.dp, details.edge, rowShape)
+                .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(HugeIcons.Bookmark01, null, Modifier.size(15.dp), tint = details.ink)
                 Text("正在读", style = chapterStyle, color = details.ink)
                 Text(current.title, Modifier.weight(1f), style = chapterStyle,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = colors.onSurface)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurface)
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().selectableGroup(), state = state,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+            contentPadding = PaddingValues(start = rowHorizontalInset, end = rowHorizontalInset, top = 6.dp, bottom = 12.dp)) {
             itemsIndexed(book.chapters) { index, entry ->
                 val selected = index == chapter
-                val shape = RoundedCornerShape(6.dp)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+                Row(Modifier.fillMaxWidth().height(rowHeight).clip(rowShape)
                     .then(if (selected) Modifier.background(details.wash) else Modifier)
                     .selectable(selected, role = Role.RadioButton) { onSelect(index) }
-                    .testTag("read-chapter-$index").padding(horizontal = 8.dp, vertical = 5.dp),
+                    .testTag("read-chapter-$index").padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val hasChapterNumber = entry.title.startsWith("第") && '章' in entry.title.substringBefore(' ')
                     if (!hasChapterNumber) Text("${index + 1}", Modifier.widthIn(min = 24.dp),
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    Text(entry.title, Modifier.weight(1f), style = chapterStyle, maxLines = 2,
+                    Text(entry.title, Modifier.weight(1f), style = chapterStyle, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                         color = if (selected) details.ink else colors.onSurface)
                     if (selected) Text("正在读", style = MaterialTheme.typography.labelSmall, color = details.ink)

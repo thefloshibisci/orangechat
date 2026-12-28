@@ -11,7 +11,17 @@ data class GongduSetting(
     val doorbellEnabled: Boolean = false,
     val inbox: GongduInbox = GongduInbox(),
     val doorbellAssistantId: Uuid? = null,
+    val muteLikesAndFavorites: Boolean = false,
 )
+
+fun isLikeOrFavoriteEvent(event: GongduEvent): Boolean {
+    if (event.id.startsWith("likes:")) return true
+    val target = event.action.ifBlank {
+        val index = event.summary.indexOf('：')
+        if (index in 1..24) event.summary.drop(index + 1) else event.summary
+    }
+    return target.contains("赞了") || target.contains("收藏了") || target.contains("赞或收藏")
+}
 
 @Serializable
 data class GongduEvent(
@@ -26,6 +36,7 @@ data class GongduInbox(
     val unreadCount: Int? = null,
     val supported: Boolean = false,
     val refreshedAt: Long = 0,
+    val dismissedIds: List<String> = emptyList(),
 )
 
 data class GongduFeed(
@@ -158,16 +169,37 @@ object GongduCodec {
     }
 
     /** Merge by event ID, not unread-count deltas. Seed old notifications without waking the chat. */
-    fun mergeInbox(old: GongduInbox, incoming: List<GongduEvent>, now: Long): GongduInbox {
-        val known = old.events.associateBy { it.id }
-        val fresh = incoming.associateBy { it.id }
-        val combined = old.events.map { event -> fresh[event.id]?.let {
-            event.copy(summary = it.summary, action = it.action) // Upgrade old summaries, keep delivery receipts.
-        } ?: event } + incoming.distinctBy { it.id }.filter { it.id !in known }
-            .map { it.copy(acknowledged = !old.initialized) }
+    fun mergeInbox(
+        old: GongduInbox,
+        incoming: List<GongduEvent>,
+        now: Long,
+        muteLikesAndFavorites: Boolean = false,
+    ): GongduInbox {
+        val dismissed = old.dismissedIds.toSet()
+        val visibleIncoming = incoming.distinctBy { it.id }.filterNot { it.id in dismissed }
+        val existingEvents = old.events.filterNot { it.id in dismissed }
+        val known = existingEvents.associateBy { it.id }
+        val fresh = visibleIncoming.associateBy { it.id }
+        val combined = existingEvents.map { event -> fresh[event.id]?.let {
+            event.copy(
+                summary = it.summary,
+                action = it.action,
+                acknowledged = event.acknowledged || (muteLikesAndFavorites && isLikeOrFavoriteEvent(it)),
+            ) // Upgrade old summaries, keep delivery receipts.
+        } ?: event } + visibleIncoming.filter { it.id !in known }
+            .map {
+                val autoAck = !old.initialized || (muteLikesAndFavorites && isLikeOrFavoriteEvent(it))
+                it.copy(acknowledged = autoAck)
+            }
         val pending = combined.filterNot { it.acknowledged }
         require(pending.size <= 256) { "待处理消息较多，请先处理消息再刷新" }
-        val retained = combined.filter { it.acknowledged }.sortedBy { it.id in fresh }.takeLast(256) + pending
-        return old.copy(initialized = true, events = retained, supported = true, refreshedAt = now)
+        val retained = combined.filter { it.acknowledged }.sortedBy { it.id in fresh }.takeLast(512) + pending
+        return old.copy(
+            initialized = true,
+            events = retained,
+            supported = true,
+            refreshedAt = now,
+            dismissedIds = old.dismissedIds.distinct().takeLast(1024),
+        )
     }
 }

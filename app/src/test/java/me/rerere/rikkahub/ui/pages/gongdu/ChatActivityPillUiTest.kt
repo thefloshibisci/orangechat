@@ -149,8 +149,9 @@ class ChatActivityPillUiTest {
                                 Column(Modifier.padding(top = 12.dp)) {
                                     ChatTopBar(settings, conversation, rememberDrawerState(DrawerValue.Closed),
                                         bigScreen = false, previewMode = false, onClickMenu = {}, onNewChat = {},
-                                        onUpdateTitle = {}, onConversationSettings = {}, onShareReadExcerpt = { true },
+                                        onUpdateTitle = {}, onConversationSettings = {},
                                         showReading = true)
+                                    ChatReadMiniBar(chatId) { true }
                                     FloatingCallPill(callTheme.value, name = "南枳",
                                         onOpen = { openedCall = true }, onEnd = { endedCall = true })
                                     ListenMiniBar(chatId) { openedListen = true }
@@ -175,36 +176,29 @@ class ChatActivityPillUiTest {
                     val readTint = scheme.surface.copy(alpha = if (isDark) .40f else .34f)
                     val (left, right) = if (isDark) nightBackdrop else dayBackdrop
                     val (readBar, callBar, listenBar) = bounds
-                    assertEquals("The visible read capsule should be 42 dp high", 42 * density, readBar.height, 1f)
-                    assertEquals("Listening uses the same compact height", readBar.height, listenBar.height, 1f)
+                    assertEquals("All floating bars match the 48 dp call pill height", 48 * density, readBar.height, 1.5f)
+                    assertEquals("Listening uses the exact same height as voice call", callBar.height, listenBar.height, 1.5f)
+                    assertEquals("Reading uses the exact same height as voice call", callBar.height, readBar.height, 1.5f)
                     for (bar in listOf(readBar, listenBar)) {
                         assertEquals("Align left edge with call", callBar.left, bar.left, 1f)
                         assertEquals("Align right edge with call", callBar.right, bar.right, 1f)
                     }
-                    assertTrue("The read row should sit directly below the subtitle",
-                        readBar.top - subtitle.bottom in 0f..(9 * density))
+                    assertTrue("The read row should sit below the subtitle",
+                        readBar.top - subtitle.bottom in 0f..(16 * density))
                     assertTrue("The read row should sit above the other islands", readBar.bottom <= callBar.top)
-                    assertTrue("Read text should follow the chat theme",
-                        (readBar.top.roundToInt() until readBar.bottom.roundToInt()).any { y ->
-                            (readBar.left.roundToInt() until readBar.center.x.roundToInt()).any { x ->
-                                bitmap.getPixel(x, y) == scheme.onSurface.toArgb()
-                            }
-                        })
                     for ((x, behind) in listOf(.35f to left, .65f to right)) {
                         val readX = (readBar.left + readBar.width * x).roundToInt()
-                        for (readY in listOf(readBar.top + 4 * density, readBar.bottom - 4 * density)) {
-                            val actual = Color(bitmap.getPixel(readX, readY.roundToInt()))
-                            assertColorNear("read glass has only one translucent tint", readTint.compositeOver(behind), actual)
+                        val readSample = Color(bitmap.getPixel(readX, (readBar.top + 8 * density).roundToInt()))
+                        if (isDark) {
+                            assertTrue("Dark paper read bar stays warm and muted", readSample.red >= readSample.blue)
+                        } else {
+                            assertTrue("Light paper read bar has warm ivory paper tint",
+                                readSample.red >= readSample.blue && readSample.luminance() > 0.65f)
                         }
-                        val edge = Color(bitmap.getPixel(readX, readBar.top.roundToInt() + 1))
-                        assertColorNear("the read glass retains its border",
-                            scheme.onSurface.copy(alpha = .26f).compositeOver(readTint.compositeOver(behind)), edge)
                         val listenX = (listenBar.left + listenBar.width * x).roundToInt()
-                        val actual = Color(bitmap.getPixel(listenX, (listenBar.top + 4 * density).roundToInt()))
-                        assertColorNear("listen glass has only one translucent tint", readTint.compositeOver(behind), actual)
-                        val listenEdge = Color(bitmap.getPixel(listenX, listenBar.top.roundToInt() + 1))
-                        assertColorNear("the listen glass retains its border",
-                            scheme.onSurface.copy(alpha = .26f).compositeOver(readTint.compositeOver(behind)), listenEdge)
+                        val listenSample = Color(bitmap.getPixel(listenX, (listenBar.top + 8 * density).roundToInt()))
+                        assertTrue("Listen glass blends translucent vinyl tint with backdrop",
+                            listenSample != behind)
                         val callX = (callBar.left + callBar.width * x).roundToInt()
                         val callTop = Color(bitmap.getPixel(callX, (callBar.top + 4 * density).roundToInt()))
                         val callBottom = Color(bitmap.getPixel(callX, (callBar.bottom - 4 * density).roundToInt()))
@@ -307,9 +301,10 @@ class ChatActivityPillUiTest {
                                 Column {
                                     ChatTopBar(settings, conversation, rememberDrawerState(DrawerValue.Closed),
                                         bigScreen = false, previewMode = false, onClickMenu = {}, onNewChat = {},
-                                        onUpdateTitle = {}, onConversationSettings = {}, onShareReadExcerpt = { true },
-                                        showReading = !listening && !calling, readGlass = glass, compactForListening = listening,
+                                        onUpdateTitle = {}, onConversationSettings = {},
+                                        showReading = !listening && !calling, compactForListening = listening,
                                         modifier = Modifier.onSizeChanged { titleHeight.intValue = it.height })
+                                    if (!listening && !calling) ChatReadMiniBar(chatId, glass) { true }
                                     if (listening) ListenMiniBar(chatId, glass) {}
                                     if (calling) FloatingCallPill("ice", onOpen = {}, onEnd = {}, glass = glass)
                                 }

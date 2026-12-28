@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -113,5 +113,14 @@ class ProviderConfigureConvertToTest {
 
         val converted = original.convertTo(ProviderSetting.OpenAI::class) as ProviderSetting.OpenAI
         assertEquals("not-a-url", converted.baseUrl)
+    }
+
+    @Test
+    fun googleSwitchUpdatesDefaultNameAndNormalizesVersion() {
+        val google = ProviderSetting.OpenAI(baseUrl = "https://proxy.example/api/v1/")
+            .convertTo(ProviderSetting.Google::class) as ProviderSetting.Google
+        assertEquals("Google", google.name)
+        assertEquals("https://proxy.example/api/v1beta", google.baseUrl)
+        assertEquals("OpenAI", google.convertTo(ProviderSetting.OpenAI::class).name)
     }
 }

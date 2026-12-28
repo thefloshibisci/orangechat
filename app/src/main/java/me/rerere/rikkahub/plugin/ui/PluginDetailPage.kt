@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -26,7 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
+import me.rerere.rikkahub.ui.theme.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import me.rerere.rikkahub.ui.theme.materialModeBorderStroke
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +68,8 @@ import me.rerere.hugeicons.stroke.CheckmarkCircle01
 import me.rerere.hugeicons.stroke.Database02
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.plugin.imagehub.ImageHubGrant
+import me.rerere.rikkahub.plugin.imagehub.ImageHubService
 import me.rerere.rikkahub.plugin.model.PluginConfigField
 import me.rerere.rikkahub.plugin.model.PluginFolder
 import me.rerere.rikkahub.plugin.model.PluginInfo
@@ -202,6 +204,56 @@ fun PluginDetailPage(
                 Text(text = "提供的工具", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(8.dp))
                 plugin.manifest.tools.forEach { tool -> ToolItem(tool) }
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+
+            val declaredImageHubGrants = ImageHubGrant.entries.filter {
+                it.permission in plugin.manifest.permissions
+            }
+            if (declaredImageHubGrants.isNotEmpty()) {
+                val imageHubService = koinInject<ImageHubService>()
+                var grantedMap by remember(pluginId) {
+                    mutableStateOf(
+                        declaredImageHubGrants.associateWith { grant ->
+                            imageHubService.hasGrant(pluginId, grant)
+                        }
+                    )
+                }
+                Text(text = "图片工作台授权", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "授权默认关闭，插件更新不会静默开通；关闭后立即拒绝后续访问。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        declaredImageHubGrants.forEach { grant ->
+                            val label = when (grant) {
+                                ImageHubGrant.READ -> "读取已共享图片 (imagehub.read)"
+                                ImageHubGrant.PUBLISH -> "发布插件图片到工作台 (imagehub.publish)"
+                                ImageHubGrant.IMPORT -> "接收单项交付图片 (imagehub.import)"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = grantedMap[grant] == true,
+                                    onCheckedChange = { enabled ->
+                                        imageHubService.setGrant(pluginId, grant, enabled)
+                                        grantedMap = grantedMap + (grant to enabled)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(24.dp))
             }
 

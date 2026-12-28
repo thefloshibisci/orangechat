@@ -32,7 +32,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "rikkahub"
+rootProject.name = "WatermelonChat"
 include(":app")
 include(":highlight")
 include(":ai")

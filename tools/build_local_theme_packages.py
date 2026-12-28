@@ -1,4 +1,4 @@
-﻿"""Build and audit the three declaration-only OrangeChat theme ZIPs.
+﻿"""Build and audit the three declaration-only WatermelonChat theme ZIPs.
 
 Colour source of truth is ``interactionColors()`` in ``RichChatCards.kt``: the
 four literal colours of the ice / sakura / lavender card branches. The script
@@ -375,7 +375,7 @@ def build(output: Path, names: Sequence[str]) -> None:
             'id': f'me.orangechat.theme.{ident}',
             'name': label,
             'version': '1.0.0',
-            'author': 'OrangeChat',
+            'author': 'WatermelonChat',
             'themes': [ident],
         }
         theme = {

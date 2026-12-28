@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -7,19 +7,25 @@
 package me.rerere.rikkahub.plugin.provider
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.ai.tools.ToolNaming
+import me.rerere.rikkahub.plugin.imagehub.ImageHubException
+import me.rerere.rikkahub.plugin.imagehub.ImageHubService
 import me.rerere.rikkahub.plugin.model.PluginInfo
 import me.rerere.rikkahub.plugin.loader.PluginLoader
 import me.rerere.rikkahub.plugin.manager.PluginManager
 import me.rerere.rikkahub.plugin.model.PluginToolDefinition
+import java.util.UUID
 
 /**
  * 插件工具提供者
@@ -29,8 +35,10 @@ class PluginToolProvider(
     private val pluginLoader: PluginLoader,
     private val pluginManager: PluginManager,
     private val imageResults: PluginImageResults,
-    private val chatImages: PluginChatImages
+    private val chatImages: PluginChatImages,
+    private val imageHubService: ImageHubService? = null,
 ) {
+    private val hubImages: PluginHubImages? = imageHubService?.let { PluginHubImages(it) }
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -40,18 +48,40 @@ class PluginToolProvider(
      * 获取所有插件提供的工具
      * 会等待插件初始化完成，确保竞态条件下不会返回空列表
      */
-    suspend fun getTools(recentMessages: List<UIMessage> = emptyList(), conversationId: String? = null): List<Tool> {
+    suspend fun getTools(
+        recentMessages: List<UIMessage> = emptyList(),
+        conversationId: String? = null,
+        turnImageScope: TurnImageScope? = null,
+    ): List<Tool> {
         // 等待插件初始化完成，避免竞态条件导致工具列表为空
         pluginManager.awaitInitialization()
         val plugins = availablePlugins()
+        val scope = when {
+            turnImageScope != null -> turnImageScope
+            !conversationId.isNullOrBlank() -> TurnImageScope.create(
+                conversationId = conversationId,
+                messages = recentMessages,
+                allowedRoots = chatImages.attachmentRootDirs(),
+            )
+            else -> null
+        }
+        val exposeChatImages = scope != null && plugins.any {
+            "conversation_sync" in it.manifest.permissions &&
+                it.manifest.tools.any { tool -> tool.parameters.any { parameter -> parameter.source in CHAT_IMAGE_SOURCES } }
+        }
+        val exposeImageHub = hubImages != null && plugins.any { plugin ->
+            hubImages.isAuthorizedForRead(plugin) && plugin.manifest.tools.any { tool ->
+                tool.parameters.any { parameter -> parameter.source in HUB_IMAGE_SOURCES || parameter.name == "hub_image_id" }
+            }
+        }
         return plugins.flatMap { plugin ->
             plugin.manifest.tools.filterNot { plugin.manifest.id == "com.orangechat.plugin.ledger" && it.name == "chat_payment" }.map { toolDef ->
-                createTool(plugin, toolDef, recentMessages, conversationId)
+                createTool(plugin, toolDef, recentMessages, conversationId, scope)
             }
-        } + if (!conversationId.isNullOrBlank() && plugins.any {
-            "conversation_sync" in it.manifest.permissions &&
-                it.manifest.tools.any { tool -> tool.parameters.any { parameter -> parameter.source != null } }
-        }) listOf(chatImages.browserTool(recentMessages, conversationId)) else emptyList()
+        } + buildList {
+            if (exposeChatImages) add(chatImages.browserTool(requireNotNull(scope)))
+            if (exposeImageHub) add(requireNotNull(hubImages).browserTool { availablePlugins() })
+        }
     }
 
     /**
@@ -88,6 +118,7 @@ class PluginToolProvider(
         toolDef: PluginToolDefinition,
         recentMessages: List<UIMessage> = emptyList(),
         conversationId: String? = null,
+        turnImageScope: TurnImageScope? = null,
     ): Tool {
         // Capture this call surface, never a global/currently displayed conversation.
         val attachments = if (!conversationId.isNullOrBlank() && "conversation_sync" in plugin.manifest.permissions) {
@@ -109,25 +140,67 @@ class PluginToolProvider(
                     listOf(UIMessagePart.Text(chatImages.execute(plugin.manifest.id, params, attachments, conversationId.orEmpty()).toString()))
                 } else if (toolDef.parameters.any { it.source != null }) {
                     // Generic host-filled parameters declared in the manifest, so any plugin can
-                    // consume chat images without a per-plugin app change.
+                    // consume chat images or shared ImageHub items without a per-plugin app change.
                     try {
-                        var imageReceipt: JsonObject? = null
-                        val resolved = chatImages.resolveToolParameters(
-                            toolDef.parameters, params, attachments, conversationId.orEmpty(), plugin.manifest.permissions,
-                            onImageResolved = { imageReceipt = it },
-                        )
-                        executeTool(plugin, toolDef, resolved) + listOfNotNull(imageReceipt?.let {
-                            UIMessagePart.Text(buildJsonObject { put("chat_image_input", it) }.toString())
-                        })
+                        val unsupported = toolDef.parameters.firstOrNull {
+                            it.source != null && it.source !in ALL_HOST_IMAGE_SOURCES
+                        }
+                        require(unsupported == null) { "Unsupported host parameter source: ${unsupported?.source}" }
+
+                        var currentParams: JsonElement = params
+                        val receipts = mutableListOf<UIMessagePart>()
+
+                        if (toolDef.parameters.any { it.source in CHAT_IMAGE_SOURCES }) {
+                            val chatParams = toolDef.parameters.filter { it.source == null || it.source in CHAT_IMAGE_SOURCES }
+                            var imageReceipt: JsonObject? = null
+                            currentParams = if (turnImageScope != null) {
+                                chatImages.resolveToolParameters(
+                                    chatParams, currentParams, turnImageScope, plugin.manifest.permissions,
+                                    onImageResolved = { imageReceipt = it },
+                                )
+                            } else {
+                                chatImages.resolveToolParameters(
+                                    chatParams, currentParams, attachments, conversationId.orEmpty(), plugin.manifest.permissions,
+                                    onImageResolved = { imageReceipt = it },
+                                )
+                            }
+                            imageReceipt?.let {
+                                receipts.add(UIMessagePart.Text(buildJsonObject { put("chat_image_input", it) }.toString()))
+                            }
+                        }
+
+                        if (toolDef.parameters.any { it.source in HUB_IMAGE_SOURCES }) {
+                            val resolver = hubImages ?: error("Shared ImageHub service is unavailable")
+                            val hubParams = toolDef.parameters.filter { it.source == null || it.source in HUB_IMAGE_SOURCES }
+                            var hubReceipt: JsonObject? = null
+                            currentParams = resolver.resolveToolParameters(
+                                pluginId = plugin.manifest.id,
+                                permissions = plugin.manifest.permissions,
+                                parameters = hubParams,
+                                params = currentParams,
+                                onImageResolved = { hubReceipt = it },
+                            )
+                            hubReceipt?.let {
+                                receipts.add(UIMessagePart.Text(buildJsonObject { put("hub_image_input", it) }.toString()))
+                            }
+                        }
+
+                        executeTool(plugin, toolDef, currentParams, turnImageScope) + receipts
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         throw error
+                    } catch (error: ImageHubException) {
+                        listOf(UIMessagePart.Text(buildJsonObject {
+                            put("success", false)
+                            put("code", error.errorCode.code)
+                            put("error", error.message ?: error.errorCode.code)
+                        }.toString()))
                     } catch (error: Exception) {
                         listOf(UIMessagePart.Text(buildJsonObject {
                             put("success", false); put("error", error.message ?: "Import failed")
                         }.toString()))
                     }
                 } else {
-                    executeTool(plugin, toolDef, params)
+                    executeTool(plugin, toolDef, params, turnImageScope)
                 }
             }
         )
@@ -141,6 +214,9 @@ class PluginToolProvider(
         sb.appendLine(toolDef.description)
         if (toolDef.parameters.any { it.source in IMAGE_VALUE_SOURCES }) {
             sb.appendLine("使用 chat_images 列出或预览当前分支图片，传 attachment_id 精确选图。多张图片时不可省略编号；选图错误会失败，不会改用其他图片。")
+        }
+        if (toolDef.parameters.any { it.source in HUB_IMAGE_VALUE_SOURCES }) {
+            sb.appendLine("使用 image_hub 列出或预览图片工作台已共享图片，传 hub_image_id 精确选图；选图缺失或失效会失败，不会改用最近一张。")
         }
         sb.appendLine()
         sb.appendLine("Provided by plugin: ${plugin.manifest.name} (${plugin.manifest.id})")
@@ -158,7 +234,8 @@ class PluginToolProvider(
     private suspend fun executeTool(
         plugin: PluginInfo,
         toolDef: PluginToolDefinition,
-        params: JsonElement
+        params: JsonElement,
+        turnImageScope: TurnImageScope? = null,
     ): List<UIMessagePart> {
         val result = pluginLoader.callTool(
             pluginId = plugin.manifest.id,
@@ -168,7 +245,27 @@ class PluginToolProvider(
 
         return result.fold(
             onSuccess = { jsonElement ->
-                imageResults.convert(plugin.manifest.id, jsonElement)
+                val outcome = imageResults.convertDetailed(plugin.manifest.id, jsonElement, toolName = toolDef.name)
+                if (turnImageScope == null || outcome.images.isEmpty()) {
+                    return@fold outcome.parts
+                }
+                val fallbackCallKey = UUID.randomUUID().toString()
+                val registered = outcome.images.mapIndexedNotNull { index, img ->
+                    runCatching {
+                        turnImageScope.registerToolImage(
+                            pluginId = plugin.manifest.id,
+                            toolName = toolDef.name,
+                            callKey = img.assetKey.ifBlank { fallbackCallKey },
+                            imageIndex = index,
+                            file = img.file,
+                            width = img.width,
+                            height = img.height,
+                            mime = img.mime,
+                            sha256 = img.sha256,
+                        )
+                    }.getOrNull()
+                }
+                enrichTurnImageReceipt(outcome.parts, outcome.images, registered)
             },
             onFailure = { error ->
                 val errorObj = buildJsonObject {
@@ -178,6 +275,37 @@ class PluginToolProvider(
                 listOf(UIMessagePart.Text(errorObj.toString()))
             }
         )
+    }
+
+    /**
+     * Attaches opaque turn attachment ID and verified dimensions to the JSON text receipt.
+     * Registration failures only report reuse unavailability; they never flip a paid success to error.
+     */
+    private fun enrichTurnImageReceipt(
+        parts: List<UIMessagePart>,
+        converted: List<PluginImageResults.ConvertedImage>,
+        registered: List<TurnImageScope.DynamicEntry>,
+    ): List<UIMessagePart> {
+        val firstTextIndex = parts.indexOfFirst { it is UIMessagePart.Text }
+        if (firstTextIndex < 0) return parts
+        val textPart = parts[firstTextIndex] as UIMessagePart.Text
+        val parsed = runCatching { json.parseToJsonElement(textPart.text).jsonObject }.getOrNull() ?: return parts
+        val updated = parsed.toMutableMap()
+        if (registered.isNotEmpty()) {
+            val primary = registered.first()
+            updated["attachment_id"] = JsonPrimitive(primary.id)
+            updated["image_width"] = JsonPrimitive(primary.width)
+            updated["image_height"] = JsonPrimitive(primary.height)
+            updated["image_mime"] = JsonPrimitive(primary.mime)
+            if (registered.size > 1) {
+                updated["attachment_ids"] = JsonArray(registered.map { JsonPrimitive(it.id) })
+            }
+        } else if (converted.isNotEmpty()) {
+            updated["image_reuse_available"] = JsonPrimitive(false)
+        }
+        return parts.toMutableList().apply {
+            this[firstTextIndex] = UIMessagePart.Text(JsonObject(updated).toString())
+        }
     }
 
     /**

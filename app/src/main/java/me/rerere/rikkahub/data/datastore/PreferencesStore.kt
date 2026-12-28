@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.ImageAspectRatio
+import me.rerere.ai.ui.ImageGenerationQuality
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.ai.prompts.DEFAULT_COMPRESS_PROMPT
 import me.rerere.rikkahub.data.ai.prompts.DEFAULT_OCR_PROMPT
@@ -52,6 +53,7 @@ import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV1Migration
 import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV2Migration
 import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV3Migration
 import me.rerere.rikkahub.data.interaction.normalizeCustomChatReactionPresets
+import me.rerere.rikkahub.data.interaction.normalizeReactionUsageCounts
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.sync.RestorePreferencesSession
 import me.rerere.rikkahub.data.sync.s3.S3Config
@@ -81,7 +83,7 @@ private val Context.settingsStore by preferencesDataStore(
 class SettingsStore(
     private val context: Context,
     scope: AppScope,
-) : KoinComponent {
+) : KoinComponent, me.rerere.rikkahub.theme.orange.OrangeThemeSettings {
     companion object {
         // 版本号
         val VERSION = intPreferencesKey("data_version")
@@ -89,11 +91,13 @@ class SettingsStore(
         // UI设置
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val THEME_ID = stringPreferencesKey("theme_id")
+        val ORANGE_THEME_ID = stringPreferencesKey("orange_theme_id")
         val CUSTOM_THEMES = stringPreferencesKey("custom_themes")
         val DISPLAY_SETTING = stringPreferencesKey("display_setting")
         val GONGDU_SETTING = stringPreferencesKey("gongdu_setting")
         val DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
         val CUSTOM_REACTION_PRESETS = stringPreferencesKey("custom_reaction_presets")
+        val REACTION_USAGE_COUNTS = stringPreferencesKey("reaction_usage_counts")
 
         // 免责声明与用户协议
         val DISCLAIMER_ACCEPTED = booleanPreferencesKey("disclaimer_accepted")
@@ -108,6 +112,8 @@ class SettingsStore(
         val SUGGESTION_MODEL = stringPreferencesKey("suggestion_model")
         val IMAGE_GENERATION_MODEL = stringPreferencesKey("image_generation_model")
         val IMAGE_GENERATION_ASPECT_RATIO = stringPreferencesKey("image_generation_aspect_ratio")
+        val IMAGE_GENERATION_QUALITY = stringPreferencesKey("image_generation_quality")
+        val IMAGE_GENERATION_PERSONA_REFS = stringPreferencesKey("image_generation_persona_refs")
         val TITLE_PROMPT = stringPreferencesKey("title_prompt")
         val TRANSLATION_PROMPT = stringPreferencesKey("translation_prompt")
         val TRANSLATE_THINKING_BUDGET = intPreferencesKey("translate_thinking_budget")
@@ -169,9 +175,6 @@ class SettingsStore(
 
         // 统计
         val LAUNCH_COUNT = intPreferencesKey("launch_count")
-
-        // 赞助提醒
-        val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
 
         // 系统工具设置
         val SYSTEM_TOOLS_SETTING = stringPreferencesKey("system_tools_setting")
@@ -288,6 +291,13 @@ class SettingsStore(
                 imageGenerationAspectRatio = preferences[IMAGE_GENERATION_ASPECT_RATIO]
                     ?.let { saved -> ImageAspectRatio.entries.firstOrNull { it.name == saved } }
                     ?: ImageAspectRatio.SQUARE,
+                imageGenerationQuality = preferences[IMAGE_GENERATION_QUALITY]
+                    ?.let { saved -> ImageGenerationQuality.entries.firstOrNull { it.name == saved } }
+                    ?: ImageGenerationQuality.AUTO,
+                imageGenerationPersonaRefs = preferences.readCachedJson(
+                    IMAGE_GENERATION_PERSONA_REFS,
+                    emptyList(),
+                ) { JsonInstant.decodeFromString(it) },
                 titlePrompt = preferences[TITLE_PROMPT] ?: DEFAULT_TITLE_PROMPT,
                 translatePrompt = preferences[TRANSLATION_PROMPT] ?: DEFAULT_TRANSLATION_PROMPT,
                 translateThinkingBudget = preferences[TRANSLATE_THINKING_BUDGET] ?: 0,
@@ -306,12 +316,16 @@ class SettingsStore(
                 assistants = preferences.readPlaintextOrMigrate(ASSISTANTS, emptyList()) { JsonInstant.decodeFromString(it) },
                 dynamicColor = preferences[DYNAMIC_COLOR] != false,
                 themeId = preferences[THEME_ID] ?: PresetThemes[0].id,
+                orangeThemeId = preferences[ORANGE_THEME_ID]?.takeIf { it.isNotBlank() },
                 customThemes = preferences.readCachedJson(CUSTOM_THEMES, emptyList()) {
                     JsonInstant.decodeFromString(it)
                 },
                 developerMode = preferences[DEVELOPER_MODE] == true,
                 customReactionPresets = preferences.readCachedJson(CUSTOM_REACTION_PRESETS, emptyList()) {
                     normalizeCustomChatReactionPresets(JsonInstant.decodeFromString(it))
+                },
+                reactionUsageCounts = preferences.readCachedJson(REACTION_USAGE_COUNTS, emptyMap()) {
+                    normalizeReactionUsageCounts(JsonInstant.decodeFromString(it))
                 },
                 displaySetting = preferences.readCachedJson(DISPLAY_SETTING, DisplaySetting()) {
                     JsonInstant.decodeFromString(it)
@@ -365,7 +379,6 @@ class SettingsStore(
                     JsonInstant.decodeFromString(it)
                 },
                 launchCount = preferences[LAUNCH_COUNT] ?: 0,
-                sponsorAlertDismissedAt = preferences[SPONSOR_ALERT_DISMISSED_AT] ?: 0,
                 systemToolsSetting = preferences.readPlaintextOrMigrate(SYSTEM_TOOLS_SETTING, SystemToolsSetting()) { JsonInstant.decodeFromString(it) },
                 proactiveMessageSetting = preferences.readCachedJson(PROACTIVE_MESSAGE_SETTING, ProactiveMessageSetting()) {
                     JsonInstant.decodeFromString(it)
@@ -482,7 +495,7 @@ class SettingsStore(
             }
         }
 
-    val settingsFlow = MutableStateFlow(Settings.dummy())
+    override val settingsFlow = MutableStateFlow(Settings.dummy())
     private val pendingWrites = AtomicInteger()
 
     fun <T> select(selector: (Settings) -> T): Flow<T> =
@@ -515,7 +528,7 @@ class SettingsStore(
         }
     }
 
-    suspend fun update(settings: Settings) {
+    override suspend fun update(settings: Settings) {
         if(settings.init) {
             Log.w(TAG, "Cannot update dummy settings")
             return
@@ -546,7 +559,7 @@ class SettingsStore(
         }
 
     /** Apply a change to the latest snapshot and persist it atomically. */
-    suspend fun update(fn: (Settings) -> Settings) {
+    override suspend fun update(fn: (Settings) -> Settings) {
         updateMutex.withLock {
             val current = settingsFlowRaw.first()
             publishAndPersist(fn(current), current)
@@ -609,6 +622,10 @@ class SettingsStore(
         dataStore.edit { preferences ->
             preferences.putIfChanged(DYNAMIC_COLOR, settings.dynamicColor, previous.dynamicColor)
             preferences.putIfChanged(THEME_ID, settings.themeId, previous.themeId)
+            if (settings.orangeThemeId != previous.orangeThemeId) {
+                val id = settings.orangeThemeId
+                if (id == null) preferences.remove(ORANGE_THEME_ID) else preferences[ORANGE_THEME_ID] = id
+            }
             preferences.putJsonIfChanged(CUSTOM_THEMES, settings.customThemes != previous.customThemes) {
                 JsonInstant.encodeToString(settings.customThemes)
             }
@@ -617,6 +634,11 @@ class SettingsStore(
             val prevPresets = normalizeCustomChatReactionPresets(previous.customReactionPresets)
             preferences.putJsonIfChanged(CUSTOM_REACTION_PRESETS, nextPresets != prevPresets) {
                 JsonInstant.encodeToString(nextPresets)
+            }
+            val nextUsageCounts = normalizeReactionUsageCounts(settings.reactionUsageCounts)
+            val prevUsageCounts = normalizeReactionUsageCounts(previous.reactionUsageCounts)
+            preferences.putJsonIfChanged(REACTION_USAGE_COUNTS, nextUsageCounts != prevUsageCounts) {
+                JsonInstant.encodeToString(nextUsageCounts)
             }
             preferences.putJsonIfChanged(DISPLAY_SETTING, settings.displaySetting != previous.displaySetting) {
                 JsonInstant.encodeToString(settings.displaySetting)
@@ -658,6 +680,17 @@ class SettingsStore(
                 settings.imageGenerationAspectRatio.name,
                 previous.imageGenerationAspectRatio.name,
             )
+            preferences.putIfChanged(
+                IMAGE_GENERATION_QUALITY,
+                settings.imageGenerationQuality.name,
+                previous.imageGenerationQuality.name,
+            )
+            preferences.putJsonIfChanged(
+                IMAGE_GENERATION_PERSONA_REFS,
+                settings.imageGenerationPersonaRefs != previous.imageGenerationPersonaRefs,
+            ) {
+                JsonInstant.encodeToString(settings.imageGenerationPersonaRefs)
+            }
             preferences.putIfChanged(TITLE_PROMPT, settings.titlePrompt, previous.titlePrompt)
             preferences.putIfChanged(TRANSLATION_PROMPT, settings.translatePrompt, previous.translatePrompt)
             preferences.putIfChanged(
@@ -804,11 +837,6 @@ class SettingsStore(
                 settings.autoBackupConfig != previous.autoBackupConfig,
             ) { JsonInstant.encodeToString(settings.autoBackupConfig) }
             preferences.putIfChanged(LAUNCH_COUNT, settings.launchCount, previous.launchCount)
-            preferences.putIfChanged(
-                SPONSOR_ALERT_DISMISSED_AT,
-                settings.sponsorAlertDismissedAt,
-                previous.sponsorAlertDismissedAt,
-            )
             if (canWriteProtected(SYSTEM_TOOLS_SETTING, settings.systemToolsSetting, loadedSettings.systemToolsSetting)) {
                 preferences.putSecretIfChanged(
                     SYSTEM_TOOLS_SETTING,

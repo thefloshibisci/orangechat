@@ -331,14 +331,15 @@ object GongduToolResultTransformer : InputMessageTransformer {
     override suspend fun transform(ctx: TransformerContext, messages: List<UIMessage>): List<UIMessage> {
         val server = ctx.settings.gongdu.serverId ?: return messages
         var remaining = GongduToolResultPolicy.HISTORY_LIMIT
-        val prefix = ToolNaming.buildMcpToolName(server, "")
+        val prefixes = ToolNaming.mcpToolPrefixes(server)
         fun adapt(part: UIMessagePart): UIMessagePart {
             if (part !is UIMessagePart.Tool) return part
             val nested = part.output.map(::adapt)
-            val managed = part.toolName.startsWith(prefix) || part.toolName in
+            val matchedPrefix = prefixes.firstOrNull { part.toolName.startsWith(it) }
+            val managed = matchedPrefix != null || part.toolName in
                 setOf("gongdu_result_page", "gongdu_read_link", "gongdu_read_video")
             if (!managed) return part.copy(output = nested)
-            val name = if (part.toolName.startsWith(prefix)) part.toolName.removePrefix(prefix) else part.toolName
+            val name = if (matchedPrefix != null) part.toolName.removePrefix(matchedPrefix) else part.toolName
             val compact = GongduToolResultPolicy.compact(server, ctx.assistant.id, name, nested)
             val chars = compact.filterIsInstance<UIMessagePart.Text>().sumOf { it.text.length }
             val output = if (chars <= remaining) {

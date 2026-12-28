@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -79,6 +79,11 @@ object ToolNaming {
     fun legacyMcpToolNames(serverId: Uuid, toolName: String): Set<String> =
         legacyToolNames(MCP_PREFIX, serverId.toString(), toolName)
 
+    fun mcpToolPrefixes(serverId: Uuid): List<String> = listOf(
+        buildMcpToolName(serverId, ""),
+        "${MCP_PREFIX}${legacySourceKey(serverId.toString())}_",
+    )
+
     /**
      * 构造插件工具最终名字
      *
@@ -117,6 +122,7 @@ object ToolNaming {
 }
 
 internal fun resolveToolName(name: String, availableTools: List<Tool>): Tool? {
-    val matches = availableTools.filter { it.name == name || name in it.legacyNames }
-    return matches.singleOrNull()
+    val exact = availableTools.filter { it.name == name }
+    if (exact.isNotEmpty()) return exact.singleOrNull()
+    return availableTools.filter { name in it.legacyNames }.singleOrNull()
 }

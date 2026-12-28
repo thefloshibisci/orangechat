@@ -1,5 +1,5 @@
-﻿/*
- * 橘瓣 OrangeChat
+/*
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -183,6 +184,8 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
     }
     val workspaceError = if (tool.toolName.startsWith("workspace_")) content.getStringContent("error") else null
     val images = tool.output.filterIsInstance<UIMessagePart.Image>()
+    // Single-image tool results render cleanly below the tool bar as a standalone URL-style image.
+    val inlineImages = if (tool.singleDisplayedToolImage() != null) emptyList() else images
     // Video analysis attachments feed the model; they are not assistant voice messages.
     val audios = if (tool.toolName in setOf("gongdu_read_video", ToolNames.TTS)) emptyList()
         else tool.output.filterIsInstance<UIMessagePart.Audio>()
@@ -281,7 +284,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
         ToolNames.WORKSPACE_EDIT_FILE -> workspaceEditDiffOf(tool) != null
         ToolNames.WORKSPACE_SHELL -> content != null
         else -> false
-    } || workspaceError != null || isDenied || images.isNotEmpty() || audios.isNotEmpty()
+    } || workspaceError != null || isDenied || inlineImages.isNotEmpty() || audios.isNotEmpty()
 
     ControlledChainOfThoughtStep(
         expanded = expanded,
@@ -360,7 +363,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
             {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     workspaceError?.let { error ->
-                        Text(error.substringBefore("\n\tat "), color = MaterialTheme.colorScheme.error,
+                        Text(error.substringBefore("\n\tat "), color = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.toolCall?.error ?: MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.labelSmall)
                     }
                     if (tool.toolName == ToolNames.MEMORY &&
@@ -554,12 +557,14 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
                             loading = loading,
                         )
                     }
-                    if (images.isNotEmpty()) {
+                    if (inlineImages.isNotEmpty()) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.wrapContentWidth(),
+                            modifier = Modifier
+                                .wrapContentWidth()
+                                .testTag("tool_inline_images_${tool.toolCallId}"),
                         ) {
-                            items(images) { image ->
+                            items(inlineImages) { image ->
                                 ZoomableAsyncImage(
                                     model = image.url,
                                     contentDescription = null,
@@ -583,7 +588,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
                             text = stringResource(R.string.chat_message_tool_denied) +
                                 if (reason.isNotBlank()) ": $reason" else "",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.toolCall?.error ?: MaterialTheme.colorScheme.error,
                         )
                     }
                 }

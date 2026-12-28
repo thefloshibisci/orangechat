@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.theme.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -37,12 +37,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.providers.GoogleModelListException
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
@@ -66,10 +69,14 @@ fun ProviderConnectionTester(
     val scope = rememberCoroutineScope()
 
     IconButton(onClick = { showTestDialog = true }) {
-        Icon(HugeIcons.Connect, null)
+        Icon(HugeIcons.Connect, "测试连接")
     }
 
     if (showTestDialog) {
+        if (internalProvider is ProviderSetting.Google && internalProvider.models.none { it.type == ModelType.CHAT }) {
+            GoogleListTest(internalProvider, providerManager) { showTestDialog = false }
+            return
+        }
         var model by remember(internalProvider) {
             mutableStateOf(internalProvider.models.firstOrNull { it.type == ModelType.CHAT })
         }
@@ -142,6 +149,7 @@ fun ProviderConnectionTester(
                                         messages = listOf(UIMessage.system("You are a helpful assistant"), UIMessage.user("hello")),
                                         params = TextGenerationParams(
                                             model = model!!,
+                                            reasoningLevel = ReasoningLevel.AUTO,
                                             customHeaders = model!!.customHeaders,
                                             customBody = model!!.customBodies
                                         )
@@ -160,6 +168,7 @@ fun ProviderConnectionTester(
                                         messages = listOf(UIMessage.system("You are a helpful assistant"), UIMessage.user("hello")),
                                         params = TextGenerationParams(
                                             model = model!!,
+                                            reasoningLevel = ReasoningLevel.AUTO,
                                             customHeaders = model!!.customHeaders,
                                             customBody = model!!.customBodies
                                         )
@@ -186,6 +195,7 @@ fun ProviderConnectionTester(
                                         params = TextGenerationParams(
                                             model = model!!,
                                             tools = listOf(testTool),
+                                            reasoningLevel = ReasoningLevel.AUTO,
                                             customHeaders = model!!.customHeaders,
                                             customBody = model!!.customBodies
                                         )
@@ -305,5 +315,57 @@ private fun TestResultItem(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun GoogleListTest(
+    provider: ProviderSetting.Google,
+    manager: ProviderManager,
+    onDismiss: () -> Unit,
+) {
+    var state by remember(provider) { mutableStateOf<UiState<String>>(UiState.Idle) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("测试连接") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("尚未添加聊天模型，将通过获取模型列表测试连接。")
+                TestResultItem("模型列表", state, (state as? UiState.Success)?.data.orEmpty())
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = state !is UiState.Loading,
+                onClick = {
+                    state = UiState.Loading
+                    scope.launch {
+                        state = try {
+                            val count = manager.getProviderByType(provider).listModels(provider).size
+                            UiState.Success("连接成功，找到 $count 个可用模型")
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            UiState.Error(IllegalStateException(modelListingError(e)))
+                        }
+                    }
+                },
+            ) { Text("测试") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+internal fun modelListingError(error: Exception): String {
+    // Other providers may include the entire response body in the exception.
+    val status = error.message?.substringAfter("Failed to get models: ", "")?.take(3)?.toIntOrNull()
+    return when {
+        error is GoogleModelListException -> error.message.orEmpty()
+        status != null -> "获取模型失败（HTTP $status），请核对接口地址、密钥和访问权限。"
+        error is java.net.SocketTimeoutException -> "获取模型超时，请检查网络后重试。"
+        error is java.net.UnknownHostException -> "无法解析渠道域名，请核对接口地址和网络。"
+        error is java.io.IOException -> "连接模型接口失败，请检查网络和接口地址。"
+        else -> "获取模型失败，请检查渠道协议、凭据和模型列表接口的响应格式。"
     }
 }

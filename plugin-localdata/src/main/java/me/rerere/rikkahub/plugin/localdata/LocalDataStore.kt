@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -334,14 +334,15 @@ class LocalDataStore(internal val database: LocalDataDatabase) {
             args += decoded.second
         }
         val pageSize = limit.coerceIn(1, LocalDataApi.MAX_PAGE_SIZE)
-        val db = database.readable()
         val drafts = mutableListOf<LocalDraftDto>()
-        db.rawQuery(
-            "SELECT * FROM drafts WHERE ${where.joinToString(" AND ")} " +
-                "ORDER BY updated_at DESC, id DESC LIMIT ?",
-            (args + (pageSize + 1).toString()).toTypedArray(),
-        ).use { c ->
-            while (c.moveToNext()) drafts += mapDraft(db, c)
+        database.read { db ->
+            db.rawQuery(
+                "SELECT * FROM drafts WHERE ${where.joinToString(" AND ")} " +
+                    "ORDER BY updated_at DESC, id DESC LIMIT ?",
+                (args + (pageSize + 1).toString()).toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) drafts += mapDraft(db, c)
+            }
         }
         val hasMore = drafts.size > pageSize
         val items = if (hasMore) drafts.subList(0, pageSize).toList() else drafts

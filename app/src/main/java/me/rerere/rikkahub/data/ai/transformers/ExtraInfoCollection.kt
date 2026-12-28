@@ -29,6 +29,7 @@ internal enum class ExtraInfoIssue(val label: String) {
     SCREEN_PROTECTED("系统禁止截取此屏幕"),
     SCREEN_BUSY("截图频率受限，请稍后重试"),
     SCREEN_FAILED("系统截图失败"),
+    OCR_EMPTY("OCR 未识别到文字"),
     OCR_INITIALIZATION("OCR 引擎初始化失败"),
     OCR_UNAVAILABLE("本地 OCR 模型暂不可用"),
     OCR_IMAGE("OCR 无法处理此截图"),
@@ -107,28 +108,42 @@ internal suspend fun collectExtraInfoResult(
     }
 } ?: ExtraInfoCollectionResult("timeout")
 
-/** Only recognition failures may fall back; denied screenshots and cancellation must not. */
+internal fun screenTextTail(text: String, limit: Int = 4_000): String {
+    if (text.length <= limit) return text
+    val marker = "【前文已截断】\n"
+    val tail = text.takeLast(limit - marker.length)
+    return marker + if (tail.first().isLowSurrogate()) tail.drop(1) else tail
+}
+
+/** Empty OCR is eligible only when the caller has checked the captured window. */
 internal suspend fun collectScreenTextWithFallback(
     recognize: suspend () -> String,
     visibleText: suspend () -> String,
+    allowEmptyFallback: Boolean = false,
 ): ExtraInfoCollectionResult {
-    try {
-        val text = recognize().trim().take(4_000).takeIf { it.isNotEmpty() }
-        return ExtraInfoCollectionResult(if (text == null) "empty" else "success", text)
+    val failure = try {
+        val text = recognize().trim()
+        if (text.isNotEmpty()) return ExtraInfoCollectionResult("success", screenTextTail(text))
+        if (!allowEmptyFallback) return ExtraInfoCollectionResult("empty")
+        ExtraInfoUnavailable(ExtraInfoIssue.OCR_EMPTY)
     } catch (error: ExtraInfoUnavailable) {
         if (error.issue !in setOf(ExtraInfoIssue.OCR_INITIALIZATION, ExtraInfoIssue.OCR_UNAVAILABLE,
                 ExtraInfoIssue.OCR_IMAGE, ExtraInfoIssue.OCR_RECOGNITION)) throw error
-        val text = try {
-            visibleText().trim().take(4_000)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            ""
-        }
-        if (text.isEmpty()) throw error
-        return ExtraInfoCollectionResult(
-            status = error.status("fallback"),
-            text = "${error.issue.label}；以下改用同一窗口的可见界面文字，可能不包含图片内文字：\n$text".take(4_000),
-        )
+        error
     }
+    val text = try {
+        visibleText().trim()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: ExtraInfoUnavailable) {
+        throw error
+    } catch (_: Exception) {
+        ""
+    }
+    if (text.isEmpty()) {
+        if (failure.issue == ExtraInfoIssue.OCR_EMPTY) return ExtraInfoCollectionResult("empty")
+        throw failure
+    }
+    val prefix = "${failure.issue.label}；以下改用同一窗口的可见界面文字，可能不包含图片内文字：\n"
+    return ExtraInfoCollectionResult(failure.status("fallback"), prefix + screenTextTail(text, 4_000 - prefix.length))
 }

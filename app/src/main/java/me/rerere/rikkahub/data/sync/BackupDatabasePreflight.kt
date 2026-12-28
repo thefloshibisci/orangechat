@@ -34,7 +34,7 @@ internal fun preflightBackupDatabase(
             }
         }
     } catch (error: Exception) {
-        throw IllegalStateException("备份数据库与橘瓣不兼容，未替换当前数据。\n${error.message}", error)
+        throw IllegalStateException("备份数据库与西瓜瓣不兼容，未替换当前数据。\n${error.message}", error)
     } finally {
         room.close()
     }

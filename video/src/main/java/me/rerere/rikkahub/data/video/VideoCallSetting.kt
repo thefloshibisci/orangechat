@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -59,7 +59,12 @@ data class VideoCallSetting(
     val previewCalibrationDegrees: Int? = null,
     /** 遗留字段：仅为旧 JSON 能解码而保留，**不再读取**。 */
     val previewCalibrationBackDegrees: Int? = null,
+    val giftSoundEnabled: Boolean = true,
+    val giftSoundVolume: Int = 25,
 ) {
+    val giftSoundGain: Float
+        get() = if (giftSoundEnabled) giftSoundVolume.coerceIn(0, 100) / 100f else 0f
+
     val giftsAvailable: Boolean
         get() = giftsEnabled
 }

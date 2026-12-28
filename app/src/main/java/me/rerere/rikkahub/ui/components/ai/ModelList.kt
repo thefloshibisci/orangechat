@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -175,7 +175,7 @@ fun ModelSelector(
 
     if (popup) {
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        me.rerere.rikkahub.ui.components.ui.AppModalSheet(
             onDismissRequest = {
                 popup = false
             },
@@ -227,15 +227,16 @@ private fun ColumnScope.ModelList(
     val settings = settingsStore.settingsFlow
         .collectAsStateWithLifecycle()
 
+    var searchKeywords by remember { mutableStateOf("") }
+    fun Model.matchesSearch() = displayName.contains(searchKeywords, true) || modelId.contains(searchKeywords, true)
+
     var draggingFavoriteOrder by remember { mutableStateOf<List<Uuid>?>(null) }
     val favoriteModels = (draggingFavoriteOrder ?: settings.value.favoriteModels).mapNotNull { modelId ->
         val model = settings.value.providers.findModelById(modelId) ?: return@mapNotNull null
-        if (model.type != modelType) return@mapNotNull null
+        if (model.type != modelType || !model.matchesSearch()) return@mapNotNull null
         val provider = model.findProvider(providers = settings.value.providers, checkOverwrite = false) ?: return@mapNotNull null
         model to provider
     }
-
-    var searchKeywords by remember { mutableStateOf("") }
 
     val typeFilteredModelsByProvider = remember(providers, modelType) {
         providers.associate { provider ->
@@ -246,7 +247,7 @@ private fun ColumnScope.ModelList(
     val searchFilteredModelsByProvider = remember(providers, modelType, searchKeywords) {
         providers.associate { provider ->
             provider.id to provider.models.fastFilter {
-                it.type == modelType && it.displayName.contains(searchKeywords, true)
+                it.type == modelType && it.matchesSearch()
             }
         }
     }

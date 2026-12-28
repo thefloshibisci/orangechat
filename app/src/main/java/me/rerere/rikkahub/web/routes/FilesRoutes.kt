@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -117,6 +117,9 @@ fun Route.filesRoutes(
             val id = idParam.toLongOrNull()
                 ?: throw BadRequestException("Invalid file id")
 
+            if (filesManager.get(id)?.folder != FileFolders.UPLOAD) {
+                throw NotFoundException("File not found")
+            }
             val deleted = filesManager.delete(id, deleteFromDisk = true)
             if (!deleted) {
                 throw NotFoundException("File not found")
@@ -132,7 +135,7 @@ fun Route.filesRoutes(
             val id = idParam.toLongOrNull()
                 ?: throw BadRequestException("Invalid file id")
 
-            val entity = filesManager.get(id)
+            val entity = filesManager.get(id)?.takeIf { it.folder != FileFolders.IMAGE_HUB }
                 ?: throw NotFoundException("File not found")
 
             val file = filesManager.getFile(entity)

@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat，基于 RikkaHub；GNU AGPL v3，见 LICENSE。
+ * 西瓜瓣 WatermelonChat，基于 RikkaHub；GNU AGPL v3，见 LICENSE。
  */
 package me.rerere.rikkahub.ui.pages.translator
 
@@ -11,13 +11,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.theme.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +65,7 @@ internal fun TranslationHistorySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = me.rerere.rikkahub.ui.theme.popupContainerColor(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         TranslationHistoryDataContent(history, onRestore, onDelete, onClear,
             modifier = Modifier.fillMaxHeight(0.85f))

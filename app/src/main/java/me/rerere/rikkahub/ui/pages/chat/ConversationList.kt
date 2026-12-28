@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -17,6 +17,7 @@ import me.rerere.hugeicons.stroke.View
 import me.rerere.hugeicons.stroke.ViewOff
 import me.rerere.hugeicons.stroke.File02
 import androidx.compose.material3.IconButton
+import me.rerere.rikkahub.ui.components.ui.MaterialGlassLayers
 import me.rerere.rikkahub.ui.components.ui.Tooltip
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.LocalIndication
@@ -37,7 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
+import me.rerere.rikkahub.ui.theme.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import me.rerere.rikkahub.ui.theme.materialModeBorderStroke
 import androidx.compose.material3.Icon
@@ -547,66 +548,14 @@ private fun ConversationListMaterialContainer(
             .then(borderModifier),
     ) {
         if (materialMode == DisplayMaterialMode.GLASS) {
-            ConversationListGlassLayers(
+            MaterialGlassLayers(
                 shape = shape,
-                drawerItemAlpha = drawerItemAlpha,
+                alphaScale = drawerItemAlpha,
                 borderWidth = if (backdrop != null) 0.5.dp else 1.dp,
             )
         }
         content()
     }
-}
-
-@Composable
-private fun BoxScope.ConversationListGlassLayers(
-    shape: Shape,
-    drawerItemAlpha: Float,
-    borderWidth: androidx.compose.ui.unit.Dp = 1.dp,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        colorScheme.onSurface.copy(alpha = 0.1f * drawerItemAlpha),
-                        colorScheme.primary.copy(alpha = 0.07f * drawerItemAlpha),
-                        Color.Transparent,
-                    )
-                )
-            )
-    )
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colorScheme.onSurface.copy(alpha = 0.13f * drawerItemAlpha),
-                        colorScheme.onSurface.copy(alpha = 0.035f * drawerItemAlpha),
-                        Color.Transparent,
-                    )
-                )
-            )
-    )
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .border(
-                width = borderWidth,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        colorScheme.onSurface.copy(alpha = 0.2f * drawerItemAlpha),
-                        colorScheme.onSurface.copy(alpha = 0.045f * drawerItemAlpha),
-                        Color.Transparent,
-                    )
-                ),
-                shape = shape,
-            )
-    )
 }
 
 /** A compact icon button that fits inside the 36dp conversation row. */

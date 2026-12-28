@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
@@ -59,7 +60,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.surfaceColorAtElevation
+import com.dokar.sonner.ToastType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +74,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,9 +105,11 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
 import me.rerere.rikkahub.data.datastore.Settings
@@ -115,7 +121,9 @@ import me.rerere.rikkahub.data.interaction.MessageReaction
 import me.rerere.rikkahub.data.interaction.avatarInteraction
 import me.rerere.rikkahub.data.interaction.withoutVideoCallCardMessages
 import me.rerere.rikkahub.service.ChatError
+import me.rerere.rikkahub.service.ToolCallDeleteResult
 import me.rerere.rikkahub.ui.components.message.ChatMessage
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.utils.repliedUserMessageIds
 import me.rerere.rikkahub.utils.readAssistantMessageIds
 import me.rerere.rikkahub.utils.visibleAssistantMessageIds
@@ -124,6 +132,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import me.rerere.rikkahub.utils.ChatReadMarks
+import me.rerere.rikkahub.ui.components.ui.materialGlassSurface
+import me.rerere.rikkahub.ui.components.ui.optionalHazeSource
 import me.rerere.rikkahub.ui.context.LocalDisplaySettings
 import me.rerere.rikkahub.ui.theme.LocalMaterialMode
 import me.rerere.rikkahub.ui.components.ui.ErrorCardsDisplay
@@ -141,6 +151,96 @@ private const val ScrollBottomKey = "ScrollBottomKey"
 
 /** Plain holder (not snapshot state) so tracking the previous list never triggers recomposition. */
 private class CompressedHistoryToggleAnchor(var show: Boolean, var nodes: List<MessageNode>)
+
+internal data class ChatDisplayListData(
+    val historySource: me.rerere.rikkahub.ui.pages.voice.CallHistorySource,
+    val inlineCards: Map<String, me.rerere.ai.ui.UIMessageAnnotation.ChatInteraction>,
+    val videoCallCovered: Set<Uuid>,
+    val displayNodes: List<MessageNode>,
+)
+
+/**
+ * Single source of truth for the exact items rendered in [ChatListNormal]'s LazyColumn.
+ * Shared by normal list, preview list, and jump-target index resolution so preview/search
+ * jumps always land on the exact rendered row.
+ */
+internal fun computeChatDisplayListData(
+    conversation: Conversation,
+    showCompressedHistory: Boolean,
+): ChatDisplayListData {
+    val historySource = me.rerere.rikkahub.ui.pages.voice.CallHistorySource(
+        conversation.id,
+        conversation.currentMessages,
+    )
+    val sourceNodes = if (showCompressedHistory) {
+        conversation.messageNodes
+    } else {
+        conversation.visibleMessageNodes
+    }
+    val sourceMessages = sourceNodes.map { it.currentMessage }
+    val inlineCards = me.rerere.rikkahub.data.interaction.inlineInteractionCards(sourceMessages)
+    val videoCallCovered = me.rerere.rikkahub.data.interaction.videoCallCoveredMessageIds(
+        sourceMessages,
+        historySource.messages,
+        historySource.conversationId,
+    )
+    val legacyGiftFollowups = me.rerere.rikkahub.data.interaction.legacyGiftFollowupIds(
+        conversation.currentMessages,
+    )
+    val displayNodes = me.rerere.rikkahub.data.interaction.interactionDisplayNodes(sourceNodes)
+        // 视频通话卡吸收的纯文字气泡：只在显示层去掉，上下文原文一个字节都不动。
+        .withoutVideoCallCardMessages(videoCallCovered)
+        .filter { node ->
+            val msg = node.currentMessage
+            val text = msg.toText().trim()
+            msg.id !in legacyGiftFollowups &&
+                msg.annotations
+                    .filterIsInstance<me.rerere.ai.ui.UIMessageAnnotation.ChatInteraction>()
+                    .none { it.id in inlineCards } &&
+                !(msg.role == MessageRole.ASSISTANT && text == "[SKIP]") &&
+                !(msg.role == MessageRole.USER && text.contains("[主动消息上下文]"))
+        }
+    return ChatDisplayListData(
+        historySource = historySource,
+        inlineCards = inlineCards,
+        videoCallCovered = videoCallCovered,
+        displayNodes = displayNodes,
+    )
+}
+
+/**
+ * Map a target [MessageNode.id] (from preview, FTS search, or favorites) to its exact item index
+ * inside [displayNodes]. If the raw node was absorbed/merged into another rendered card (e.g.
+ * video call card or inline interaction), fall back to the nearest surviving display node.
+ */
+internal fun resolveJumpDisplayIndex(
+    conversation: Conversation,
+    displayNodes: List<MessageNode>,
+    targetNodeId: Uuid,
+): Int {
+    val exactIndex = displayNodes.indexOfFirst { it.id == targetNodeId }
+    if (exactIndex >= 0) return exactIndex
+    val rawIndex = conversation.messageNodes.indexOfFirst { it.id == targetNodeId }
+    if (rawIndex < 0 || displayNodes.isEmpty()) return -1
+    val targetMessageId = conversation.messageNodes[rawIndex].currentMessage.id
+    val byMessageId = displayNodes.indexOfFirst { it.currentMessage.id == targetMessageId }
+    if (byMessageId >= 0) return byMessageId
+    val rawIndexById = conversation.messageNodes.withIndex().associate { (i, node) -> node.id to i }
+    val closestBefore = displayNodes.indexOfLast { node ->
+        val idx = rawIndexById[node.id]
+        idx != null && idx <= rawIndex
+    }
+    if (closestBefore >= 0) return closestBefore
+    return displayNodes.indexOfFirst { node ->
+        val idx = rawIndexById[node.id]
+        idx != null && idx > rawIndex
+    }
+}
+
+private enum class ChatMultiSelectMode {
+    EXPORT,
+    DELETE_TOOL_CALLS,
+}
 
 @Composable
 fun ChatList(
@@ -161,11 +261,16 @@ fun ChatList(
     onQuote: ((String) -> Unit)? = null,
     onForkMessage: (UIMessage) -> Unit = {},
     onDelete: (UIMessage) -> Unit = {},
+    onDeleteToolCallsFromNodes: (suspend (Set<Uuid>) -> ToolCallDeleteResult)? = null,
     onUpdateMessage: (MessageNode) -> Unit = {},
     onClickSuggestion: (String) -> Unit = {},
     onTranslate: ((UIMessage, java.util.Locale) -> Unit)? = null,
     onClearTranslation: (UIMessage) -> Unit = {},
     onJumpToMessage: (Int) -> Unit = {},
+    onJumpToNode: ((Uuid) -> Unit)? = null,
+    pendingJumpNodeId: Uuid? = null,
+    onJumpConsumed: () -> Unit = {},
+    onRevealCompressedHistory: () -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
@@ -177,58 +282,52 @@ fun ChatList(
     modifier: Modifier = Modifier,
     fixedTopInset: Dp? = null,
 ) {
-    AnimatedContent(
-        modifier = modifier,
-        targetState = previewMode,
-        label = "ChatListMode",
-        transitionSpec = {
-            (fadeIn() + scaleIn(initialScale = 0.8f) togetherWith fadeOut() + scaleOut(targetScale = 0.8f))
-        }
-    ) { target ->
-        if (target) {
-            ChatListPreview(
-                innerPadding = innerPadding,
-                conversation = conversation,
-                showCompressedHistory = showCompressedHistory,
-                settings = settings,
-                hazeState = hazeState,
-                onJumpToMessage = onJumpToMessage,
-                animatedVisibilityScope = this@AnimatedContent,
-            )
-        } else {
-            ChatListNormal(
-                fixedTopInset = fixedTopInset,
-                innerPadding = innerPadding,
-                conversation = conversation,
-                showCompressedHistory = showCompressedHistory,
-                state = state,
-                loading = loading,
-                processingStatus = processingStatus,
-                settings = settings,
-                hazeState = hazeState,
-                errors = errors,
-                onDismissError = onDismissError,
-                onClearAllErrors = onClearAllErrors,
-                onRegenerate = onRegenerate,
-                onEdit = onEdit,
-                onQuote = onQuote,
-                onForkMessage = onForkMessage,
-                onDelete = onDelete,
-                onUpdateMessage = onUpdateMessage,
-                onClickSuggestion = onClickSuggestion,
-                onTranslate = onTranslate,
-                onClearTranslation = onClearTranslation,
-                animatedVisibilityScope = this@AnimatedContent,
-                onToolApproval = onToolApproval,
-                onToolAnswer = onToolAnswer,
-                onToggleFavorite = onToggleFavorite,
-                onConversationSystemPromptChange = onConversationSystemPromptChange,
-                reactions = reactions,
-                reactionPresets = reactionPresets,
-                onReact = onReact,
-                onAvatarInteraction = onAvatarInteraction,
-            )
-        }
+    if (previewMode) {
+        ChatListPreview(
+            innerPadding = innerPadding,
+            conversation = conversation,
+            showCompressedHistory = showCompressedHistory,
+            settings = settings,
+            hazeState = hazeState,
+            onJumpToMessage = onJumpToMessage,
+            onJumpToNode = onJumpToNode,
+        )
+    } else {
+        ChatListNormal(
+            fixedTopInset = fixedTopInset,
+            innerPadding = innerPadding,
+            conversation = conversation,
+            showCompressedHistory = showCompressedHistory,
+            state = state,
+            loading = loading,
+            processingStatus = processingStatus,
+            settings = settings,
+            hazeState = hazeState,
+            errors = errors,
+            onDismissError = onDismissError,
+            onClearAllErrors = onClearAllErrors,
+            onRegenerate = onRegenerate,
+            onEdit = onEdit,
+            onQuote = onQuote,
+            onForkMessage = onForkMessage,
+            onDelete = onDelete,
+            onDeleteToolCallsFromNodes = onDeleteToolCallsFromNodes,
+            onUpdateMessage = onUpdateMessage,
+            onClickSuggestion = onClickSuggestion,
+            onTranslate = onTranslate,
+            onClearTranslation = onClearTranslation,
+            pendingJumpNodeId = pendingJumpNodeId,
+            onJumpConsumed = onJumpConsumed,
+            onRevealCompressedHistory = onRevealCompressedHistory,
+            onToolApproval = onToolApproval,
+            onToolAnswer = onToolAnswer,
+            onToggleFavorite = onToggleFavorite,
+            onConversationSystemPromptChange = onConversationSystemPromptChange,
+            reactions = reactions,
+            reactionPresets = reactionPresets,
+            onReact = onReact,
+            onAvatarInteraction = onAvatarInteraction,
+        )
     }
 }
 
@@ -251,11 +350,14 @@ private fun ChatListNormal(
     onQuote: ((String) -> Unit)? = null,
     onForkMessage: (UIMessage) -> Unit,
     onDelete: (UIMessage) -> Unit,
+    onDeleteToolCallsFromNodes: (suspend (Set<Uuid>) -> ToolCallDeleteResult)? = null,
     onUpdateMessage: (MessageNode) -> Unit,
     onClickSuggestion: (String) -> Unit,
     onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
     onClearTranslation: (UIMessage) -> Unit,
-    animatedVisibilityScope: AnimatedVisibilityScope,
+    pendingJumpNodeId: Uuid? = null,
+    onJumpConsumed: () -> Unit = {},
+    onRevealCompressedHistory: () -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
@@ -275,9 +377,7 @@ private fun ChatListNormal(
     DisposableEffect(Unit) {
         val listener: (Boolean) -> Boolean = { isVolumeUp ->
             if (settings.displaySetting.enableVolumeKeyScroll) {
-                val bottomPaddingPx = with(density) {
-                    (32.dp + innerPadding.calculateBottomPadding()).toPx()
-                }
+                val bottomPaddingPx = with(density) { 16.dp.toPx() }
                 val scrollAmount = (state.layoutInfo.viewportSize.height - bottomPaddingPx) *
                     settings.displaySetting.volumeKeyScrollRatio
                 scope.launch { state.scrollBy(if (isVolumeUp) -scrollAmount else scrollAmount) }
@@ -292,17 +392,17 @@ private fun ChatListNormal(
 
     fun List<LazyListItemInfo>.isAtBottom(): Boolean {
         val lastItem = lastOrNull() ?: return false
-        val inputBarHeight = with(density) { innerPadding.calculateBottomPadding().toPx() }
         val lastPos = lastItem.offset + lastItem.size
-        val inputPos = (state.layoutInfo.viewportEndOffset - inputBarHeight.roundToInt())
-        // println("lastPos = $lastPos, inputPos = $inputPos  | ${lastPos <= inputPos - 8}")
-        return lastPos <= inputPos - 8
+        return lastPos <= state.layoutInfo.viewportEndOffset + 8
     }
 
-    // 聊天选择
+    // 聊天选择（分享导出 / 删除工具调用记录共用）
+    val toaster = LocalToaster.current
     val selectedItems = remember { mutableStateListOf<Uuid>() }
-    var selecting by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf<ChatMultiSelectMode?>(null) }
+    val selecting = selectionMode != null
     var showExportSheet by remember { mutableStateOf(false) }
+    var pendingToolDeleteIds by remember { mutableStateOf<Set<Uuid>?>(null) }
 
     // 自动跟随键盘滚动
     ImeLazyListAutoScroller(lazyListState = state)
@@ -348,34 +448,45 @@ private fun ChatListNormal(
             }
         }
 
-        val historySource = remember(conversation.id, conversation.messageNodes) {
-            me.rerere.rikkahub.ui.pages.voice.CallHistorySource(conversation.id, conversation.currentMessages)
+        val displayData = remember(
+            conversation.id,
+            conversation.messageNodes,
+            conversation.compressionRevision,
+            showCompressedHistory,
+        ) {
+            computeChatDisplayListData(conversation, showCompressedHistory)
         }
-        // Filter out [SKIP] messages and proactive message context markers
-        val inlineCards = remember(conversation.messageNodes, showCompressedHistory) {
-            me.rerere.rikkahub.data.interaction.inlineInteractionCards(
-                (if (showCompressedHistory) conversation.messageNodes else conversation.visibleMessageNodes).map { it.currentMessage })
-        }
-        val videoCallCovered = remember(historySource, conversation.compressionRevision, showCompressedHistory) {
-            me.rerere.rikkahub.data.interaction.videoCallCoveredMessageIds(
-                (if (showCompressedHistory) conversation.messageNodes else conversation.visibleMessageNodes)
-                    .map { it.currentMessage }, historySource.messages, historySource.conversationId)
-        }
-        val displayNodes = remember(historySource, conversation.compressionRevision, showCompressedHistory) {
-            val legacyGiftFollowups = me.rerere.rikkahub.data.interaction.legacyGiftFollowupIds(conversation.currentMessages)
-            me.rerere.rikkahub.data.interaction.interactionDisplayNodes(
-                if (showCompressedHistory) conversation.messageNodes else conversation.visibleMessageNodes
-            )
-                // 视频通话卡吸收的纯文字气泡：只在显示层去掉，上下文原文一个字节都不动。
-                .withoutVideoCallCardMessages(videoCallCovered)
-                .filter { node ->
-                    val msg = node.currentMessage
-                    val text = msg.toText().trim()
-                    msg.id !in legacyGiftFollowups &&
-                    msg.annotations.filterIsInstance<me.rerere.ai.ui.UIMessageAnnotation.ChatInteraction>().none { it.id in inlineCards } &&
-                    !(msg.role == MessageRole.ASSISTANT && text == "[SKIP]") &&
-                    !(msg.role == MessageRole.USER && text.contains("[主动消息上下文]"))
-                }
+        val historySource = displayData.historySource
+        val inlineCards = displayData.inlineCards
+        val videoCallCovered = displayData.videoCallCovered
+        val displayNodes = displayData.displayNodes
+
+        val onJumpConsumedLatest by rememberUpdatedState(onJumpConsumed)
+        val onRevealCompressedLatest by rememberUpdatedState(onRevealCompressedHistory)
+        LaunchedEffect(pendingJumpNodeId, displayNodes, showCompressedHistory) {
+            val jumpId = pendingJumpNodeId ?: return@LaunchedEffect
+            if (conversation.messageNodes.isEmpty()) return@LaunchedEffect
+            val existsInConversation = conversation.messageNodes.any { it.id == jumpId }
+            if (!existsInConversation) {
+                onJumpConsumedLatest()
+                return@LaunchedEffect
+            }
+            val needsCompressedReveal = !showCompressedHistory &&
+                conversation.visibleMessageNodes.none { it.id == jumpId }
+            if (needsCompressedReveal) {
+                onRevealCompressedLatest()
+                return@LaunchedEffect
+            }
+            val targetIndex = resolveJumpDisplayIndex(conversation, displayNodes, jumpId)
+            if (targetIndex < 0) {
+                onJumpConsumedLatest()
+                return@LaunchedEffect
+            }
+            // Wait until LazyColumn is actually attached and populated after AnimatedContent / Room load.
+            withFrameNanos {}
+            snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > targetIndex }
+            state.scrollToItem(targetIndex)
+            onJumpConsumedLatest()
         }
 
         val compressionDividers = remember(conversation, displayNodes, showCompressedHistory) {
@@ -427,13 +538,16 @@ private fun ChatListNormal(
         }
         // Toggling the eye must not jump: keep the message on screen. If that message is an original
         // that just got hidden, land on the first message after the latest compression instead.
+        // Never override an explicit jump target from search/preview.
         val toggleAnchor = remember { CompressedHistoryToggleAnchor(showCompressedHistory, displayNodes) }
         if (toggleAnchor.show != showCompressedHistory) {
-            val anchorId = toggleAnchor.nodes.getOrNull(state.firstVisibleItemIndex)?.id
-            if (anchorId != null) {
-                val target = displayNodes.indexOfFirst { it.id == anchorId }
-                if (target >= 0) state.requestScrollToItem(target, state.firstVisibleItemScrollOffset)
-                else state.requestScrollToItem(0)
+            if (pendingJumpNodeId == null) {
+                val anchorId = toggleAnchor.nodes.getOrNull(state.firstVisibleItemIndex)?.id
+                if (anchorId != null) {
+                    val target = displayNodes.indexOfFirst { it.id == anchorId }
+                    if (target >= 0) state.requestScrollToItem(target, state.firstVisibleItemScrollOffset)
+                    else state.requestScrollToItem(0)
+                }
             }
             toggleAnchor.show = showCompressedHistory
         }
@@ -441,19 +555,22 @@ private fun ChatListNormal(
 
         val topInset = innerPadding.calculateTopPadding()
         val viewportTop = fixedTopInset?.coerceAtMost(topInset) ?: topInset
-        // Reserve the whole header at rest, but let messages scroll behind the reading glass.
+        val viewportBottom = innerPadding.calculateBottomPadding()
+        val captureProgress = LocalScrollCaptureInProgress.current
+        // Keep hazeSource completely off the LazyColumn subtree and constrain the list cleanly
+        // above the bottom input bar so Android and OEM (MIUI/HyperOS) scrolling screenshots
+        // discover, scroll, and stitch both Glass and Flat chats without stalling or overlapping.
         LazyColumn(
             state = state,
             contentPadding = PaddingValues(16.dp) + PaddingValues(
                 top = topInset - viewportTop,
-                bottom = 32.dp + innerPadding.calculateBottomPadding(),
+                bottom = 16.dp,
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .padding(top = viewportTop),
+                .padding(top = viewportTop, bottom = viewportBottom),
         ) {
             itemsIndexed(
                 items = displayNodes,
@@ -521,10 +638,35 @@ private fun ChatListNormal(
                                     onDelete(node.currentMessage)
                                 },
                                 onShare = {
-                                    selecting = true  // 使用 CoroutineScope 延迟状态更新
+                                    selectionMode = ChatMultiSelectMode.EXPORT
                                     selectedItems.clear()
-                                    selectedItems.addAll(conversation.messageNodes.map { it.id }
-                                        .subList(0, conversation.messageNodes.indexOf(node) + 1))
+                                    val targetIdx = conversation.messageNodes.indexOf(node)
+                                    if (targetIdx >= 0) {
+                                        selectedItems.addAll(
+                                            conversation.messageNodes.subList(0, targetIdx + 1).map { it.id }
+                                        )
+                                    }
+                                },
+                                onDeleteToolCalls = if (onDeleteToolCallsFromNodes != null) {
+                                    {
+                                        if (loading) {
+                                            toaster.show("请先停止生成再删除工具调用记录", type = ToastType.Warning)
+                                        } else {
+                                            selectionMode = ChatMultiSelectMode.DELETE_TOOL_CALLS
+                                            selectedItems.clear()
+                                            val targetIdx = conversation.messageNodes.indexOf(node)
+                                            if (targetIdx >= 0) {
+                                                selectedItems.addAll(
+                                                    conversation.messageNodes
+                                                        .subList(0, targetIdx + 1)
+                                                        .filterNot { it.id in compressedNodeIds }
+                                                        .map { it.id }
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
                                 },
                                 onUpdate = {
                                     onUpdateMessage(it)
@@ -605,7 +747,7 @@ private fun ChatListNormal(
                     .zIndex(5f)
             )
 
-            // 完成选择
+            // 完成选择（分享导出 / 批量删除工具调用记录）
             AnimatedVisibility(
                 visible = selecting,
                 modifier = Modifier
@@ -618,58 +760,153 @@ private fun ChatListNormal(
                     targetOffsetY = { it * 2 },
                 ),
             ) {
-                HorizontalFloatingToolbar(
-                    expanded = true,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Tooltip(
-                        tooltip = {
-                            Text("Clear selection")
-                        }
+                    val modeLabel = when (selectionMode) {
+                        ChatMultiSelectMode.DELETE_TOOL_CALLS -> "删除工具调用记录 · 已选 ${selectedItems.size} 条"
+                        else -> "分享 · 已选 ${selectedItems.size} 条"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+                        shadowElevation = 2.dp,
                     ) {
-                        IconButton(
-                            onClick = {
-                                selecting = false
-                                selectedItems.clear()
+                        Text(
+                            text = modeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                    ) {
+                        Tooltip(
+                            tooltip = {
+                                Text("取消选择")
                             }
                         ) {
-                            Icon(HugeIcons.Cancel01, null)
-                        }
-                    }
-                    Tooltip(
-                        tooltip = {
-                            Text("Select all")
-                        }
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (selectedItems.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    selectionMode = null
                                     selectedItems.clear()
-                                } else {
-                                    selectedItems.addAll(conversation.messageNodes.map { it.id })
                                 }
+                            ) {
+                                Icon(HugeIcons.Cancel01, "取消选择")
+                            }
+                        }
+                        Tooltip(
+                            tooltip = {
+                                Text(if (selectedItems.isNotEmpty()) "取消全选" else "全选")
                             }
                         ) {
-                            Icon(HugeIcons.CursorPointer01, null)
-                        }
-                    }
-                    Tooltip(
-                        tooltip = {
-                            Text("Confirm")
-                        }
-                    ) {
-                        FilledIconButton(
-                            onClick = {
-                                selecting = false
-                                val messages = conversation.messageNodes.filter { it.id in selectedItems }
-                                if (messages.isNotEmpty()) {
-                                    showExportSheet = true
+                            IconButton(
+                                onClick = {
+                                    if (selectedItems.isNotEmpty()) {
+                                        selectedItems.clear()
+                                    } else {
+                                        val eligible = if (selectionMode == ChatMultiSelectMode.DELETE_TOOL_CALLS) {
+                                            conversation.messageNodes.filterNot { it.id in compressedNodeIds }
+                                        } else {
+                                            conversation.messageNodes
+                                        }
+                                        selectedItems.addAll(eligible.map { it.id })
+                                    }
                                 }
+                            ) {
+                                Icon(HugeIcons.CursorPointer01, if (selectedItems.isNotEmpty()) "取消全选" else "全选")
+                            }
+                        }
+                        Tooltip(
+                            tooltip = {
+                                Text("确认")
                             }
                         ) {
-                            Icon(HugeIcons.Tick01, null)
+                            FilledIconButton(
+                                onClick = {
+                                    val activeMode = selectionMode
+                                    val chosenIds = selectedItems.toSet()
+                                    when (activeMode) {
+                                        ChatMultiSelectMode.EXPORT -> {
+                                            selectionMode = null
+                                            val messages = conversation.messageNodes.filter { it.id in chosenIds }
+                                            if (messages.isNotEmpty()) {
+                                                showExportSheet = true
+                                            }
+                                        }
+                                        ChatMultiSelectMode.DELETE_TOOL_CALLS -> {
+                                            val toolCount = conversation.messageNodes
+                                                .filter { it.id in chosenIds && it.id !in compressedNodeIds }
+                                                .sumOf { n -> n.currentMessage.parts.count { it is UIMessagePart.Tool } }
+                                            if (chosenIds.isEmpty()) {
+                                                toaster.show("请先选择至少一条消息", type = ToastType.Warning)
+                                            } else if (toolCount == 0) {
+                                                toaster.show("所选消息中没有可删除的工具调用记录", type = ToastType.Info)
+                                            } else {
+                                                pendingToolDeleteIds = chosenIds
+                                            }
+                                        }
+                                        null -> Unit
+                                    }
+                                }
+                            ) {
+                                Icon(HugeIcons.Tick01, "确认")
+                            }
                         }
                     }
                 }
+            }
+
+            pendingToolDeleteIds?.let { targetIds ->
+                val targetNodes = conversation.messageNodes.filter {
+                    it.id in targetIds && it.id !in compressedNodeIds
+                }
+                val totalTools = targetNodes.sumOf { n ->
+                    n.currentMessage.parts.count { it is UIMessagePart.Tool }
+                }
+                AlertDialog(
+                    onDismissRequest = { pendingToolDeleteIds = null },
+                    title = { Text("删除工具调用记录") },
+                    text = {
+                        Text("确认从所选 ${targetNodes.size} 条消息中删除 $totalTools 条工具调用记录？消息正文与其他附件将会保留。")
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val ids = targetIds
+                                pendingToolDeleteIds = null
+                                selectionMode = null
+                                selectedItems.clear()
+                                scope.launch {
+                                    runCatching {
+                                        onDeleteToolCallsFromNodes?.invoke(ids)
+                                    }.onSuccess { result ->
+                                        if (result != null && result.removedToolCallCount > 0) {
+                                            toaster.show(
+                                                "已删除 ${result.affectedMessageCount} 条消息中的 ${result.removedToolCallCount} 条工具调用记录",
+                                                type = ToastType.Success,
+                                            )
+                                        }
+                                    }.onFailure { err ->
+                                        toaster.show(
+                                            err.message ?: "删除工具调用记录失败",
+                                            type = ToastType.Error,
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("删除", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingToolDeleteIds = null }) {
+                            Text("取消")
+                        }
+                    },
+                )
             }
 
             // 导出对话框
@@ -683,8 +920,6 @@ private fun ChatListNormal(
                 selectedMessages = conversation.messageNodes.filter { it.id in selectedItems }
                     .map { it.currentMessage }
             )
-
-            val captureProgress = LocalScrollCaptureInProgress.current
 
             // 消息快速跳转
             MessageJumper(
@@ -700,438 +935,6 @@ private fun ChatListNormal(
                     conversation = conversation,
                     onClickSuggestion = onClickSuggestion,
                     modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            }
-        }
-    }
-}
-
-/**
- * 提取包含搜索词的文本片段，确保匹配词在开头可见
- */
-private fun extractMatchingSnippet(
-    text: String,
-    query: String
-): String {
-    if (query.isBlank()) {
-        return text
-    }
-
-    val matchIndex = text.indexOf(query, ignoreCase = true)
-    if (matchIndex == -1) {
-        return text
-    }
-
-    // 直接从匹配词开始显示，确保匹配词在最前面
-    val snippet = text.substring(matchIndex)
-
-    // 只在前面有内容时添加省略号
-    return if (matchIndex > 0) {
-        "...$snippet"
-    } else {
-        snippet
-    }
-}
-
-private fun buildHighlightedText(
-    text: String,
-    query: String,
-    highlightColor: Color
-): AnnotatedString {
-    if (query.isBlank()) {
-        return AnnotatedString(text)
-    }
-
-    return buildAnnotatedString {
-        var startIndex = 0
-        var index = text.indexOf(query, startIndex, ignoreCase = true)
-
-        while (index >= 0) {
-            // 添加高亮前的文本
-            append(text.substring(startIndex, index))
-
-            // 添加高亮文本
-            withStyle(
-                style = SpanStyle(
-                    background = highlightColor,
-                    color = Color.Black
-                )
-            ) {
-                append(text.substring(index, index + query.length))
-            }
-
-            startIndex = index + query.length
-            index = text.indexOf(query, startIndex, ignoreCase = true)
-        }
-
-        // 添加剩余文本
-        if (startIndex < text.length) {
-            append(text.substring(startIndex))
-        }
-    }
-}
-
-@Composable
-private fun ChatListPreview(
-    showCompressedHistory: Boolean,
-    innerPadding: PaddingValues,
-    conversation: Conversation,
-    settings: Settings,
-    hazeState: HazeState,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    onJumpToMessage: (Int) -> Unit
-) {
-    var searchQuery by remember { mutableStateOf("") }
-    val materialMode = LocalMaterialMode.current
-    val surfaceOpacity =
-        (LocalDisplaySettings.current.interfaceSurfaceOpacity / 100f).coerceIn(0f, 1f)
-
-    // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
-    val filteredMessages = remember(conversation.messageNodes, conversation.compressionRevision, showCompressedHistory, searchQuery) {
-        val visibleIds = if (showCompressedHistory) null else conversation.visibleMessageNodes.mapTo(hashSetOf()) { it.id }
-        val visible = conversation.messageNodes.mapIndexed { index, node -> index to node }
-            .filter { (_, node) -> visibleIds == null || node.id in visibleIds }
-        if (searchQuery.isBlank()) {
-            visible
-        } else {
-            visible
-                .filter { (_, node) -> node.currentMessage.toText().contains(searchQuery, ignoreCase = true) }
-        }
-    }
-
-    val compressionDividers = remember(conversation, filteredMessages, showCompressedHistory, searchQuery) {
-        conversation.compressionDividerLabels(
-            filteredMessages.map { it.second }, showCompressedHistory && searchQuery.isBlank(),
-        )
-    }
-
-    val searchFieldShape: Shape = CircleShape
-
-    Column(
-        modifier = Modifier
-            .padding(top = innerPadding.calculateTopPadding())
-            .fillMaxSize()
-            .hazeSource(state = hazeState),
-    ) {
-        // 搜索框
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .clip(searchFieldShape)
-                .searchContainerMaterial(materialMode, searchFieldShape),
-            placeholder = { Text(stringResource(R.string.history_page_search)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = HugeIcons.Search01,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(
-                            imageVector = HugeIcons.Cancel01,
-                            contentDescription = "Clear",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                // 保留原始容器色 RGB（surface），仅将背景 alpha 设为 interfaceSurfaceOpacity
-                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = surfaceOpacity),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = surfaceOpacity),
-                disabledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = surfaceOpacity),
-                // 材质描边由 searchContainerMaterial 统一绘制，关闭 M3 默认边框避免双边框
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-                disabledBorderColor = Color.Transparent,
-                cursorColor = MaterialTheme.colorScheme.primary,
-            ),
-            singleLine = true,
-            shape = searchFieldShape,
-            maxLines = 1,
-        )
-
-        // 消息预览
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp) + PaddingValues(bottom = 32.dp + innerPadding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            itemsIndexed(
-                items = filteredMessages,
-                key = { index, item -> item.second.id },
-            ) { _, (originalIndex, node) ->
-                val message = node.currentMessage
-                val isUser = message.role == me.rerere.ai.core.MessageRole.USER
-                val resultShape: Shape = MaterialTheme.shapes.medium
-                val resultContainerColor =
-                    if (isUser) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.tertiaryContainer
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (!isUser) Modifier.padding(end = 24.dp) else Modifier
-                        ),
-                    horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-                ) {
-                    Box(modifier = Modifier.clip(resultShape)) {
-                        // 材质层（受 clip 裁剪，不参与测量），位于半透明底色之上、文字之下
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .searchContainerMaterial(materialMode, resultShape)
-                        )
-                        Surface(
-                            shape = resultShape,
-                            color = resultContainerColor.copy(alpha = surfaceOpacity),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .clickable {
-                                        onJumpToMessage(originalIndex)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
-                                val highlightedText = remember(searchQuery, message) {
-                                    val fullText = message.toText().trim().ifBlank { "[...]" }
-                                    val messageText = extractMatchingSnippet(
-                                        text = fullText,
-                                        query = searchQuery
-                                    )
-                                    buildHighlightedText(
-                                        text = messageText,
-                                        query = searchQuery,
-                                        highlightColor = highlightColor
-                                    )
-                                }
-                                Text(
-                                    text = highlightedText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-                compressionDividers[node.id].orEmpty().forEach { text ->
-                    CompressionHistoryDivider(text)
-                }
-            }
-        }
-    }
-}
-
-/**
- * 搜索容器统一材质模板（FLAT / TRANSLUCENT / GLASS）。
- *
- * - 底板透明度由调用方通过容器颜色 alpha 设置（interfaceSurfaceOpacity），本函数不参与。
- * - FLAT：不附加任何层。
- * - TRANSLUCENT：仅 1dp 主题色描边，无内部渐变。
- * - GLASS：白色内部渐变（0.18 → 0.08 → Transparent）+ 从左到右衰减的 1dp 渐变描边
- *   （0.55 → 0.20 → Transparent），描边受原 shape 裁剪。
- */
-@Composable
-private fun Modifier.searchContainerMaterial(
-    materialMode: DisplayMaterialMode,
-    shape: Shape,
-): Modifier {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    return when (materialMode) {
-        DisplayMaterialMode.FLAT,
-        DisplayMaterialMode.FOLLOW_THEME -> this
-
-        DisplayMaterialMode.TRANSLUCENT -> this.drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val path = (outline as? Outline.Generic)?.path
-            val borderBrush = Brush.linearGradient(
-                listOf(
-                    onSurface.copy(alpha = 0.18f),
-                    onSurface.copy(alpha = 0.18f),
-                    onSurface.copy(alpha = 0.18f),
-                ),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
-            onDrawBehind {
-                if (path != null) {
-                    drawPath(path, brush = borderBrush, style = Stroke(width = 1.dp.toPx()))
-                }
-            }
-        }
-
-        DisplayMaterialMode.GLASS -> this.drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val path = (outline as? Outline.Generic)?.path
-            val glassFillBrush = Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.18f),
-                    Color.White.copy(alpha = 0.08f),
-                    Color.Transparent,
-                ),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
-            val glassBorderBrush = Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.55f),
-                    Color.White.copy(alpha = 0.20f),
-                    Color.Transparent,
-                ),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
-            onDrawBehind {
-                drawRect(brush = glassFillBrush)
-                if (path != null) {
-                    drawPath(path, brush = glassBorderBrush, style = Stroke(width = 1.dp.toPx()))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatSuggestionsRow(
-    modifier: Modifier = Modifier,
-    conversation: Conversation,
-    onClickSuggestion: (String) -> Unit
-) {
-    LazyRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(conversation.chatSuggestions) { suggestion ->
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable {
-                        onClickSuggestion(suggestion)
-                    }
-                    .background(MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp))
-                    .padding(vertical = 4.dp, horizontal = 8.dp),
-            ) {
-                Text(
-                    text = suggestion,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.MessageJumper(
-    show: Boolean,
-    onLeft: Boolean,
-    scope: CoroutineScope,
-    state: LazyListState
-) {
-    AnimatedVisibility(
-        visible = show,
-        modifier = Modifier.align(if (onLeft) Alignment.CenterStart else Alignment.CenterEnd),
-        enter = slideInHorizontally(
-            initialOffsetX = { if (onLeft) -it * 2 else it * 2 },
-        ),
-        exit = slideOutHorizontally(
-            targetOffsetX = { if (onLeft) -it * 2 else it * 2 },
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.scrollToItem(0)
-                    }
-                },
-                shape = CircleShape,
-                tonalElevation = 4.dp,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f)
-            ) {
-                Icon(
-                    imageVector = HugeIcons.ArrowUpDouble,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(4.dp)
-                )
-            }
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.animateScrollToItem(
-                            (state.firstVisibleItemIndex - 1).fastCoerceAtLeast(
-                                0
-                            )
-                        )
-                    }
-                },
-                shape = CircleShape,
-                tonalElevation = 4.dp,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f)
-            ) {
-                Icon(
-                    imageVector = HugeIcons.ArrowUp01,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(4.dp)
-                )
-            }
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.animateScrollToItem(state.firstVisibleItemIndex + 1)
-                    }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f)
-            ) {
-                Icon(
-                    imageVector = HugeIcons.ArrowDown01,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(4.dp)
-                )
-            }
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.scrollToItem(state.layoutInfo.totalItemsCount - 1)
-                    }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f),
-            ) {
-                Icon(
-                    imageVector = HugeIcons.ArrowDownDouble,
-                    contentDescription = stringResource(R.string.chat_page_scroll_to_bottom),
-                    modifier = Modifier
-                        .padding(4.dp)
                 )
             }
         }

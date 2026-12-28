@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -18,6 +18,7 @@ import me.rerere.hugeicons.stroke.Cancel01
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,11 +35,15 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import me.rerere.rikkahub.ui.theme.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import me.rerere.rikkahub.ui.theme.LargeFlexibleTopAppBar
@@ -85,6 +90,7 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
+import me.rerere.rikkahub.ui.pages.setting.components.convertTo
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.ImageUtils
 import org.koin.androidx.compose.koinViewModel
@@ -461,12 +467,22 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
         onAdd(it)
     }
 
-    IconButton(
-        onClick = {
-            dialogState.open(ProviderSetting.OpenAI())
+    var choosingType by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { choosingType = true }) {
+            Icon(HugeIcons.Add01, "新增渠道")
         }
-    ) {
-        Icon(HugeIcons.Add01, "Add")
+        DropdownMenu(expanded = choosingType, onDismissRequest = { choosingType = false }) {
+            ProviderSetting.Types.forEach { type ->
+                DropdownMenuItem(
+                    text = { Text(type.simpleName.orEmpty()) },
+                    onClick = {
+                        choosingType = false
+                        dialogState.open(ProviderSetting.OpenAI().convertTo(type))
+                    },
+                )
+            }
+        }
     }
 
     if (dialogState.isEditing) {
@@ -479,7 +495,10 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
             },
             text = {
                 dialogState.currentState?.let {
-                    ProviderConfigure(it) { newState ->
+                    ProviderConfigure(
+                        provider = it,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    ) { newState ->
                         dialogState.currentState = newState
                     }
                 }

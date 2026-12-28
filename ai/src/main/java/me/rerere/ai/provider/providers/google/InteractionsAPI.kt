@@ -119,13 +119,11 @@ internal class InteractionsAPI(
                 params.topP?.let { put("top_p", it) }
                 params.maxTokens?.let { put("max_output_tokens", it) }
                 if (ModelAbility.REASONING in params.model.abilities) {
-                    put("thinking_summaries", "auto")
-                    when (params.reasoningLevel) {
-                        ReasoningLevel.AUTO -> Unit
-                        ReasoningLevel.OFF -> put("thinking_level", if (params.model.modelId.startsWith("gemini-3")) "minimal" else "low")
-                        ReasoningLevel.LOW -> put("thinking_level", "low")
-                        ReasoningLevel.MEDIUM -> put("thinking_level", "medium")
-                        else -> put("thinking_level", "high")
+                    if (params.reasoningLevel != ReasoningLevel.OFF) {
+                        put("thinking_summaries", "auto")
+                    }
+                    geminiThinkingLevel(params.model.modelId, params.reasoningLevel)?.let {
+                        put("thinking_level", it)
                     }
                 }
             }

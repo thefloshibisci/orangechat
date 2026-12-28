@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -184,15 +184,6 @@ internal fun FilesPicker(
             TakePicButton(onLaunchCamera = onTakePic)
             ImagePickButton(onClick = onPickImage)
             FilePickButton(onClick = onPickFile)
-            // Always shown so the entries never silently disappear; tap explains why when unavailable.
-            VideoPickButton(enabled = videoUnavailableReason == null) {
-                if (videoUnavailableReason == null) onPickVideo()
-                else toaster.show(videoUnavailableReason, type = ToastType.Info)
-            }
-            AudioPickButton(enabled = audioUnavailableReason == null) {
-                if (audioUnavailableReason == null) onPickAudio()
-                else toaster.show(audioUnavailableReason, type = ToastType.Info)
-            }
             GongduButton(onClick = {
                 onDismiss()
                 navController.navigate(Screen.Gongdu(conversationId = conversation.id.toString()))
@@ -224,6 +215,15 @@ internal fun FilesPicker(
             }
             BigIconTextButton(icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.action_red_packet), null) }, text = { Text("红包") }) { sendGift("red_packet") }
             BigIconTextButton(icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.action_transfer), null) }, text = { Text("转账") }) { sendGift("transfer") }
+            // Keep video & audio at the very end so frequently used actions stay immediately visible.
+            VideoPickButton(enabled = videoUnavailableReason == null) {
+                if (videoUnavailableReason == null) onPickVideo()
+                else toaster.show(videoUnavailableReason, type = ToastType.Info)
+            }
+            AudioPickButton(enabled = audioUnavailableReason == null) {
+                if (audioUnavailableReason == null) onPickAudio()
+                else toaster.show(audioUnavailableReason, type = ToastType.Info)
+            }
         }
 
     }, actions = {
@@ -297,7 +297,7 @@ private fun InjectionQuickConfigSheet(
     val scope = rememberCoroutineScope()
     val navController = LocalNavController.current
 
-    ModalBottomSheet(
+    me.rerere.rikkahub.ui.components.ui.AppModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {

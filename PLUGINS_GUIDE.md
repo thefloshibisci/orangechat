@@ -1,6 +1,6 @@
-# 橘瓣 OrangeChat 插件开发指南
+# 西瓜瓣 WatermelonChat 插件开发指南
 
-> 本文档面向插件开发者，介绍如何为橘瓣 OrangeChat 编写、打包和安装插件。
+> 本文档面向插件开发者，介绍如何为西瓜瓣 WatermelonChat 编写、打包和安装插件。
 
 ---
 
@@ -16,7 +16,7 @@ my-plugin.zip
 └── main.js            ← 入口脚本（必填）
 ```
 
-安装时，用户通过「设置 → 插件管理 → 导入 ZIP」选择文件，橘瓣会自动解压并加载。
+安装时，用户通过「设置 → 插件管理 → 导入 ZIP」选择文件，西瓜瓣会自动解压并加载。
 
 ### 1.2 Hello World
 
@@ -184,7 +184,7 @@ exports.my_tool = my_tool;
 
 ### 3.3 返回值格式
 
-工具函数返回一个**普通对象**，橘瓣会将其序列化为 JSON 展示给 AI：
+工具函数返回一个**普通对象**，西瓜瓣会将其序列化为 JSON 展示给 AI：
 
 ```javascript
 return {
@@ -316,7 +316,7 @@ var text = decoder.decode(bytes);       // "你好"
 
 ## 五、promptTemplate（让 AI 知道你的插件）
 
-在 `manifest.json` 中提供 `promptTemplate`，安装后橘瓣会自动将其注入到 AI 的系统提示词中：
+在 `manifest.json` 中提供 `promptTemplate`，安装后西瓜瓣会自动将其注入到 AI 的系统提示词中：
 
 ```json
 {
@@ -340,12 +340,12 @@ zip -r my-plugin.zip manifest.json main.js
 
 ### 6.2 安装
 
-1. 打开橘瓣 → 设置 → 插件管理
+1. 打开西瓜瓣 → 设置 → 插件管理
 2. 点击「导入插件」
 3. 选择 ZIP 文件
 4. 确认 manifest 信息 → 点击「安装」
 
-安装后橘瓣会：
+安装后西瓜瓣会：
 - 验证 manifest.json 格式
 - 校验入口文件存在
 - 计算并保存 SHA-256 完整性校验和
@@ -397,7 +397,7 @@ my-plugin/
 
 ### 7.2 WebView ↔ 原生 Bridge
 
-WebView 中的 JavaScript 可以通过 `Bridge` 对象与橘瓣原生交互：
+WebView 中的 JavaScript 可以通过 `Bridge` 对象与西瓜瓣原生交互：
 
 ```javascript
 // 调用插件 main.js 中导出的函数
@@ -450,6 +450,40 @@ WebView 页面可以通过 `hookConfigs` 声明事件绑定：
 ### 7.4 内置页面标识
 
 `customPage` 是已停用的历史字段，不会显示内置页面。新插件应使用自定义 WebView 页面或声明式 UI。
+
+### 7.5 主题管理接口（`theme.manage` 权限，WatermelonChatTheme v2）
+
+声明 `"permissions": ["theme.manage"]` 的插件，可在 WebView 页面通过 `window.OrangeBridge.themes.*` 调用宿主原生主题管理器（`OrangeThemeManager`）。完整规范见 [docs/ORANGE_THEME_NATIVE_API.md](docs/ORANGE_THEME_NATIVE_API.md) 与 [docs/ORANGE_THEME_SPEC.md](docs/ORANGE_THEME_SPEC.md)，参考实现见 `plugins/theme-manager/`。
+
+```json
+{
+  "permissions": ["theme.manage"],
+  "customPageWebView": { "entry": "ui/index.html" }
+}
+```
+
+```javascript
+// 所有方法返回 Promise；错误以 {ok:false, code, message} 返回，不抛异常
+const list = await OrangeBridge.themes.list();            // 已安装主题 + 当前生效 id
+const prev = await OrangeBridge.themes.preview(id);       // 综合预览模型（不改当前主题）
+const imp  = await OrangeBridge.themes.importZip();       // 原生系统文件选择器选 ZIP → 校验安装（不自动应用）
+const pz   = await OrangeBridge.themes.previewZip();      // 原生选 ZIP → 仅校验/暂存预览（不安装）
+const res  = await OrangeBridge.themes.apply(id, { resetDisplayOverrides: true });
+const del  = await OrangeBridge.themes.remove(id);
+await OrangeBridge.themes.restoreDefault();
+await OrangeBridge.themes.clearPreview();
+```
+
+- 进度事件：`window.__orangeThemeProgress(stage)`，`stage` ∈ `validating` / `extracting` / `installing` / `completed` / `ready` / `""`；取消选 ZIP 时会收到 `""` 隐藏进度条；
+- 预览/素材模型见 `docs/ORANGE_THEME_NATIVE_API.md` 第 4 节；
+- **ZIP 只能由宿主用系统 SAF 选择器获取**：插件不能传路径、URI 或 base64 给宿主导入；
+- 主题素材（预览图、背景图、字体、插图）以只读受信 URL 提供：
+  `https://theme.invalid/installed/<themeId>/<相对路径>` 与 `https://theme.invalid/preview/<token>/<相对路径>`；
+  仅声明 `theme.manage` 的受信插件页可读，`manifest.json`/`theme.json` 等元数据不可读；插件无法访问真实文件路径；
+  `themeId` 必须是合法 id 且命中已加载主题、`token` 必须是当前 12 位预览 token；**只供给该主题 spec 实际引用且通过校验的素材**（未声明/未引用/hash 不符 → 404，R4）；声明 `theme.manage` 的插件 WebView 除 `theme.invalid` 外禁止加载任何 http(s) 子资源（离线，R4）；
+- 未声明 `theme.manage` 的插件调用这些方法会得到 `permission_denied`；
+- 导入只做校验并安装到应用私有隔离目录，不会自动切换；应用/删除/恢复默认均由宿主原子执行并校验；
+- 参考插件：`plugins/theme-manager`（打包：`python tools/build_theme_manager_plugin.py` → `release/theme-manager-plugin/theme-manager-1.1.0.zip`）。
 
 ---
 

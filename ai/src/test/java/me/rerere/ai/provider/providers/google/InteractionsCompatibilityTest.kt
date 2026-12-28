@@ -307,4 +307,22 @@ class InteractionsCompatibilityTest {
         assertEquals("Gemini Interactions stream ended before interaction.completed", failure.message)
         assertEquals("hello world", messages.last().parts.filterIsInstance<UIMessagePart.Text>().single().text)
     }
+
+    @Test fun interactionsThinkingLevelFollowsGeminiProVsFlashAndOmitsSummariesWhenOff() {
+        val proOff = api.buildRequestBody(
+            listOf(UIMessage.user("hi")),
+            TextGenerationParams(Model(modelId = "gemini-3-pro", abilities = listOf(ModelAbility.REASONING)), reasoningLevel = ReasoningLevel.OFF),
+            stream = true,
+        )["generation_config"]!!.jsonObject
+        assertEquals("low", proOff["thinking_level"]!!.jsonPrimitive.content)
+        assertFalse("thinking_summaries" in proOff)
+
+        val flashOff = api.buildRequestBody(
+            listOf(UIMessage.user("hi")),
+            TextGenerationParams(Model(modelId = "gemini-3.8-flash", abilities = listOf(ModelAbility.REASONING)), reasoningLevel = ReasoningLevel.OFF),
+            stream = true,
+        )["generation_config"]!!.jsonObject
+        assertEquals("minimal", flashOff["thinking_level"]!!.jsonPrimitive.content)
+        assertFalse("thinking_summaries" in flashOff)
+    }
 }

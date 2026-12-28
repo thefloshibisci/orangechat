@@ -10,6 +10,7 @@ private const val MAX_CARD_LENGTH = 20_000
 fun gongduShareSummary(text: String): String? =
     parseListenShare(text)?.let { "歌曲 · ${it.song.title}" }
         ?: parseReadShare(text)?.let { "书摘 · ${it.title}" }
+        ?: parseGongduNoteShare(text)?.let { "小红书 · ${it.title}" }
 
 /**
  * Presentation only: retain every source character while separating valid embedded cards.

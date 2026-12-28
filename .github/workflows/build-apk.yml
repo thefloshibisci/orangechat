@@ -116,35 +116,35 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeChat-personal
+          name: WatermelonChat-personal
           path: app/build/outputs/apk/release/*arm64-v8a*.apk
           if-no-files-found: error
 
       - name: Upload liquidglass update APK
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeChat-liquidglass
+          name: WatermelonChat-liquidglass
           path: app/build/outputs/apk/performance/*arm64-v8a*.apk
           if-no-files-found: error
 
       - name: Upload legacy video coexist APK
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeChat-video-coexist-legacy
+          name: WatermelonChat-video-coexist-legacy
           path: app/build/outputs/apk/videoCoexist/*arm64-v8a*.apk
           if-no-files-found: error
 
       - name: Upload liquidglass stack trace mapping
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeChat-liquidglass-mapping
+          name: WatermelonChat-liquidglass-mapping
           path: app/build/outputs/mapping/performance/mapping.txt
           if-no-files-found: error
 
       - name: Upload release stack trace mapping
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeChat-release-mapping
+          name: WatermelonChat-release-mapping
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
 
@@ -152,7 +152,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OrangeChat-test-results
+          name: WatermelonChat-test-results
           path: |
             app/build/test-results/
             ai/build/test-results/

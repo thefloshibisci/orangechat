@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -147,6 +147,7 @@ import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalCurrentAssistant
 import me.rerere.rikkahub.ui.context.LocalCurrentChatModel
 import me.rerere.rikkahub.ui.context.LocalDisplaySettings
+import me.rerere.rikkahub.ui.components.ui.optionalHazeEffect
 import me.rerere.rikkahub.ui.context.LocalProviders
 import me.rerere.rikkahub.ui.context.LocalQuickMessages
 import me.rerere.rikkahub.ui.context.LocalSettings
@@ -160,6 +161,7 @@ import org.koin.compose.koinInject
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
@@ -187,7 +189,7 @@ fun ChatInput(
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
-    onStickerSend: (markdown: String) -> Unit,
+    onStickerSend: (imageUri: String) -> Unit,
     onVoiceMessage: ((url: String, duration: Long, transcript: String, sendAudio: Boolean) -> Unit)? = null,
     autoStartVoice: Boolean = false,
     onUpdateSetting: ((Settings) -> Unit)? = null,
@@ -196,11 +198,8 @@ fun ChatInput(
     val assistant = settings.getAssistantById(conversation.assistantId) ?: settings.getCurrentAssistant()
     val hazeTintColor = MaterialTheme.colorScheme.surfaceContainerLow
     val materialMode = LocalMaterialMode.current
-    val isScrollCaptureInProgress = LocalScrollCaptureInProgress.current
-    val useRealtimeBlur = settings.displaySetting.enableBlurEffect &&
-        materialMode == DisplayMaterialMode.GLASS &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        !isScrollCaptureInProgress
+    val glassPolicy = me.rerere.rikkahub.ui.theme.currentGlassRenderPolicy(settings.displaySetting, materialMode)
+    val useRealtimeBlur = glassPolicy.inputAndBarHazeEnabled
     val useMaterialBorder = materialMode == DisplayMaterialMode.TRANSLUCENT ||
         materialMode == DisplayMaterialMode.GLASS
 
@@ -441,106 +440,121 @@ fun ChatInput(
 
                 val allDocuments = mutableListOf<UIMessagePart.Document>()
                 val allImageUris = mutableListOf<Uri>()
+                val createdUris = mutableListOf<Uri>()
+                val toasts = mutableListOf<Pair<String, ToastType>>()
 
-                uris.forEach { uri ->
-                    val fileName = filesManager.getFileNameFromUri(uri) ?: "file"
-                    val mime = filesManager.getFileMimeType(uri) ?: "text/plain"
-                    val isZip = mime == "application/zip" || mime == "application/x-zip-compressed" ||
-                        fileName.endsWith(".zip", ignoreCase = true)
+                try {
+                    withContext(Dispatchers.IO) {
+                        uris.forEach { uri ->
+                            val fileName = filesManager.getFileNameFromUri(uri) ?: "file"
+                            val mime = filesManager.getFileMimeType(uri) ?: "text/plain"
+                            val isZip = mime == "application/zip" || mime == "application/x-zip-compressed" ||
+                                fileName.endsWith(".zip", ignoreCase = true)
 
-                    if (isZip) {
-                        // Auto-extract ZIP and add internal files
-                        val extracted = try {
-                            withContext(Dispatchers.IO) { filesManager.extractZipToChatFiles(uri, fileName) }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            toaster.show("无法导入 ZIP：$fileName（${e.localizedMessage.orEmpty()}）", type = ToastType.Error)
-                            return@forEach
-                        }
-                        if (extracted.hasSkippedEntries) {
-                            toaster.show("ZIP 中有条目被跳过，详情见随附的清单。", type = ToastType.Normal)
-                        }
-                        allDocuments.addAll(extracted.documents)
-                        allImageUris.addAll(extracted.images)
-                    } else if (mime in setOf("image/jpeg", "image/png", "image/gif", "image/webp")) {
-                        // Images (including GIFs) picked via the file picker go in as images, not documents.
-                        allImageUris.addAll(filesManager.createChatFilesByContents(listOf(uri)))
-                    } else {
-                        val isAllowed = allowedMimeTypes.contains(mime) || mime.startsWith("text/") ||
-                            mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-                            mime == "application/pdf" ||
-                            fileName.endsWith(".txt", ignoreCase = true) ||
-                            fileName.endsWith(".md", ignoreCase = true) ||
-                            fileName.endsWith(".csv", ignoreCase = true) ||
-                            fileName.endsWith(".json", ignoreCase = true) ||
-                            fileName.endsWith(".js", ignoreCase = true) ||
-                            fileName.endsWith(".jsx", ignoreCase = true) ||
-                            fileName.endsWith(".mjs", ignoreCase = true) ||
-                            fileName.endsWith(".cjs", ignoreCase = true) ||
-                            fileName.endsWith(".html", ignoreCase = true) ||
-                            fileName.endsWith(".css", ignoreCase = true) ||
-                            fileName.endsWith(".vue", ignoreCase = true) ||
-                            fileName.endsWith(".svelte", ignoreCase = true) ||
-                            fileName.endsWith(".xml", ignoreCase = true) ||
-                            fileName.endsWith(".py", ignoreCase = true) ||
-                            fileName.endsWith(".rb", ignoreCase = true) ||
-                            fileName.endsWith(".lua", ignoreCase = true) ||
-                            fileName.endsWith(".sql", ignoreCase = true) ||
-                            fileName.endsWith(".java", ignoreCase = true) ||
-                            fileName.endsWith(".kt", ignoreCase = true) ||
-                            fileName.endsWith(".ts", ignoreCase = true) ||
-                            fileName.endsWith(".tsx", ignoreCase = true) ||
-                            fileName.endsWith(".dart", ignoreCase = true) ||
-                            fileName.endsWith(".php", ignoreCase = true) ||
-                            fileName.endsWith(".swift", ignoreCase = true) ||
-                            fileName.endsWith(".go", ignoreCase = true) ||
-                            fileName.endsWith(".bat", ignoreCase = true) ||
-                            fileName.endsWith(".cmd", ignoreCase = true) ||
-                            fileName.endsWith(".ps1", ignoreCase = true) ||
-                            fileName.endsWith(".psm1", ignoreCase = true) ||
-                            fileName.endsWith(".sh", ignoreCase = true) ||
-                            fileName.endsWith(".bash", ignoreCase = true) ||
-                            fileName.endsWith(".zsh", ignoreCase = true) ||
-                            fileName.endsWith(".fish", ignoreCase = true) ||
-                            fileName.endsWith(".c", ignoreCase = true) ||
-                            fileName.endsWith(".h", ignoreCase = true) ||
-                            fileName.endsWith(".cpp", ignoreCase = true) ||
-                            fileName.endsWith(".cc", ignoreCase = true) ||
-                            fileName.endsWith(".cxx", ignoreCase = true) ||
-                            fileName.endsWith(".hpp", ignoreCase = true) ||
-                            fileName.endsWith(".hh", ignoreCase = true) ||
-                            fileName.endsWith(".hxx", ignoreCase = true) ||
-                            fileName.endsWith(".rs", ignoreCase = true) ||
-                            fileName.endsWith(".cs", ignoreCase = true) ||
-                            fileName.endsWith(".markdown", ignoreCase = true) ||
-                            fileName.endsWith(".mdx", ignoreCase = true) ||
-                            fileName.endsWith(".toml", ignoreCase = true) ||
-                            fileName.endsWith(".ini", ignoreCase = true) ||
-                            fileName.endsWith(".env", ignoreCase = true) ||
-                            fileName.endsWith(".gradle", ignoreCase = true) ||
-                            fileName.endsWith(".kts", ignoreCase = true) ||
-                            fileName.endsWith(".properties", ignoreCase = true) ||
-                            fileName.endsWith(".proto", ignoreCase = true) ||
-                            fileName.endsWith(".graphql", ignoreCase = true) ||
-                            fileName.endsWith(".gql", ignoreCase = true) ||
-                            fileName.endsWith(".yml", ignoreCase = true) ||
-                            fileName.endsWith(".yaml", ignoreCase = true)
-                        if (isAllowed) {
-                            val localUri = filesManager.createChatFilesByContents(listOf(uri)).firstOrNull()
-                            if (localUri != null) {
-                                allDocuments.add(UIMessagePart.Document(url = localUri.toString(), fileName = fileName, mime = mime))
+                            if (isZip) {
+                                val extracted = try {
+                                    filesManager.extractZipToChatFiles(uri, fileName)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    toasts += "无法导入 ZIP：$fileName（${e.localizedMessage.orEmpty()}）" to ToastType.Error
+                                    return@forEach
+                                }
+                                if (extracted.hasSkippedEntries) {
+                                    toasts += "ZIP 中有条目被跳过，详情见随附的清单。" to ToastType.Normal
+                                }
+                                extracted.documents.forEach { doc -> createdUris += Uri.parse(doc.url) }
+                                createdUris += extracted.images
+                                allDocuments.addAll(extracted.documents)
+                                allImageUris.addAll(extracted.images)
+                            } else if (mime in setOf("image/jpeg", "image/png", "image/gif", "image/webp")) {
+                                val copiedImages = filesManager.createChatFilesByContents(listOf(uri))
+                                createdUris += copiedImages
+                                allImageUris.addAll(copiedImages)
                             } else {
-                                toaster.show("附件为空或无法读取：$fileName", type = ToastType.Error)
+                                val isAllowed = allowedMimeTypes.contains(mime) || mime.startsWith("text/") ||
+                                    mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+                                    mime == "application/pdf" ||
+                                    fileName.endsWith(".txt", ignoreCase = true) ||
+                                    fileName.endsWith(".md", ignoreCase = true) ||
+                                    fileName.endsWith(".csv", ignoreCase = true) ||
+                                    fileName.endsWith(".json", ignoreCase = true) ||
+                                    fileName.endsWith(".js", ignoreCase = true) ||
+                                    fileName.endsWith(".jsx", ignoreCase = true) ||
+                                    fileName.endsWith(".mjs", ignoreCase = true) ||
+                                    fileName.endsWith(".cjs", ignoreCase = true) ||
+                                    fileName.endsWith(".html", ignoreCase = true) ||
+                                    fileName.endsWith(".css", ignoreCase = true) ||
+                                    fileName.endsWith(".vue", ignoreCase = true) ||
+                                    fileName.endsWith(".svelte", ignoreCase = true) ||
+                                    fileName.endsWith(".xml", ignoreCase = true) ||
+                                    fileName.endsWith(".py", ignoreCase = true) ||
+                                    fileName.endsWith(".rb", ignoreCase = true) ||
+                                    fileName.endsWith(".lua", ignoreCase = true) ||
+                                    fileName.endsWith(".sql", ignoreCase = true) ||
+                                    fileName.endsWith(".java", ignoreCase = true) ||
+                                    fileName.endsWith(".kt", ignoreCase = true) ||
+                                    fileName.endsWith(".ts", ignoreCase = true) ||
+                                    fileName.endsWith(".tsx", ignoreCase = true) ||
+                                    fileName.endsWith(".dart", ignoreCase = true) ||
+                                    fileName.endsWith(".php", ignoreCase = true) ||
+                                    fileName.endsWith(".swift", ignoreCase = true) ||
+                                    fileName.endsWith(".go", ignoreCase = true) ||
+                                    fileName.endsWith(".bat", ignoreCase = true) ||
+                                    fileName.endsWith(".cmd", ignoreCase = true) ||
+                                    fileName.endsWith(".ps1", ignoreCase = true) ||
+                                    fileName.endsWith(".psm1", ignoreCase = true) ||
+                                    fileName.endsWith(".sh", ignoreCase = true) ||
+                                    fileName.endsWith(".bash", ignoreCase = true) ||
+                                    fileName.endsWith(".zsh", ignoreCase = true) ||
+                                    fileName.endsWith(".fish", ignoreCase = true) ||
+                                    fileName.endsWith(".c", ignoreCase = true) ||
+                                    fileName.endsWith(".h", ignoreCase = true) ||
+                                    fileName.endsWith(".cpp", ignoreCase = true) ||
+                                    fileName.endsWith(".cc", ignoreCase = true) ||
+                                    fileName.endsWith(".cxx", ignoreCase = true) ||
+                                    fileName.endsWith(".hpp", ignoreCase = true) ||
+                                    fileName.endsWith(".hh", ignoreCase = true) ||
+                                    fileName.endsWith(".hxx", ignoreCase = true) ||
+                                    fileName.endsWith(".rs", ignoreCase = true) ||
+                                    fileName.endsWith(".cs", ignoreCase = true) ||
+                                    fileName.endsWith(".markdown", ignoreCase = true) ||
+                                    fileName.endsWith(".mdx", ignoreCase = true) ||
+                                    fileName.endsWith(".toml", ignoreCase = true) ||
+                                    fileName.endsWith(".ini", ignoreCase = true) ||
+                                    fileName.endsWith(".env", ignoreCase = true) ||
+                                    fileName.endsWith(".gradle", ignoreCase = true) ||
+                                    fileName.endsWith(".kts", ignoreCase = true) ||
+                                    fileName.endsWith(".properties", ignoreCase = true) ||
+                                    fileName.endsWith(".proto", ignoreCase = true) ||
+                                    fileName.endsWith(".graphql", ignoreCase = true) ||
+                                    fileName.endsWith(".gql", ignoreCase = true) ||
+                                    fileName.endsWith(".yml", ignoreCase = true) ||
+                                    fileName.endsWith(".yaml", ignoreCase = true)
+                                if (isAllowed) {
+                                    val localUri = filesManager.createChatFilesByContents(listOf(uri)).firstOrNull()
+                                    if (localUri != null) {
+                                        createdUris += localUri
+                                        allDocuments.add(UIMessagePart.Document(url = localUri.toString(), fileName = fileName, mime = mime))
+                                    } else {
+                                        toasts += "附件为空或无法读取：$fileName" to ToastType.Error
+                                    }
+                                } else {
+                                    toasts += resources.getString(R.string.chat_input_unsupported_file_type, fileName) to ToastType.Error
+                                }
                             }
-                        } else {
-                            toaster.show(
-                                resources.getString(R.string.chat_input_unsupported_file_type, fileName),
-                                type = ToastType.Error
-                            )
                         }
                     }
+                } catch (e: CancellationException) {
+                    if (createdUris.isNotEmpty()) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            filesManager.deleteChatFiles(createdUris)
+                        }
+                    }
+                    throw e
                 }
+
+                toasts.forEach { (message, type) -> toaster.show(message, type = type) }
                 if (allDocuments.isNotEmpty()) {
                     state.addFiles(allDocuments)
                 }
@@ -575,16 +589,20 @@ fun ChatInput(
     if (showStickerPicker) {
         StickerPickerSheet(
             onDismiss = { showStickerPicker = false },
-            onStickerSelected = { markdown ->
+            onStickerSelected = { imageUri ->
                 showStickerPicker = false
-                onStickerSend(markdown)
+                onStickerSend(imageUri)
             },
         )
     }
+    // OrangeChatTheme v2：输入框 token（背景/边框/文字/占位符）；未启用主题包时为 null → 原逻辑。
+    val orangeInput = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.extended
     val inputContainerColor = when {
         inputBgLoaded || useRealtimeBlur -> Color.Transparent
         else -> {
-            val baseColor = settings.displaySetting.inputFieldColor?.let { it.toComposeColor() } ?: hazeTintColor
+            val baseColor = settings.displaySetting.inputFieldColor?.let { it.toComposeColor() }
+                ?: orangeInput?.inputBackground
+                ?: hazeTintColor
             when (materialMode) {
                 DisplayMaterialMode.TRANSLUCENT -> baseColor.copy(alpha = 0.78f)
                 DisplayMaterialMode.GLASS -> baseColor.copy(alpha = 0.56f)
@@ -594,7 +612,9 @@ fun ChatInput(
         }
     }
     val inputContainerBorder = if (useMaterialBorder) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+        val defaultBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+        val themedBorder = if (settings.displaySetting.inputFieldColor == null) orangeInput?.inputBorder ?: defaultBorder else defaultBorder
+        BorderStroke(1.dp, themedBorder)
     } else {
         null
     }
@@ -650,12 +670,10 @@ fun ChatInput(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.largeIncreased)
-                    .then(
-                        if (useRealtimeBlur) Modifier.hazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.ultraThin(containerColor = hazeTintColor)
-                        )
-                        else Modifier
+                    .optionalHazeEffect(
+                        state = hazeState,
+                        style = HazeMaterials.ultraThin(containerColor = hazeTintColor),
+                        enabled = useRealtimeBlur,
                     ),
                 shape = MaterialTheme.shapes.largeIncreased,
                 tonalElevation = 0.dp,
@@ -851,12 +869,10 @@ fun ChatInput(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .then(
-                                if (useRealtimeBlur) Modifier.hazeEffect(
-                                    state = hazeState,
-                                    style = HazeMaterials.ultraThin()
-                                )
-                                else Modifier
+                            .optionalHazeEffect(
+                                state = hazeState,
+                                style = HazeMaterials.ultraThin(),
+                                enabled = useRealtimeBlur,
                             ),
                         shape = RoundedCornerShape(20.dp),
                         tonalElevation = 0.dp,
@@ -886,337 +902,6 @@ fun ChatInput(
                             onSendGift = { kind -> dismissExpand(); giftKind = kind },
                         ) }
                     }
-                }
-            }
-        }
-    }
-}
-
-/** Keyboard and menu share the bottom space while both animate. Never add their heights. */
-@Composable
-internal fun ChatComposerLayout(modifier: Modifier = Modifier, ime: WindowInsets, navigationBars: WindowInsets,
-    content: @Composable () -> Unit) {
-    Layout(content = content, modifier = modifier.windowInsetsPadding(navigationBars)
-        .consumeWindowInsets(ime).padding(horizontal = 8.dp)) { measurables, constraints ->
-        val gap = 8.dp.roundToPx()
-        val input = measurables[0].measure(constraints.copy(minHeight = 0))
-        // Measure the original menu at its natural height, even with the keyboard still open.
-        val dock = measurables[1].measure(constraints.copy(minHeight = 0,
-            maxHeight = (constraints.maxHeight - input.height - gap).coerceAtLeast(0)))
-        val keyboard = (ime.getBottom(this) - navigationBars.getBottom(this)).coerceAtLeast(0)
-        val bottomSpace = maxOf(keyboard, dock.height)
-        layout(constraints.maxWidth, constraints.constrainHeight(input.height + gap + bottomSpace)) {
-            input.placeRelative(0, 0)
-            dock.placeRelative(0, input.height + gap + bottomSpace - dock.height)
-        }
-    }
-}
-
-/** The same non-bouncing animation in either direction, concurrent with Android's IME animation. */
-@Composable
-internal fun ChatPanelDock(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().testTag("chat-panel-dock")) {
-        Box(Modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing)).fillMaxWidth()) { content() }
-    }
-}
-
-/** Natural-height menu: never shrink or scroll its original rows to match one keyboard. */
-@Composable
-internal fun ChatAttachmentPanel(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().testTag("chat-attachment-panel")) { content() }
-}
-
-/** Keep the entry in place when changing models; explain unavailable input on tap. */
-@Composable
-internal fun VoiceInputButton(
-    state: ASRState,
-    directAudio: Boolean,
-    callActive: Boolean,
-    onUnavailable: (String) -> Unit,
-    onRecord: () -> Unit,
-) {
-    val unavailableReason = when {
-        callActive -> "语音通话进行中，请先挂断通话再录音"
-        !state.isAvailable && !state.isRecording ->
-            "当前模型需要语音转写，请在设置 → 语音服务中配置并选择有效的语音识别服务"
-        else -> null
-    }
-    ActionIconButton(onClick = {
-        if (unavailableReason != null) onUnavailable(unavailableReason) else onRecord()
-    }) {
-        if (state.isRecording) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.error,
-            )
-        } else {
-            Icon(
-                imageVector = HugeIcons.Voice,
-                contentDescription = if (directAudio) "录音直传（最长 5 分钟）" else "语音转写",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                    alpha = if (unavailableReason == null) 1f else 0.38f,
-                ),
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActionIconButton(
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(30.dp),
-        shape = CircleShape,
-        tonalElevation = 0.dp,
-        color = Color.Transparent,
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun TextInputRow(
-    state: ChatInputState,
-    onSendMessage: () -> Unit,
-) {
-    val displaySettings = LocalDisplaySettings.current
-    val filesManager: FilesManager = koinInject()
-    val assistant = LocalCurrentAssistant.current
-    val allQuickMessages = LocalQuickMessages.current
-    val quickMessages = remember(allQuickMessages, assistant.quickMessageIds) {
-        allQuickMessages.filter { it.id in assistant.quickMessageIds }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        if (state.isEditing()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = stringResource(R.string.editing))
-                    Spacer(Modifier.weight(1f))
-                    Icon(
-                        imageVector = HugeIcons.Cancel01,
-                        contentDescription = stringResource(R.string.cancel_edit),
-                        modifier = Modifier.clickable { state.clearInput() }
-                    )
-                }
-            }
-        }
-
-        var isFocused by remember { mutableStateOf(false) }
-        var isFullScreen by remember { mutableStateOf(false) }
-        val receiveContentListener = remember(
-            displaySettings.pasteLongTextAsFile, displaySettings.pasteLongTextThreshold
-        ) {
-            ReceiveContentListener { transferableContent ->
-                when {
-                    transferableContent.hasMediaType(MediaType.Image) -> {
-                        transferableContent.consume { item ->
-                            val uri = item.uri
-                            if (uri != null) {
-                                state.addImages(
-                                    filesManager.createChatFilesByContents(
-                                        listOf(uri)
-                                    )
-                                )
-                            }
-                            uri != null
-                        }
-                    }
-
-                    displaySettings.pasteLongTextAsFile && transferableContent.hasMediaType(MediaType.Text) -> {
-                        transferableContent.consume { item ->
-                            val text = item.text?.toString()
-                            if (text != null && text.length > displaySettings.pasteLongTextThreshold) {
-                                val document = filesManager.createChatTextFile(text)
-                                state.addFiles(listOf(document))
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                    }
-
-                    else -> transferableContent
-                }
-            }
-        }
-        TextField(
-            state = state.textContent,
-            modifier = Modifier
-                .fillMaxWidth()
-                .contentReceiver(receiveContentListener)
-                .onFocusChanged {
-                    isFocused = it.isFocused
-                },
-            shape = MaterialTheme.shapes.largeIncreased,
-            placeholder = {
-                Text(stringResource(R.string.chat_input_placeholder))
-            },
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-            keyboardOptions = KeyboardOptions(
-                imeAction = if (displaySettings.sendOnEnter) ImeAction.Send else ImeAction.Default
-            ),
-            onKeyboardAction = {
-                if (displaySettings.sendOnEnter && !state.isEmpty()) {
-                    onSendMessage()
-                }
-            },
-            colors = TextFieldDefaults.colors().copy(
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-            ),
-            trailingIcon = {
-                if (isFocused) {
-                    IconButton(
-                        onClick = {
-                            isFullScreen = !isFullScreen
-                        }) {
-                        Icon(HugeIcons.FullScreen, null)
-                    }
-                }
-            },
-            leadingIcon = if (quickMessages.isNotEmpty()) {
-                {
-                    QuickMessageButton(quickMessages = quickMessages, state = state)
-                }
-            } else null,
-        )
-        if (isFullScreen) {
-            FullScreenEditor(state = state) {
-                isFullScreen = false
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickMessageButton(
-    quickMessages: List<QuickMessage>,
-    state: ChatInputState,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    IconButton(
-        onClick = {
-            expanded = !expanded
-        }) {
-        Icon(HugeIcons.Zap, null)
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            border = materialModeBorderStroke(),
-            modifier = Modifier
-                .widthIn(min = 200.dp)
-                .width(IntrinsicSize.Min)
-        ) {
-            quickMessages.forEach { quickMessage ->
-                Surface(
-                    onClick = {
-                        state.appendText(quickMessage.content)
-                        expanded = false
-                    },
-                    color = Color.Transparent,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(8.dp)
-                    ) {
-                        Text(
-                            text = quickMessage.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = quickMessage.content,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FullScreenEditor(
-    state: ChatInputState, onDone: () -> Unit
-) {
-    BasicAlertDialog(
-        onDismissRequest = {
-            onDone()
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false, decorFitsSystemWindows = false
-        ),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .imePadding(),
-            verticalArrangement = Arrangement.Bottom
-        ) {
-            Surface(
-                modifier = Modifier
-                    .widthIn(max = 800.dp),
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                color = popupContainerColor(MaterialTheme.colorScheme.surface)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .fillMaxSize(),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row {
-                        TextButton(
-                            onClick = {
-                                onDone()
-                            }) {
-                            Text(stringResource(R.string.chat_page_save))
-                        }
-                    }
-                    TextField(
-                        state = state.textContent,
-                        modifier = Modifier
-                            .padding(bottom = 2.dp)
-                            .fillMaxSize(),
-                        shape = RoundedCornerShape(32.dp),
-                        placeholder = {
-                            Text(stringResource(R.string.chat_input_placeholder))
-                        },
-                        colors = TextFieldDefaults.colors().copy(
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                        ),
-                    )
                 }
             }
         }

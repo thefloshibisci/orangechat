@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -92,6 +92,7 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun SettingSystemToolsPage(vm: SettingVM = koinViewModel()) {
     val context = LocalContext.current
+    val accessibility = rememberAccessibilityStatus()
     val navController = LocalNavController.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     var systemToolsSetting by remember(settings) {
@@ -1037,19 +1038,7 @@ fun SettingSystemToolsPage(vm: SettingVM = koinViewModel()) {
                         )
                     }
                 )
-                if (systemToolsSetting.appLockEnabled &&
-                    !me.rerere.rikkahub.data.ai.tools.local.AccessibilityServiceHandle.isEnabledInSettings(context)
-                ) {
-                    item(
-                        headlineContent = { Text("⚠ 无障碍服务未启用") },
-                        supportingContent = { Text("App 锁定依赖无障碍服务检测前台应用切换，请在系统设置中开启西瓜瓣的无障碍权限") },
-                        trailingContent = {
-                            FilledTonalButton(onClick = {
-                                try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {}
-                            }) { Text("去设置") }
-                        }
-                    )
-                }
+                accessibilityRow(accessibility)
             }
             }
 

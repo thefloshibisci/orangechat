@@ -97,6 +97,7 @@ internal object VerifiedBackupWriter {
         check(file.isFile) { "备份文件不存在" }
         check(file.length() <= MAX_BACKUP_ARCHIVE_BYTES) { "备份压缩文件超过应用存储上限" }
         ZipFile(file).use { zip ->
+            check(zip.getEntry("settings.json") != null) { "备份缺少设置文件" }
             val entries = zip.entries()
             val buffer = ByteArray(BUFFER_SIZE)
             var entryCount = 0

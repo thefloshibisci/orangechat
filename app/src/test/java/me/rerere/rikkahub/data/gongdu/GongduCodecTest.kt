@@ -120,4 +120,58 @@ class GongduCodecTest {
         assertEquals("https://v.xhscdn.com/zh.srt", GongduVideoReader.source(raw).subtitleUrl)
         assertEquals("你好\n世界", GongduVideoReader.subtitleText("1\n00:00:01,000 --> 00:00:02,000\n<b>你好</b>\n\n2\n00:00:02,000 --> 00:00:03,000\n世界"))
     }
+    @Test fun muteLikesAndFavoritesAutoAcknowledgesLikesWithoutMutingComments() {
+        val likeEvent = GongduEvent("likes:1", "宁静致远：赞了你的评论", action = "赞了你的评论")
+        val collectEvent = GongduEvent("likes:2", "萧姒：收藏了你的笔记", action = "收藏了你的笔记")
+        val commentEvent = GongduEvent("mentions:3", "咸鱼：评论了你：好喜欢这篇", action = "评论了你")
+        assertTrue(isLikeOrFavoriteEvent(likeEvent))
+        assertTrue(isLikeOrFavoriteEvent(collectEvent))
+        assertFalse(isLikeOrFavoriteEvent(commentEvent))
+        val merged = GongduCodec.mergeInbox(
+            old = GongduInbox(initialized = true),
+            incoming = listOf(likeEvent, collectEvent, commentEvent),
+            now = 100L,
+            muteLikesAndFavorites = true,
+        )
+        assertTrue(merged.events.first { it.id == "likes:1" }.acknowledged)
+        assertTrue(merged.events.first { it.id == "likes:2" }.acknowledged)
+        assertFalse(merged.events.first { it.id == "mentions:3" }.acknowledged)
+    }
+
+    @Test fun dismissedIdsStayRemovedAcrossInboxRefresh() {
+        val e1 = GongduEvent("likes:1", "甲：赞了你的评论", action = "赞了你的评论")
+        val e2 = GongduEvent("mentions:2", "乙：回复了你", action = "回复了你")
+        val afterDelete = GongduInbox(
+            initialized = true,
+            events = listOf(e2),
+            dismissedIds = listOf("likes:1"),
+        )
+        val merged = GongduCodec.mergeInbox(afterDelete, listOf(e1, e2), now = 200L)
+        assertTrue(merged.events.none { it.id == "likes:1" })
+        assertEquals(listOf("mentions:2"), merged.events.map { it.id })
+        assertTrue("likes:1" in merged.dismissedIds)
+    }
+
+    @Test fun parsesXiaohongshuNoteShareForCardRendering() {
+        val raw = """
+            [共度·小红书]
+            看你不是默认字体我都懒得理你
+            #推特体[话题]# #搞笑[话题]#
+            正文内容在这里
+            作者：春眠不觉晓
+            笔记ID：6b2def17000000000401a095
+            原文：https://www.xiaohongshu.com/explore/6b2def17000000000401a095
+            本次附带6张图片（本篇可读取9张）；未附带的图片尚未看过。
+            我们一起聊聊这篇吧。
+        """.trimIndent()
+        val parsed = parseGongduNoteShare(raw)
+        assertNotNull(parsed)
+        assertEquals("看你不是默认字体我都懒得理你", parsed!!.title)
+        assertEquals("春眠不觉晓", parsed.author)
+        assertEquals("6b2def17000000000401a095", parsed.noteId)
+        assertEquals(listOf("#推特体", "#搞笑"), parsed.tags)
+        assertEquals("正文内容在这里", parsed.body)
+        assertEquals("我们一起聊聊这篇吧。", parsed.prompt)
+        assertEquals("小红书 · 看你不是默认字体我都懒得理你", gongduShareSummary(raw))
+    }
 }

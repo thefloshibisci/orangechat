@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -9,11 +9,14 @@ package me.rerere.rikkahub.data.ai.tools
 import me.rerere.rikkahub.service.createChatInteraction
 import kotlinx.serialization.encodeToString
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.core.net.toUri
 import com.whl.quickjs.wrapper.QuickJSContext
 import com.whl.quickjs.wrapper.QuickJSObject
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -26,12 +29,23 @@ import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.first
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
+import me.rerere.ai.provider.ImageEditParams
 import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.ui.ImageAspectRatio
+import me.rerere.ai.ui.ImageGenerationQuality
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
+import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.plugin.imagehub.ImageHubProducers
+import me.rerere.rikkahub.plugin.imagehub.ImageHubService
+import me.rerere.rikkahub.plugin.provider.PluginChatImages
+import me.rerere.rikkahub.plugin.provider.PluginHubImages
+import me.rerere.rikkahub.plugin.provider.TurnImageScope
+import java.security.MessageDigest
 import me.rerere.rikkahub.service.VoiceCallService
 import me.rerere.rikkahub.utils.readClipboardText
 import me.rerere.rikkahub.utils.writeClipboardText
@@ -138,7 +152,7 @@ sealed class LocalToolOption {
     /**
      * 屏幕自动化. 开启后注册 tap/long_press/swipe/scroll/read_window_tree/find_node/
      * click_node/set_text/global_action/take_screenshot 等无障碍服务工具, AI 可控制屏幕.
-     * 需用户在系统设置->无障碍中启用橘瓣.
+     * 需用户在系统设置->无障碍中启用西瓜瓣.
      */
     @Serializable
     @SerialName("screen_automation")
@@ -153,7 +167,10 @@ sealed class LocalToolOption {
     data object Ssh : LocalToolOption()
 }
  
-internal fun imageGenerationInputSchema() = InputSchema.Obj(
+internal fun imageGenerationInputSchema(
+    availableFaceLockRoles: List<ImagePersonaSlot> = emptyList(),
+    supportsImageHub: Boolean = false,
+) = InputSchema.Obj(
     properties = buildJsonObject {
         put("prompt", buildJsonObject {
             put("type", "string")
@@ -162,27 +179,111 @@ internal fun imageGenerationInputSchema() = InputSchema.Obj(
         put("aspect_ratio", buildJsonObject {
             put("type", "string")
             put("enum", buildJsonArray { IMAGE_ASPECT_RATIO_ARGS.keys.forEach { add(it) } })
-            put("description", "Optional. 1:1 square, 16:9 landscape, 9:16 portrait. Omit to use the default ratio set in the image page.")
+            put(
+                "description",
+                "Optional aspect ratio: 1:1, 3:4, 4:3, 2:3, 3:2, 4:5, 5:4, 16:9, 9:16, or 21:9. " +
+                    "Omit to use the default ratio set in Image Generation settings."
+            )
         })
+        put("quality", buildJsonObject {
+            put("type", "string")
+            put("enum", buildJsonArray {
+                add("auto")
+                add("low")
+                add("medium")
+                add("high")
+            })
+            put(
+                "description",
+                "Optional image quality tier: auto, low, medium, or high. Omit to use the default setting."
+            )
+        })
+        put("face_lock_roles", buildJsonObject {
+            put("type", "array")
+            put("items", buildJsonObject { put("type", "string") })
+            put(
+                "description",
+                buildFaceLockRolesDescription(availableFaceLockRoles)
+            )
+        })
+        put("reference_attachment_ids", buildJsonObject {
+            put("type", "array")
+            put("items", buildJsonObject { put("type", "string") })
+            put(
+                "description",
+                "Optional list of attachment_id values from this chat branch (e.g. from chat_images or earlier tool results) " +
+                    "to attach as reference images for image-to-image editing."
+            )
+        })
+        if (supportsImageHub) {
+            put("hub_image_ids", buildJsonObject {
+                put("type", "array")
+                put("items", buildJsonObject { put("type", "string") })
+                put(
+                    "description",
+                    "Optional list of hub_image_id values from the shared ImageHub workbench (returned by image_hub) " +
+                        "to attach as reference images for image-to-image editing."
+                )
+            })
+        }
     },
     required = listOf("prompt"),
 )
 
+internal fun buildFaceLockRolesDescription(availableFaceLockRoles: List<ImagePersonaSlot>): String {
+    val configured = availableFaceLockRoles.filter { it.storedImagePaths.isNotEmpty() }
+    if (configured.isEmpty()) {
+        return "Optional character roles for face-lock reference images. No character portraits are currently uploaded in Image Generation settings."
+    }
+    val roleSummary = configured.joinToString("; ") { slot ->
+        val aliases = buildList {
+            if (slot.isUser) add("user")
+            if (slot.isCurrentAssistant) add("self")
+            add(slot.roleKey)
+        }.distinct().joinToString(" / ")
+        val count = slot.storedImagePaths.size
+        val noteHint = slot.appearanceNote.takeIf { it.isNotBlank() }?.let { ", note: ${it.take(40)}" }.orEmpty()
+        "$aliases (${slot.displayName}, $count photo${if (count > 1) "s" else ""}$noteHint)"
+    }
+    return "Optional list of character roles whose saved face-lock reference portraits should be attached to keep their face/appearance consistent. " +
+        "Pass one or more role keys or names (e.g. [\"self\"], [\"user\"], or [\"user\", \"self\"] for a group photo). " +
+        "Configured roles: $roleSummary."
+}
+
 internal val IMAGE_ASPECT_RATIO_ARGS = linkedMapOf(
     "1:1" to ImageAspectRatio.SQUARE,
+    "3:4" to ImageAspectRatio.PORTRAIT_3_4,
+    "4:3" to ImageAspectRatio.LANDSCAPE_4_3,
+    "2:3" to ImageAspectRatio.PORTRAIT_2_3,
+    "3:2" to ImageAspectRatio.LANDSCAPE_3_2,
+    "4:5" to ImageAspectRatio.PORTRAIT_4_5,
+    "5:4" to ImageAspectRatio.LANDSCAPE_5_4,
     "16:9" to ImageAspectRatio.LANDSCAPE,
     "9:16" to ImageAspectRatio.PORTRAIT,
+    "21:9" to ImageAspectRatio.ULTRAWIDE_21_9,
 )
 
 /** Model-chosen ratio wins; unknown or missing values fall back to the saved default. */
 internal fun resolveImageAspectRatio(arg: String?, default: ImageAspectRatio): ImageAspectRatio =
-    when (val value = arg?.trim()?.lowercase()) {
+    when (val value = arg?.trim()?.lowercase()?.replace('x', ':')) {
         null, "" -> default
         "square" -> ImageAspectRatio.SQUARE
         "landscape" -> ImageAspectRatio.LANDSCAPE
         "portrait" -> ImageAspectRatio.PORTRAIT
         else -> IMAGE_ASPECT_RATIO_ARGS[value] ?: default
     }
+
+internal fun parseToolStringListArg(element: JsonElement?): List<String> = when (element) {
+    is JsonArray -> element.mapNotNull { item ->
+        (item as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    is JsonPrimitive -> element.contentOrNull
+        ?.split(',', '，')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        .orEmpty()
+    else -> emptyList()
+}
 
 class LocalTools(
     private val context: Context,
@@ -194,7 +295,9 @@ class LocalTools(
     private val providerManager: ProviderManager,
     private val filesManager: FilesManager,
     private val pluginManager: me.rerere.rikkahub.plugin.manager.PluginManager,
+    private val imageHubService: ImageHubService? = null,
 ) {
+    fun imageHubBrowserTool(): Tool? = imageHubService?.let { PluginHubImages(it).hostBrowserTool() }
     /**
      * Host-side plugin manager for native tool factories assembled by ChatService itself
      * (for example `moments_chat_draft`). Reusing this instance keeps one plugin registry and
@@ -225,41 +328,318 @@ class LocalTools(
         }
     }
 
-    fun imageGenerationTool(): Tool = Tool(
-        name = "generate_image",
-        description = "Generate an image from a prompt using the image model configured in My page. Use when the person asks for a picture.",
-        parameters = { imageGenerationInputSchema() },
-        execute = { args ->
-            val prompt = args.jsonObject["prompt"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            if (prompt.isBlank()) {
-                listOf(UIMessagePart.Text("Image prompt is empty"))
-            } else runCatching {
-                val settings = settingsStore.settingsFlow.first()
-                val model = settings.findModelById(settings.imageGenerationModelId) ?: error("No image model configured")
-                val provider = model.findProvider(settings.providers) ?: error("Image provider not found")
-                val providerSetting = settings.providers.first { it.id == provider.id }
-                val result = providerManager.getProviderByType(provider).generateImage(
-                    providerSetting,
-                    ImageGenerationParams(model = model, prompt = prompt, numOfImages = 1,
-                        aspectRatio = resolveImageAspectRatio(
-                            args.jsonObject["aspect_ratio"]?.jsonPrimitive?.contentOrNull,
-                            settings.imageGenerationAspectRatio,
-                        ),
-                        customHeaders = model.customHeaders, customBody = model.customBodies),
+    fun imageGenerationTool(
+        settingsSnapshot: Settings? = null,
+        assistant: Assistant? = null,
+        conversationId: Uuid? = null,
+        conversation: Conversation? = null,
+        turnImageScope: TurnImageScope? = null,
+    ): Tool {
+        val snapshotRoles = settingsSnapshot
+            ?.let { ImageFaceLockPrompt.listPersonaSlots(it, assistant?.id) }
+            .orEmpty()
+            .filter { slot -> slot.storedImagePaths.any { filesManager.resolvePersonaReferenceFile(it) != null } }
+        val toolDescription = buildString {
+            append(
+                "Generate an image from a prompt using the image model configured in Image Generation settings. " +
+                    "Use when the person asks for a picture, illustration, portrait, or edit."
+            )
+            if (snapshotRoles.isNotEmpty()) {
+                val names = snapshotRoles.joinToString(", ") { it.displayName }
+                append(
+                    " Supports face-lock character consistency via `face_lock_roles` (configured: $names)."
                 )
-                check(result.items.isNotEmpty()) { "Image provider returned no images" }
-                val images = result.items.map { item ->
-                    val file = File(filesManager.getImagesDir(), "chat_${Uuid.random()}.png")
-                    filesManager.createImageFileFromBase64(item.data, file.absolutePath)
-                    UIMessagePart.Image(file.toUri().toString())
-                }
-                listOf(UIMessagePart.Text("Generated ${images.size} image(s). Images are attached to this tool result.")) + images
-            }.getOrElse {
-                if (it is CancellationException) throw it
-                listOf(UIMessagePart.Text("Image generation failed. Check the image model in My page; do not claim an image was generated."))
             }
-        },
-    )
+            if (imageHubService != null) {
+                append(
+                    " Supports referencing shared ImageHub workbench images via `hub_image_ids` (discover IDs with `image_hub`)."
+                )
+            }
+        }
+        return Tool(
+            name = "generate_image",
+            description = toolDescription,
+            parameters = { imageGenerationInputSchema(snapshotRoles, supportsImageHub = imageHubService != null) },
+            execute = { args ->
+                val prompt = args.jsonObject["prompt"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (prompt.isBlank()) {
+                    listOf(UIMessagePart.Text("Image prompt is empty"))
+                } else {
+                    val tempHubFiles = mutableListOf<File>()
+                    try {
+                        runCatching {
+                    val settings = settingsStore.settingsFlow.first()
+                    val model = settings.findModelById(settings.imageGenerationModelId)
+                        ?: error("No image model configured")
+                    val provider = model.findProvider(settings.providers)
+                        ?: error("Image provider not found")
+                    val providerSetting = settings.providers.first { it.id == provider.id }
+                    val aspectRatio = resolveImageAspectRatio(
+                        args.jsonObject["aspect_ratio"]?.jsonPrimitive?.contentOrNull,
+                        settings.imageGenerationAspectRatio,
+                    )
+                    val quality = ImageGenerationQuality.fromArgOrNull(
+                        args.jsonObject["quality"]?.jsonPrimitive?.contentOrNull
+                    ) ?: settings.imageGenerationQuality
+
+                    val requestedFaceLockRoles = parseToolStringListArg(args.jsonObject["face_lock_roles"])
+                    val allSlots = ImageFaceLockPrompt.listPersonaSlots(settings, assistant?.id)
+                    val faceLock = ImageFaceLockPrompt.resolveSelection(
+                        requestedRoles = requestedFaceLockRoles,
+                        slots = allSlots,
+                        resolveFile = filesManager::resolvePersonaReferenceFile,
+                    )
+
+                    val requestedAttachmentIds = parseToolStringListArg(
+                        args.jsonObject["reference_attachment_ids"]
+                    ).take(4)
+                    val (chatRefFiles, unresolvedAttachments) = resolveChatReferenceImageFiles(
+                        requestedIds = requestedAttachmentIds,
+                        conversationId = conversationId,
+                        conversation = conversation,
+                        turnImageScope = turnImageScope,
+                    )
+
+                    val requestedHubIds = parseToolStringListArg(
+                        args.jsonObject["hub_image_ids"]
+                    ).take(4)
+                    val (hubRefFiles, unresolvedHubIds) = resolveHubReferenceImageFiles(
+                        requestedIds = requestedHubIds,
+                        tempFilesOut = tempHubFiles,
+                    )
+
+                    val combinedRefFiles = (faceLock.allImageFiles + chatRefFiles + hubRefFiles)
+                        .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+                        .take(8)
+                    val extraRefCount = (combinedRefFiles.size - faceLock.allImageFiles.size).coerceAtLeast(0)
+                    val effectivePrompt = ImageFaceLockPrompt.buildFaceLockPrompt(
+                        userPrompt = prompt,
+                        resolvedSlots = faceLock.resolvedSlots,
+                        extraReferenceCount = extraRefCount,
+                    )
+
+                    val providerImpl = providerManager.getProviderByType(provider)
+                    val result = if (combinedRefFiles.isNotEmpty()) {
+                        providerImpl.editImage(
+                            providerSetting,
+                            ImageEditParams(
+                                model = model,
+                                prompt = effectivePrompt,
+                                images = combinedRefFiles.map { it.absolutePath },
+                                numOfImages = 1,
+                                aspectRatio = aspectRatio,
+                                quality = quality,
+                                customHeaders = model.customHeaders,
+                                customBody = model.customBodies,
+                            ),
+                        )
+                    } else {
+                        providerImpl.generateImage(
+                            providerSetting,
+                            ImageGenerationParams(
+                                model = model,
+                                prompt = effectivePrompt,
+                                numOfImages = 1,
+                                aspectRatio = aspectRatio,
+                                quality = quality,
+                                customHeaders = model.customHeaders,
+                                customBody = model.customBodies,
+                            ),
+                        )
+                    }
+                    check(result.items.isNotEmpty()) { "Image provider returned no images" }
+
+                    val callKey = Uuid.random().toString()
+                    val registeredAttachmentIds = mutableListOf<String>()
+                    val sharedHubImageIds = mutableListOf<String>()
+                    val images = result.items.mapIndexed { index, item ->
+                        val ext = when (item.mimeType.lowercase().substringBefore(';').trim()) {
+                            "image/jpeg", "image/jpg" -> "jpg"
+                            "image/webp" -> "webp"
+                            else -> "png"
+                        }
+                        val file = File(filesManager.getImagesDir(), "chat_${Uuid.random()}.$ext")
+                        filesManager.createImageFileFromBase64(
+                            item.data.filterNot(Char::isWhitespace),
+                            file.absolutePath,
+                        )
+                        registerGeneratedImageInTurnScope(
+                            turnImageScope = turnImageScope,
+                            file = file,
+                            mimeType = item.mimeType,
+                            callKey = callKey,
+                            imageIndex = index,
+                        )?.let { registeredAttachmentIds.add(it.id) }
+                        runCatching {
+                            imageHubService?.registerGeneratedFile(
+                                fileName = file.name,
+                                producerPluginId = ImageHubProducers.NATIVE_IMGGEN,
+                                toolName = "generate_image",
+                            )
+                        }.onFailure { err ->
+                            if (err is CancellationException) throw err
+                        }.getOrNull()?.let { hubId ->
+                            sharedHubImageIds.add(hubId)
+                        }
+                        UIMessagePart.Image(file.toUri().toString())
+                    }
+
+                    val summary = buildString {
+                        append("Generated ${images.size} image(s) (${aspectRatio.ratio}).")
+                        if (faceLock.usedRoleLabels.isNotEmpty()) {
+                            append(" Face-lock roles used: ${faceLock.usedRoleLabels.joinToString(", ")}.")
+                        }
+                        if (combinedRefFiles.isNotEmpty()) {
+                            append(" Reference images attached: ${combinedRefFiles.size}.")
+                        }
+                        if (registeredAttachmentIds.isNotEmpty()) {
+                            append(" Same-turn attachment_id: ${registeredAttachmentIds.joinToString(", ")}.")
+                        }
+                        if (sharedHubImageIds.isNotEmpty()) {
+                            append(" Shared hub_image_id: ${sharedHubImageIds.joinToString(", ")}.")
+                        }
+                        if (faceLock.unresolvedRoles.isNotEmpty()) {
+                            append(" Note: no reference portrait found for: ${faceLock.unresolvedRoles.joinToString(", ")}.")
+                        }
+                        if (unresolvedAttachments.isNotEmpty()) {
+                            append(" Note: ignored unavailable reference_attachment_ids: ${unresolvedAttachments.joinToString(", ")}.")
+                        }
+                        if (unresolvedHubIds.isNotEmpty()) {
+                            append(" Note: ignored unavailable hub_image_ids: ${unresolvedHubIds.joinToString(", ")}.")
+                        }
+                    }
+                    listOf(UIMessagePart.Text(summary)) + images
+                        }.getOrElse {
+                    if (it is CancellationException) throw it
+                    val detail = it.message
+                        ?.replace(Regex("(?i)bearer\\s+\\S+"), "Bearer [REDACTED]")
+                        ?.replace(Regex("sk-[A-Za-z0-9_-]{8,}"), "[REDACTED]")
+                        ?.trim()
+                        ?.take(200)
+                        ?.takeIf { msg -> msg.isNotEmpty() }
+                    val suffix = detail?.let { msg -> " ($msg)" }.orEmpty()
+                    listOf(
+                        UIMessagePart.Text(
+                            "Image generation failed$suffix. Check the image model in Image Generation settings; do not claim an image was generated."
+                        )
+                    )
+                        }
+                    } finally {
+                        tempHubFiles.forEach { file -> runCatching { file.delete() } }
+                    }
+                }
+            },
+        )
+    }
+
+    private suspend fun resolveHubReferenceImageFiles(
+        requestedIds: List<String>,
+        tempFilesOut: MutableList<File>,
+    ): Pair<List<File>, List<String>> {
+        if (requestedIds.isEmpty()) return emptyList<File>() to emptyList()
+        val service = imageHubService ?: return emptyList<File>() to requestedIds
+        val dir = File(context.cacheDir, "imggen_hub_refs").apply { mkdirs() }
+        val resolved = mutableListOf<File>()
+        val unresolved = mutableListOf<String>()
+        for (id in requestedIds) {
+            val item = runCatching {
+                service.resolveOriginal(hubImageId = id, callerPluginId = null)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+            }.getOrNull()
+            if (item == null) {
+                unresolved.add(id)
+                continue
+            }
+            val ext = when (item.mimeType.lowercase()) {
+                "image/jpeg", "image/jpg" -> "jpg"
+                "image/webp" -> "webp"
+                else -> "png"
+            }
+            val tempFile = File(dir, "hub_ref_${Uuid.random()}.$ext")
+            val wrote = runCatching {
+                tempFile.writeBytes(item.bytes)
+                tempFile.isFile && tempFile.length() > 0L
+            }.getOrDefault(false)
+            if (wrote) {
+                tempFilesOut.add(tempFile)
+                resolved.add(tempFile)
+            } else {
+                runCatching { tempFile.delete() }
+                unresolved.add(id)
+            }
+        }
+        return resolved to unresolved
+    }
+
+    private fun resolveChatReferenceImageFiles(
+        requestedIds: List<String>,
+        conversationId: Uuid?,
+        conversation: Conversation?,
+        turnImageScope: TurnImageScope?,
+    ): Pair<List<File>, List<String>> {
+        if (requestedIds.isEmpty()) return emptyList<File>() to emptyList()
+        val allowedRoots = listOf("images", "upload").mapNotNull {
+            runCatching { File(context.filesDir, it).canonicalFile }.getOrNull()
+        }
+        val supportedExtensions = setOf("png", "jpg", "jpeg", "webp")
+        val galleryById = if (conversationId != null && conversation != null) {
+            PluginChatImages(context)
+                .gallerySources(conversation.currentMessages, conversationId.toString())
+                .associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+        val resolved = mutableListOf<File>()
+        val unresolved = mutableListOf<String>()
+        requestedIds.forEach { id ->
+            val rawPath = turnImageScope?.resolveDynamicEntryById(id)?.canonicalPath
+                ?: galleryById[id]?.uri?.let { TurnImageScope.canonicalFilePath(it) }
+            val canonical = rawPath?.let { runCatching { File(it).canonicalFile }.getOrNull() }
+            val valid = canonical != null &&
+                canonical.isFile &&
+                canonical.length() > 0L &&
+                canonical.extension.lowercase() in supportedExtensions &&
+                allowedRoots.any { root -> canonical.path.startsWith(root.path + File.separator) }
+            if (valid) {
+                resolved.add(requireNotNull(canonical))
+            } else {
+                unresolved.add(id)
+            }
+        }
+        return resolved to unresolved
+    }
+
+    private fun registerGeneratedImageInTurnScope(
+        turnImageScope: TurnImageScope?,
+        file: File,
+        mimeType: String,
+        callKey: String,
+        imageIndex: Int,
+    ): TurnImageScope.DynamicEntry? {
+        if (turnImageScope == null || !file.isFile || file.length() <= 0L) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
+        val width = bounds.outWidth.takeIf { it > 0 } ?: 1024
+        val height = bounds.outHeight.takeIf { it > 0 } ?: 1024
+        val sha256 = runCatching {
+            MessageDigest.getInstance("SHA-256")
+                .digest(file.readBytes())
+                .joinToString("") { "%02x".format(it) }
+        }.getOrNull() ?: return null
+        return turnImageScope.registerToolImage(
+            pluginId = "builtin",
+            toolName = "generate_image",
+            callKey = callKey,
+            imageIndex = imageIndex,
+            file = file,
+            width = width,
+            height = height,
+            mime = mimeType.substringBefore(';').ifBlank { "image/png" },
+            sha256 = sha256,
+            name = file.name,
+        )
+    }
     val javascriptTool by lazy {
         Tool(
             name = "eval_javascript",

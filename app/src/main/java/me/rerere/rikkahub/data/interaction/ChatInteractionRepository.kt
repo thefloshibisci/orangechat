@@ -41,7 +41,7 @@ class ChatInteractionRepository(
         customReactionPresets: List<String> = emptyList(),
         add: Boolean? = null,
         quote: String = "",
-    ) = db.withTransaction {
+    ): Boolean = db.withTransaction {
         require(actor == "user" || actor == "assistant")
         val conversation = conversations.getConversationById(conversationId) ?: error("聊天已删除")
         require(conversation.assistantId == assistant.id) { "不能操作其他助手的聊天" }
@@ -68,6 +68,7 @@ class ChatInteractionRepository(
         } else {
             dao.delete(key)
         }
+        shouldAdd
     }
 
     suspend fun decorate(

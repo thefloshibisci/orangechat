@@ -52,9 +52,24 @@ internal fun interactionColors(theme: String) = when (theme) {
     else -> InteractionColors(Color(0xFFECF8FF).copy(alpha = .84f), Color(0xFFBEE0FC).copy(alpha = .58f), Color(0xFF27476E), Color(0xFF8AAACB))
 }
 
+/**
+ * OrangeChatTheme v2：特殊消息（互动玻璃卡片、礼物、通话记录等）使用主题的 `special` token；
+ * 未启用主题包时回到原 `interactionColors(theme)` 内置色板。
+ */
+@Composable
+internal fun themedInteractionColors(theme: String): InteractionColors {
+    val sp = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.special ?: return interactionColors(theme)
+    return InteractionColors(
+        top = sp.background.copy(alpha = 0.92f),
+        bottom = sp.background,
+        ink = sp.text,
+        accent = if (sp.border.alpha > 0f) sp.border else sp.text,
+    )
+}
+
 @Composable
 internal fun InteractionGlass(theme: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val colors = interactionColors(theme)
+    val colors = themedInteractionColors(theme)
     Column(modifier.background(Brush.linearGradient(listOf(colors.top, colors.bottom)), RoundedCornerShape(24.dp))
         .border(1.5.dp, Color.White.copy(alpha = .88f), RoundedCornerShape(24.dp)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -138,7 +153,7 @@ fun RichChatCard(card: ChatInteraction, conversationId: Uuid?, readOnly: Boolean
     }
     Column(modifier.fillMaxWidth(), horizontalAlignment = if (card.actor == "user") Alignment.End else Alignment.Start) {
         if (card.kind == "call") {
-            val colors = interactionColors(card.theme)
+            val colors = themedInteractionColors(card.theme)
             val seconds = card.connectedAtMillis?.let {
                 ((card.endedAtMillis ?: System.currentTimeMillis()) - it).coerceAtLeast(0) / 1000
             }
@@ -221,7 +236,7 @@ fun SendChatGiftDialog(conversationId: Uuid, assistant: Assistant, kind: String,
 internal fun ColumnScope.GiftComposerContent(theme: String, kind: String, pretendRich: Boolean,
     amount: String, onAmount: (String) -> Unit, note: String, onNote: (String) -> Unit,
     busy: Boolean, error: String?, onModeChange: ((Boolean) -> Unit)? = null, onSend: () -> Unit) {
-    val colors = interactionColors(theme)
+    val colors = themedInteractionColors(theme)
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = colors.ink, unfocusedTextColor = colors.ink,
         cursorColor = colors.ink, focusedBorderColor = colors.accent,
@@ -267,7 +282,7 @@ internal fun GiftDetailCloseButton(theme: String, enabled: Boolean, onClick: () 
         }.graphicsLayer { alpha = if (enabled) 1f else .55f }, radius = 22.dp,
         onClick = if (enabled) onClick else null) {
         Text("关闭", Modifier.align(Alignment.Center), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            color = interactionColors(theme).ink)
+            color = themedInteractionColors(theme).ink)
     }
 }
 

@@ -35,21 +35,42 @@ import org.robolectric.annotation.GraphicsMode
 class ListenSongCardIntegrationTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
     @Test fun realFieldsFoldAndPlayIsDrivenByHostNotGuessed() {
-        val lines = (1..8).map { "选词$it" }; var plays=0; var playing by mutableStateOf(false)
+        val lines = (1..12).map { "选词$it" }; var plays=0; var playing by mutableStateOf(false)
         compose.setContent { var expanded by remember { mutableStateOf(false) }; MaterialTheme {
             MusicGiftCard(null, remember { extractMusicPalette(null) }, lines, expanded, {expanded=!expanded}, {plays++},
                 modifier=Modifier.width(335.dp).testTag("card"), songTitle="实际曲名", artist="实际歌手", message="",
                 playing=playing, enabled=true, busy=false)
         } }
         compose.onNodeWithText("实际曲名").assertIsDisplayed(); compose.onNodeWithText("实际歌手").assertIsDisplayed()
+        // Without a note, folded card displays the first lyric line.
+        compose.onNodeWithText(lines.first()).assertIsDisplayed()
+        compose.onNodeWithText(lines.last()).assertDoesNotExist()
         val height = compose.onNodeWithTag("card").fetchSemanticsNode().boundsInRoot.height / compose.activity.resources.displayMetrics.density
         assertTrue("folded height = $height dp", height <= 160f)
         compose.onNodeWithContentDescription("播放这首歌").performClick(); compose.runOnIdle {assertEquals(1,plays)}
         compose.onNodeWithContentDescription("暂停播放").assertDoesNotExist(); compose.runOnIdle {playing=true}
         compose.onNodeWithContentDescription("暂停播放").assertIsDisplayed()
-        compose.onNodeWithTag("card-expand").performClick(); compose.onNodeWithText("查看全部 8 句").performClick()
-        compose.onNodeWithText(lines.last()).performScrollTo().assertIsDisplayed()
+        // Single tap expands ALL 12 lines in full with no second button.
+        compose.onNodeWithTag("card-expand").performClick()
+        compose.onNodeWithText(lines.last()).assertIsDisplayed()
+        compose.onNodeWithText("查看全部", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("card-expand").performClick(); compose.onNodeWithText(lines.last()).assertDoesNotExist()
+    }
+
+    @Test fun foldedCardShowsNoteBeforeTapAndExpandsAllLyricsOnSingleTap() {
+        val lines = (1..10).map { "歌词第${it}句" }
+        compose.setContent { var expanded by remember { mutableStateOf(false) }; MaterialTheme {
+            MusicGiftCard(null, remember { extractMusicPalette(null) }, lines, expanded, { expanded = !expanded }, {},
+                modifier = Modifier.width(335.dp).testTag("card"), songTitle = "夜航星", artist = "不才",
+                message = "这首歌送给你听呀", playing = false, enabled = true, busy = false)
+        } }
+        // Folded shows the note instead of lyrics.
+        compose.onNodeWithText("这首歌送给你听呀").assertIsDisplayed()
+        compose.onNodeWithText(lines.first()).assertDoesNotExist()
+        // Single tap expands all lyrics without a second step.
+        compose.onNodeWithTag("card-expand").performClick()
+        compose.onNodeWithText(lines.first()).assertIsDisplayed()
+        compose.onNodeWithText(lines.last()).assertIsDisplayed()
     }
     @Test fun chatCardReadsPayloadAndNeverPlaysAudioOnRenderOrWhenReadOnly() {
         val repository = ListenRepository(RuntimeEnvironment.getApplication(), OkHttpClient.Builder()

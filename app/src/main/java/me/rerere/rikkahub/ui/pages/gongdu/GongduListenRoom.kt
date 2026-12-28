@@ -20,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import me.rerere.rikkahub.ui.theme.DropdownMenu
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -89,7 +91,6 @@ private const val PAGE_FIND = "find"
 private const val PAGE_QUEUE = "queue"
 private const val PAGE_NOTES = "notes"
 private const val PAGE_CONNECT = "connect"
-private const val LYRIC_SHARE_LIMIT = 8
 
 @Composable
 internal fun ListenIslandDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
@@ -103,7 +104,6 @@ fun GongduListenRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
     val conversations = koinInject<ConversationRepository>()
     val config by repo.config.collectAsStateWithLifecycle()
     val playback by repo.state.collectAsStateWithLifecycle()
-    val state = if (playback.conversationId.isBlank() || playback.conversationId == conversationId) playback else ListenState()
     val scope = rememberCoroutineScope()
     val recordDisplay = remember(conversationId, config.baseUrl, config.token) { RecordDisplayState() }
     var page by rememberSaveable { mutableStateOf(PAGE_PLAYER) }
@@ -115,6 +115,10 @@ fun GongduListenRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
         onFailure = { message = it.message ?: "操作未完成，请稍后重试"; messageIsError = true }) }
     val busy = actions.busy
     var assistantId by remember(conversationId) { mutableStateOf<String?>(null) }
+    val state = if (playback.conversationId.isBlank() ||
+        playback.conversationId == conversationId ||
+        (!assistantId.isNullOrBlank() && playback.ownerAssistantId == assistantId)
+    ) playback else ListenState()
     var results by remember { mutableStateOf<List<ListenSong>>(emptyList()) }
     var playlists by remember { mutableStateOf<List<ListenPlaylist>>(emptyList()) }
     var resultTitle by remember { mutableStateOf("挑一首，听听看") }
@@ -221,8 +225,8 @@ fun GongduListenRoom(conversationId: String, onNavigateBack: () -> Unit, onShare
                                 onPlaylists = { action { playlists = repo.playlists(); results = emptyList(); resultTitle = "我的歌单"; searched = true } },
                                 onPlaylist = { list -> action { results = repo.playlist(list.id); resultTitle = list.title } },
                                 onBackToPlaylists = { results = emptyList(); resultTitle = "我的歌单" },
-                                onPlay = { song -> action { repo.bindConversation(conversationId); repo.play(song); page = PAGE_PLAYER } },
-                                onEnqueue = { song -> action { repo.bindConversation(conversationId); repo.enqueue(song, next = true); notify("已排在下一首") } },
+                                onPlay = { song -> action { repo.bindConversation(conversationId, assistantId.orEmpty()); repo.play(song); page = PAGE_PLAYER } },
+                                onEnqueue = { song -> action { repo.bindConversation(conversationId, assistantId.orEmpty()); repo.enqueue(song, next = true); notify("已排在下一首") } },
                                 onShare = { onShare(listenShareText(it)) }, onConnect = { page = PAGE_CONNECT }, configured = config.configured)
                             PAGE_QUEUE -> ListenQueue(state, busy, onPlay = { id -> action { repo.playQueueItem(id); page = PAGE_PLAYER } },
                                 onRemove = { transport { repo.remove(it) } }, onMode = { transport { repo.setMode(it) } },
@@ -341,6 +345,10 @@ internal fun ListenTheme(content: @Composable () -> Unit) {
         onPrimary = if (dark) Color(0xFF35263C) else Color.White,
         primaryContainer = if (dark) Color(0xFF4B3A52) else Color(0xFFE8DCEB),
         onPrimaryContainer = if (dark) Color(0xFFF1E5F5) else Color(0xFF503658),
+        secondary = if (dark) Color(0xFFD6BEE6) else Color(0xFF8C6EA0),
+        onSecondary = if (dark) Color(0xFF35263E) else Color.White,
+        secondaryContainer = if (dark) Color(0xFF4F3E5D) else Color(0xFFEEE2F6),
+        onSecondaryContainer = if (dark) Color(0xFFF3E6FA) else Color(0xFF5B416D),
         surface = if (dark) Color(0xFF211D27) else Color(0xFFF5F0F4),
         surfaceContainer = if (dark) Color(0xFF302A38) else Color(0xFFEDE4ED),
         surfaceContainerLow = if (dark) Color(0xFF292430) else Color(0xFFFCF9FC),
@@ -447,30 +455,48 @@ internal fun ListenPlayer(
                         ListenLyrics(item.id, state.lyrics, state.lyricStatus, state.currentLyricIndex, onSeek,
                             Modifier.fillMaxSize().padding(vertical = 8.dp))
                     } else {
-                        val textReserve = with(LocalDensity.current) { 86.sp.toDp() } + 16.dp
+                        val density = LocalDensity.current
+                        val lyricSlotHeight = with(density) { 46.sp.toDp() }
+                        val captionSlotHeight = with(density) { 40.sp.toDp() }
+                        val textReserve = lyricSlotHeight + captionSlotHeight + 12.dp
                         val diameter = minOf(maxWidth, (maxHeight - textReserve).coerceAtLeast(72.dp), 356.dp)
-                        // Anchor the disc to the viewport, independently of live lyric or caption height.
+                        // Anchor both the disc and the two text slots to fixed heights so lyrics appearing never shift text downward.
                         Column(Modifier.fillMaxWidth().height(diameter + textReserve).verticalScroll(rememberScrollState()),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             ListenRecord(art, recordDisplay, Modifier.size(diameter).testTag("listen-player-disc"),
                                 spinning = state.playing && item != null,
                                 onChoose = if (item == null) choose else null,
                                 onLyrics = if (item != null) ({ openLyrics(true) }) else null)
-                            Text(if (item == null) "把一首歌，分成两份" else activeLine?.text ?: state.lyricStatus.emptyLabel,
-                                Modifier.padding(top = 8.dp), color = if (item == null) ink else accent,
-                                fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val mainLyricText = if (item == null) "把一首歌，分成两份"
+                                else activeLine?.text ?: state.lyricStatus.emptyLabel
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 8.dp).height(lyricSlotHeight),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                Text(mainLyricText, color = if (item == null) ink else accent,
+                                    fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                             val nextLine = activeLine?.translation?.takeIf { it.isNotBlank() }
                                 ?: state.lyrics.getOrNull(state.currentLyricIndex + 1)?.text
-                            val caption = if (item == null) {
-                                if (recordDisplay.coverError) "没能打开这张图片，请重新选择" else "等一首喜欢的歌"
-                            } else state.error ?: item.message.takeIf { it.isNotBlank() }
-                                ?: if (item.origin == "assistant") "这首是助手放给你的" else nextLine
-                            caption?.let {
-                                Text(it, Modifier.padding(top = 4.dp), color = if (state.error != null ||
-                                    (item == null && recordDisplay.coverError)) colors.error else muted,
-                                    fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val caption = when {
+                                item == null -> if (recordDisplay.coverError) "没能打开这张图片，请重新选择" else "等一首喜欢的歌"
+                                state.error != null -> state.error
+                                activeLine != null -> nextLine
+                                item.message.isNotBlank() -> item.message
+                                item.origin == "assistant" -> "这首是助手放给你的"
+                                else -> nextLine
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 4.dp).height(captionSlotHeight),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                caption?.let {
+                                    Text(it, color = if (state.error != null ||
+                                        (item == null && recordDisplay.coverError)) colors.error else muted,
+                                        fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -526,7 +552,10 @@ private fun ListenSharePreview(
         state.lyrics.drop(state.currentLyricIndex).take(2).map(ListenLyric::text)
     }.orEmpty()
     var attached by remember { mutableStateOf<List<String>>(emptyList()) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    me.rerere.rikkahub.ui.components.ui.AppModalSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("分享预览", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -804,7 +833,8 @@ internal fun ListenConnection(
         Button(onClick = { onSave(url, token) }, enabled = !busy && url.isNotBlank() && token.isNotBlank()) { Text("保存并连接") }
         HorizontalDivider()
         val canAuthorize = config.configured && assistantId != null
-        val authorized = config.conversationId == conversationId && config.assistantId == assistantId && assistantId != null
+        val authorized = assistantId != null &&
+            (assistantId in config.authorizedAssistantIds || config.assistantId == assistantId)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .toggleable(authorized, enabled = canAuthorize, role = Role.Switch, onValueChange = onAuthorize)
             .testTag("listen-companion").padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -813,7 +843,7 @@ internal fun ListenConnection(
                 Text(when {
                     !config.configured -> "先保存并连接音乐服务，才能开启。"
                     assistantId == null -> "当前聊天不可用，请从聊天中重新打开一起听。"
-                    else -> "分享正在播放的歌和歌词，允许助手点歌与排队。"
+                    else -> "按助手绑定：无需正在放歌即可开启，切换该助手的其他窗口也无需重开。"
                 }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Switch(checked = authorized, onCheckedChange = null, enabled = canAuthorize)
@@ -848,7 +878,7 @@ internal fun ListenConnection(
 @Composable
 internal fun ListenLyricsPicker(lines: List<ListenLyric>, onDismiss: () -> Unit, onShare: (List<String>) -> Unit) {
     var selected by remember(lines) { mutableStateOf<Set<Int>>(emptySet()) }
-    val full = selected.size >= LYRIC_SHARE_LIMIT
+    val allSelected = lines.isNotEmpty() && selected.size == lines.size
     val colors = MaterialTheme.colorScheme
     AlertDialog(onDismissRequest = onDismiss,
         containerColor = colors.surface.copy(alpha = 1f),
@@ -858,20 +888,37 @@ internal fun ListenLyricsPicker(lines: List<ListenLyric>, onDismiss: () -> Unit,
         title = { Text("选几句，递给对方") },
         text = {
             Column {
-                Text("已选 ${selected.size} / $LYRIC_SHARE_LIMIT", style = MaterialTheme.typography.bodySmall,
-                    color = if (full) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "已选 ${selected.size} 句（不限句数）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected.isNotEmpty()) colors.primary else colors.onSurfaceVariant,
+                    )
+                    if (lines.isNotEmpty()) {
+                        TextButton(
+                            onClick = { selected = if (allSelected) emptySet() else lines.indices.toSet() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(if (allSelected) "清空" else "全选")
+                        }
+                    }
+                }
+                LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 4.dp)) {
                     itemsIndexed(lines) { index, line ->
                         val checked = index in selected
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .toggleable(checked, enabled = checked || !full, role = Role.Checkbox) {
+                            .toggleable(checked, role = Role.Checkbox) {
                                 selected = if (it) selected + index else selected - index
                             }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = checked, onCheckedChange = null, enabled = checked || !full)
+                            Checkbox(checked = checked, onCheckedChange = null)
                             Column(Modifier.padding(start = 8.dp)) {
                                 Text(line.text)
                                 if (line.translation.isNotBlank()) Text(line.translation, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    color = colors.onSurfaceVariant)
                             }
                         }
                     }

@@ -7,4 +7,4 @@ The native 共度「一起读」room adapts the bookshelf, reading progress, sou
 - TXT chapter-heading patterns in `ReadImporter.kt` are adapted from its MIT-licensed implementation.
 - Copyright (c) 2026 reading-nook contributors. The full MIT notice is included in the App at `assets/licenses/reading-nook.txt`.
 
-The Compose room, bounded native EPUB text importer, local atomic storage, chat consent and tool integration are implemented for OrangeChat. No Reading Nook server, four-digit passcode gate, optional DeepSeek calls, source UI assets or remote book storage are included. The existing OrangeChat license continues to apply to the application.
+The Compose room, bounded native EPUB text importer, local atomic storage, chat consent and tool integration are implemented for WatermelonChat. No Reading Nook server, four-digit passcode gate, optional DeepSeek calls, source UI assets or remote book storage are included. The existing WatermelonChat license continues to apply to the application.

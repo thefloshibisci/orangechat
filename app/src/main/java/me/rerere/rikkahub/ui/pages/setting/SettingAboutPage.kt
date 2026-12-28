@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -150,6 +150,8 @@ fun SettingAboutPage() {
                 }
 
                 item {
+                    val versionInteractionSource = remember { MutableInteractionSource() }
+                    val versionIndication = LocalIndication.current
                     CardGroup(
                         modifier = Modifier.padding(horizontal = 8.dp),
                     ) {
@@ -157,8 +159,8 @@ fun SettingAboutPage() {
                             modifier = Modifier.combinedClickable(
                                 onClick = {},
                                 onLongClick = { navController.navigate(Screen.Debug) },
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = LocalIndication.current,
+                                interactionSource = versionInteractionSource,
+                                indication = versionIndication,
                             ),
                             leadingContent = { Icon(HugeIcons.Code, null) },
                             supportingContent = {

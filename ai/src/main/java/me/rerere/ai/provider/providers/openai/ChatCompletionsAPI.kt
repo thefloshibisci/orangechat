@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -437,7 +437,9 @@ class ChatCompletionsAPI(
                         // 阿里云百炼
                         // https://bailian.console.aliyun.com/console?tab=doc#/doc/?type=model&url=https%3A%2F%2Fhelp.aliyun.com%2Fdocument_detail%2F2870973.html&renderType=iframe
                         put("enable_thinking", level.isEnabled)
-                        if (level != ReasoningLevel.AUTO) put("thinking_budget", level.budgetTokens)
+                        if (level.isEnabled && level != ReasoningLevel.AUTO) {
+                            put("thinking_budget", level.budgetTokens)
+                        }
                     }
 
                     "ark.cn-beijing.volces.com" -> {
@@ -509,7 +511,7 @@ class ChatCompletionsAPI(
                             put("type", if (!level.isEnabled) "disabled" else "enabled")
                         })
                         if (level.isEnabled && level != ReasoningLevel.AUTO) {
-                            put("reasoning_effort", level.effort)
+                            put("reasoning_effort", if (level == ReasoningLevel.XHIGH) "high" else level.effort)
                         }
                     }
 
@@ -531,10 +533,8 @@ class ChatCompletionsAPI(
                     }
 
                     else -> {
-                        // OpenAI 官方
-                        // 文档中，completions API 只支持 "low", "medium", "high"
-                        if (level != ReasoningLevel.AUTO) {
-                            put("reasoning_effort", if (level.effort == "none") "low" else level.effort)
+                        chatCompletionsReasoningEffort(params.model.modelId, level)?.let {
+                            put("reasoning_effort", it)
                         }
                     }
                 }
@@ -1029,5 +1029,30 @@ class ChatCompletionsAPI(
         // body 末尾可能没有空行收尾
         flush()
         return events
+    }
+}
+
+private val CHAT_NONE_EFFORT_REGEX = Regex("gpt-5\\.[1-9]|gpt-[6-9]|gemini")
+private val CHAT_GPT5_BARE_REGEX = Regex("gpt-5(?![.\\d]|-chat)")
+private val CHAT_XHIGH_EFFORT_REGEX = Regex("gpt-5\\.[2-9]|gpt-[6-9]|codex")
+
+internal fun chatCompletionsReasoningEffort(modelId: String, level: ReasoningLevel): String? {
+    return when (level) {
+        ReasoningLevel.AUTO -> null
+        ReasoningLevel.LOW -> "low"
+        ReasoningLevel.MEDIUM -> "medium"
+        ReasoningLevel.HIGH -> "high"
+        ReasoningLevel.OFF -> {
+            val id = modelId.lowercase()
+            when {
+                CHAT_NONE_EFFORT_REGEX.containsMatchIn(id) -> "none"
+                CHAT_GPT5_BARE_REGEX.containsMatchIn(id) -> "minimal"
+                else -> "low"
+            }
+        }
+        ReasoningLevel.XHIGH -> {
+            val id = modelId.lowercase()
+            if (CHAT_XHIGH_EFFORT_REGEX.containsMatchIn(id)) "xhigh" else "high"
+        }
     }
 }

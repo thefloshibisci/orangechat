@@ -1,0 +1,12 @@
+{
+  "format": "watermelonchat-theme",
+  "schemaVersion": 2,
+  "id": "com.example.minimal",
+  "name": "Minimal",
+  "version": "1.0.0",
+  "author": "深屿",
+  "description": "最小示例：仅演示配色、气泡与背景；正式发布前请完善 preview、资源、完整 token 与真机验收。",
+  "license": "Theme configuration: MIT.",
+  "compatibility": { "minAppVersion": "2.2.0", "maxAppVersion": "2.99.99" },
+  "resources": []
+}

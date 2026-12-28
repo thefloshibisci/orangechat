@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  * Extra-info controls adapted from yaselli/orangechat 47c12fe8.
@@ -42,7 +42,8 @@ import androidx.lifecycle.Lifecycle
 import me.rerere.rikkahub.data.ai.transformers.ExtraInfoDiagnostics
 import me.rerere.rikkahub.data.service.hasNotificationListenerAccess
 import me.rerere.rikkahub.data.ai.tools.local.NotificationListenerHandle
-import me.rerere.rikkahub.service.RikkaAccessibilityService
+import me.rerere.rikkahub.data.ai.tools.local.AccessibilityServiceHandle
+import me.rerere.rikkahub.data.ai.tools.local.AccessibilityStatus
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupScope
@@ -76,7 +77,7 @@ internal fun ExtraInjectionSettingsContent(
     val context = LocalContext.current
     var permissionRevision by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionRevision++ }
-    val accessibilityReady = remember(permissionRevision) { RikkaAccessibilityService.instance != null }
+    val accessibility = rememberAccessibilityStatus()
     val notificationReady = remember(permissionRevision) { hasNotificationListenerAccess(context) }
     val notificationConnected = remember(permissionRevision) { NotificationListenerHandle.isBound() }
     val diagnostics by ExtraInfoDiagnostics.latest.collectAsStateWithLifecycle()
@@ -152,12 +153,7 @@ internal fun ExtraInjectionSettingsContent(
             }
             item {
                 CardGroup(modifier = Modifier.padding(horizontal = 8.dp), title = { Text("应用与通知") }, items = buildCardGroupItems {
-                    item(
-                        headlineContent = { Text(if (accessibilityReady) "当前版本无障碍服务已连接" else "当前版本无障碍服务未连接") },
-                        trailingContent = { TextButton(onClick = {
-                            context.startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
-                        }) { Text("授权设置") } },
-                    )
+                    accessibilityRow(accessibility)
                     item(
                         headlineContent = { Text(when {
                             !notificationReady -> "当前版本未获通知访问权限"
@@ -176,9 +172,10 @@ internal fun ExtraInjectionSettingsContent(
                         "需使用情况访问权限；最多 3 个应用。") { value ->
                         updateSystemToolsSetting { it.copy(recentAppUsageContextInjectionEnabled = value) }
                     }
-                    injectionToggle("当前屏幕文字", option.screenTextContextInjectionEnabled, enabled,
+                    injectionToggle("当前屏幕文字", option.screenTextContextInjectionEnabled,
+                        enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) "当前系统不支持屏幕 OCR，需要 Android 11 或更高版本。"
-                        else "需无障碍服务；本地 OCR 失败时尝试读取同一窗口的可见界面文字，最多 4000 字。文字会发送给聊天模型，不在后台截屏。") { value ->
+                        else "需无障碍服务；本地 OCR 失败或未识别到文字时尝试读取同一窗口的可见界面文字，最多 4000 字。文字会发送给聊天模型，不在后台截屏。") { value ->
                         updateSystemToolsSetting { it.copy(screenTextContextInjectionEnabled = value) }
                     }
                     injectionToggle("最近通知", option.notificationsContextInjectionEnabled, enabled,
@@ -264,4 +261,25 @@ private fun InjectionSlider(
             enabled = enabled,
         )
     }
+}
+
+@Composable
+internal fun rememberAccessibilityStatus(): AccessibilityStatus {
+    val context = LocalContext.current
+    val flow = remember(context) { AccessibilityServiceHandle.observe(context) }
+    return flow.collectAsStateWithLifecycle(
+        initialValue = remember(context) { AccessibilityServiceHandle.status(context) },
+        minActiveState = Lifecycle.State.RESUMED,
+    ).value
+}
+
+internal fun CardGroupScope.accessibilityRow(status: AccessibilityStatus) {
+    item(
+        headlineContent = { Text(status.label) },
+        supportingContent = { Text(status.hint) },
+        trailingContent = {
+            val context = LocalContext.current
+            TextButton(onClick = { AccessibilityServiceHandle.openSettings(context) }) { Text("去设置") }
+        },
+    )
 }

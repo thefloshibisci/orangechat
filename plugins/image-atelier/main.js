@@ -413,7 +413,7 @@ var NAI = (function() {
   }
   // Vibe encoding has its own journal and opaque asset store, separate from generation jobs.
   function prepared(id, purpose) {
-    if (typeof imageAssets !== 'object' || typeof imageAssets.prepare !== 'function') stop('参考功能需要0.3.7配套宿主，请先更新橘瓣');
+    if (typeof imageAssets !== 'object' || typeof imageAssets.prepare !== 'function') stop('参考功能需要0.3.7配套宿主，请先更新西瓜瓣');
     return imageAssets.prepare(id, purpose);
   }
   function encodingIdentity(ref, model) {
@@ -524,6 +524,6 @@ exports.nai_result = guarded(function(p) { return NAI.result(p.id); });
 exports.nai_draw = guarded(function(p) { return NAI.draw(p); });
 
 exports.nai_upscale = guarded(function(p) { return NAI.upscale(p); });
-exports.nai_chat_image = guarded(function() { return {success:false,error:'聊天附件导入需要配套橘瓣宿主补丁；当前宿主未提供此能力。'}; });
+exports.nai_chat_image = guarded(function() { return {success:false,error:'聊天附件导入需要配套西瓜瓣宿主补丁；当前宿主未提供此能力。'}; });
 exports.nai_vibe_encode = guarded(function(p) { return NAI.encodeVibe(p); });
 exports.nai_vibe_result = guarded(function(p) { return NAI.encodingResult(p.id); });

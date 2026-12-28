@@ -55,7 +55,7 @@ class LocalMomentsPublishTest {
             .edit().clear().commit()
         val capabilities = setOf("localdata.read", "localdata.write", "localdata.publish")
         val manifest = PluginManifest(id = pluginId, name = "朋友圈", description = "", version = "1.0.0",
-            author = "OrangeChat", icon = "", entry = "main.js", permissions = capabilities.toList())
+            author = "WatermelonChat", icon = "", entry = "main.js", permissions = capabilities.toList())
         val plugin = PluginInfo(manifest, app.filesDir, isEnabled = true)
         val grants = app.getSharedPreferences(LocalMomentsTools.HOST_GRANT_PREFERENCES, Context.MODE_PRIVATE)
         grants.edit().putStringSet(pluginId, capabilities).commit()

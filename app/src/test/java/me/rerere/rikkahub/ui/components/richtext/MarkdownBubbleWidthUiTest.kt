@@ -64,6 +64,25 @@ class MarkdownBubbleWidthUiTest {
     }
 
     @Test
+    fun `linked paragraph mixing text and image preserves text link click`() {
+        var openedUri: String? = null
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) { openedUri = uri }
+        }
+        val source = "[查看图集 ![小狗](file:///dog.png)](https://example.invalid/gallery)"
+        compose.setContent {
+            CompositionLocalProvider(LocalSettings provides Settings(), LocalUriHandler provides uriHandler) {
+                MaterialTheme { MarkdownBlock(content = source) }
+            }
+        }
+        compose.waitUntil(10000) {
+            compose.onAllNodes(hasContentDescription("小狗")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("查看图集 ", substring = true).assertIsDisplayed().performClick()
+        assertEquals("https://example.invalid/gallery", openedUri)
+    }
+
+    @Test
     fun `chat renders images in table headers and cells`() {
         compose.setContent {
             CompositionLocalProvider(LocalSettings provides Settings()) {

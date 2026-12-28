@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -97,12 +97,13 @@ object AppLockGuard {
         Toast.makeText(appContext, "暂时无法打开，请尝试另一个返回按钮", Toast.LENGTH_LONG).show()
     }.getOrDefault(false)
 
-    // A full-screen overlay owns focus, so inspect the application window underneath it.
-    // Neither requesting HOME nor seeing our own overlay event proves the target is gone.
+    internal val needsForeground: Boolean get() = listening
+
+    // For callers outside the service event path, obtain a single fresh snapshot.
     fun onWindowsChanged() {
         if (!listening) return
         val pkg = RikkaAccessibilityService.instance?.currentApplicationPackage(beneathOverlay = true) ?: return
-        onForegroundChange(pkg)
+        onForegroundChange(pkg, pkg)
     }
 
     fun onServiceDisconnected() {
@@ -117,7 +118,10 @@ object AppLockGuard {
 
     // Called directly on the accessibility main thread, before workflow de-duplication.
     // A second attempt to open the same package must still be intercepted.
-    fun onForegroundChange(eventPackage: String?) {
+    fun onForegroundChange(
+        eventPackage: String?,
+        foreground: String? = RikkaAccessibilityService.instance?.currentApplicationPackage(beneathOverlay = true),
+    ) {
         if (eventPackage.isNullOrBlank()) return
         if (!::appContext.isInitialized) return
         if (!listening) return
@@ -126,7 +130,6 @@ object AppLockGuard {
         val service = RikkaAccessibilityService.instance ?: return
         // Window events can arrive after a switch. Prefer the actual application
         // beneath our overlay; when unavailable keep the conservative event path.
-        val foreground = service.currentApplicationPackage(beneathOverlay = true)
         val pkg = foreground ?: eventPackage
         if (pkg == appContext.packageName) {
             if (overlay != null && foreground == pkg) dismissOverlay()
@@ -138,7 +141,8 @@ object AppLockGuard {
             return
         }
         overlay?.let {
-            it.retarget(pkg, AppLockStore.unlockToken(appContext, pkg))
+            val token = AppLockStore.unlockToken(appContext, pkg)
+            if (it.targetPackage != pkg || it.target.unlockToken != token) it.retarget(pkg, token)
             return
         }
         val now = SystemClock.elapsedRealtime()
@@ -177,7 +181,7 @@ object AppLockGuard {
         if (window == null || overlay !== window || window.target != target) return
         val foreground = RikkaAccessibilityService.instance?.currentApplicationPackage(beneathOverlay = true)
         if (foreground != null && foreground != target.packageName) {
-            onForegroundChange(foreground)
+            onForegroundChange(foreground, foreground)
             return
         }
         if (!grantGraceUnlock(target.packageName, target.unlockToken)) {

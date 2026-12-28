@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -37,7 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import me.rerere.rikkahub.ui.theme.LargeFlexibleTopAppBar
@@ -64,6 +64,7 @@ import me.rerere.rikkahub.data.db.fts.MessageSearchResult
 import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
 import me.rerere.rikkahub.ui.context.LocalDisplaySettings
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.materialGlassSurface
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.pages.setting.settingsScaffoldContainerColor
 import me.rerere.rikkahub.ui.theme.CustomColors
@@ -150,7 +151,7 @@ fun SearchPage(vm: SearchVM = koinViewModel()) {
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .focusRequester(focusRequester)
                     .clip(searchFieldShape)
-                    .searchContainerMaterial(materialMode, searchFieldShape),
+                    .materialGlassSurface(shape = searchFieldShape, materialMode = materialMode),
                 placeholder = { Text(stringResource(R.string.search_page_placeholder)) },
                 colors = OutlinedTextFieldDefaults.colors(
                     // 保留原始容器色 RGB（surface），仅将背景 alpha 设为 interfaceSurfaceOpacity
@@ -294,7 +295,7 @@ private fun SearchResultItem(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .searchContainerMaterial(materialMode, shape)
+                .materialGlassSurface(shape = shape, materialMode = materialMode)
         )
         Surface(
             onClick = onClick,
@@ -322,75 +323,6 @@ private fun SearchResultItem(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
-    }
-}
-
-/**
- * 搜索容器统一材质模板（FLAT / TRANSLUCENT / GLASS）。
- *
- * - 底板透明度由调用方通过容器颜色 alpha 设置（interfaceSurfaceOpacity），本函数不参与。
- * - FLAT：不附加任何层。
- * - TRANSLUCENT：仅 1dp 主题色描边（onSurface 0.18），无内部渐变。
- * - GLASS：白色内部渐变（0.18 → 0.08 → Transparent）+ 从左到右衰减的 1dp 渐变描边
- *   （0.55 → 0.20 → Transparent），描边受原 shape 裁剪。
- */
-@Composable
-private fun Modifier.searchContainerMaterial(
-    materialMode: DisplayMaterialMode,
-    shape: Shape,
-): Modifier {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    return when (materialMode) {
-        DisplayMaterialMode.FLAT,
-        DisplayMaterialMode.FOLLOW_THEME -> this
-
-        DisplayMaterialMode.TRANSLUCENT -> this.drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val path = (outline as? Outline.Generic)?.path
-            val borderBrush = Brush.linearGradient(
-                listOf(
-                    onSurface.copy(alpha = 0.18f),
-                    onSurface.copy(alpha = 0.18f),
-                    onSurface.copy(alpha = 0.18f),
-                ),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
-            onDrawBehind {
-                if (path != null) {
-                    drawPath(path, brush = borderBrush, style = Stroke(width = 1.dp.toPx()))
-                }
-            }
-        }
-
-        DisplayMaterialMode.GLASS -> this.drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val path = (outline as? Outline.Generic)?.path
-            val glassFillBrush = Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.18f),
-                    Color.White.copy(alpha = 0.08f),
-                    Color.Transparent,
-                ),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
-            val glassBorderBrush = Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.55f),
-                    Color.White.copy(alpha = 0.20f),
-                    Color.Transparent,
-                ),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            )
-            onDrawBehind {
-                drawRect(brush = glassFillBrush)
-                if (path != null) {
-                    drawPath(path, brush = glassBorderBrush, style = Stroke(width = 1.dp.toPx()))
-                }
             }
         }
     }

@@ -13,17 +13,60 @@ import me.rerere.ai.util.GifContactSheet
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.plugin.data.PluginDataStore
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 
 /** Resolves only the calling plugin's chunked image assets. Never accepts paths or remote URLs. */
-class PluginImageResults internal constructor(private val context: Context, private val imagesDir: () -> File) {
-    constructor(context: Context, filesManager: FilesManager) : this(context, { filesManager.getImagesDir() })
-    suspend fun convert(pluginId: String, result: JsonElement): List<UIMessagePart> = withContext(Dispatchers.IO) {
-        val root = result as? JsonObject ?: return@withContext listOf(UIMessagePart.Text(result.toString()))
-        val descriptor = root["_orange_image"] ?: return@withContext listOf(UIMessagePart.Text(result.toString()))
+class PluginImageResults internal constructor(
+    private val context: Context,
+    private val imagesDir: () -> File,
+    private val onImageProduced: (suspend (ConvertedImage) -> Unit)?,
+) {
+    internal constructor(context: Context, imagesDir: () -> File) : this(context, imagesDir, null)
+    data class ConvertedImage(
+        val pluginId: String,
+        val assetKey: String,
+        val file: File,
+        val uri: String,
+        val mime: String,
+        val width: Int,
+        val height: Int,
+        val byteSize: Long,
+        val sha256: String,
+        val toolName: String = "",
+    )
+
+    data class ConversionOutcome(
+        val parts: List<UIMessagePart>,
+        val images: List<ConvertedImage>,
+    )
+
+    constructor(
+        context: Context,
+        filesManager: FilesManager,
+        onImageProduced: (suspend (ConvertedImage) -> Unit)? = null,
+    ) : this(context, { filesManager.getImagesDir() }, onImageProduced)
+
+    suspend fun convert(pluginId: String, result: JsonElement, toolName: String = ""): List<UIMessagePart> =
+        convertDetailed(pluginId, result, toolName).parts
+
+    suspend fun convertDetailed(
+        pluginId: String,
+        result: JsonElement,
+        toolName: String = "",
+    ): ConversionOutcome = withContext(Dispatchers.IO) {
+        val root = result as? JsonObject ?: return@withContext ConversionOutcome(
+            parts = listOf(UIMessagePart.Text(result.toString())),
+            images = emptyList(),
+        )
+        val descriptor = root["_orange_image"] ?: return@withContext ConversionOutcome(
+            parts = listOf(UIMessagePart.Text(result.toString())),
+            images = emptyList(),
+        )
         val clean = root.toMutableMap().apply { remove("_orange_image") }
         val store = PluginDataStore(context, pluginId)
         var output: File? = null
+        var produced: ConvertedImage? = null
         val image = try {
             val spec = descriptor as? JsonObject ?: error("Invalid image descriptor")
             require((spec["version"] as? JsonPrimitive)?.intOrNull == 1)
@@ -54,6 +97,9 @@ class PluginImageResults internal constructor(private val context: Context, priv
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             require(bounds.outWidth in 1..8192 && bounds.outHeight in 1..8192)
             require(bounds.outWidth.toLong() * bounds.outHeight <= 16777216)
+            var finalMime = bounds.outMimeType
+            var finalWidth = bounds.outWidth
+            var finalHeight = bounds.outHeight
             val extension = when (bounds.outMimeType) {
                 "image/png" -> "png"
                 "image/jpeg" -> "jpg"
@@ -62,6 +108,13 @@ class PluginImageResults internal constructor(private val context: Context, priv
                     // Models only see one still; send sampled frames as a single PNG sheet.
                     val sheet = GifContactSheet.render(bytes)
                     bytes = sheet.png
+                    val sheetBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sheetBounds)
+                    finalMime = "image/png"
+                    if (sheetBounds.outWidth > 0 && sheetBounds.outHeight > 0) {
+                        finalWidth = sheetBounds.outWidth
+                        finalHeight = sheetBounds.outHeight
+                    }
                     clean["image_frames_note"] = JsonPrimitive(
                         if (sheet.frames > 1) {
                             "Animated GIF (${sheet.durationMs} ms). The attached image shows ${sheet.frames} " +
@@ -77,22 +130,52 @@ class PluginImageResults internal constructor(private val context: Context, priv
             val file = File(imagesDir(), "plugin_${UUID.randomUUID()}.$extension")
             output = file
             file.writeBytes(bytes)
+            val sha256 = MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            val uri = file.toUri().toString()
+            produced = ConvertedImage(
+                pluginId = pluginId,
+                assetKey = key,
+                file = file,
+                uri = uri,
+                mime = finalMime ?: "image/png",
+                width = finalWidth,
+                height = finalHeight,
+                byteSize = bytes.size.toLong(),
+                sha256 = sha256,
+                toolName = toolName,
+            )
             store.setData("orange.image.attached.$key", "true")
             clean["image_attached"] = JsonPrimitive(true)
-            UIMessagePart.Image(file.toUri().toString())
+            UIMessagePart.Image(uri)
         } catch (e: CancellationException) {
             output?.delete()
             throw e
         } catch (e: Exception) {
             output?.delete()
+            produced = null
             clean.remove("image_frames_note")
             clean["image_attached"] = JsonPrimitive(false)
             clean["image_attachment_error"] = JsonPrimitive("Image attachment could not be loaded; the generation result is unchanged. Retrieve the existing asset; do not generate again.")
             null
         }
-        buildList {
-            add(UIMessagePart.Text(JsonObject(clean).toString()))
-            if (image != null) add(image)
+        produced?.let { converted ->
+            // Provenance registration must never turn a paid generation success into an error.
+            try {
+                onImageProduced?.invoke(converted)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep paid generation result intact when optional provenance tracking fails.
+            }
         }
+        ConversionOutcome(
+            parts = buildList {
+                add(UIMessagePart.Text(JsonObject(clean).toString()))
+                if (image != null) add(image)
+            },
+            images = listOfNotNull(produced),
+        )
     }
 }

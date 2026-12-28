@@ -188,6 +188,8 @@ class EverydayChatUiTest {
             }
         }
         compose.onNodeWithText("第二段").performTouchInput { longClick() }
+        compose.onNodeWithTag("segment_long_press_sheet").assertIsDisplayed()
+        compose.onNodeWithText("引用").performClick()
         compose.runOnIdle { assertEquals("第二段", quoted.substringAfter("\n")); assertTrue(quoted.startsWith("**")); assertFalse(edited) }
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.copy)).assertDoesNotExist()
         compose.onNodeWithText("第一段").performTouchInput { doubleClick() }
@@ -224,14 +226,30 @@ class EverydayChatUiTest {
         try {
             state.setContents(listOf(UIMessagePart.Text("我的草稿"), image))
             assertTrue(state.quoteText("第一行\n第二行"))
-            assertEquals("> 第一行\n> 第二行\n\n我的草稿", state.textContent.text.toString())
+            assertEquals("我的草稿", state.textContent.text.toString())
+            assertEquals("第一行\n第二行", state.quotedReply?.text)
             assertEquals(listOf(image), state.messageContent)
             val before = state.getContents()
+            assertEquals("> 第一行\n> 第二行\n\n我的草稿", before.filterIsInstance<UIMessagePart.Text>().first().text)
             state.editingMessage = kotlin.uuid.Uuid.random()
             assertFalse(state.quoteText("不可覆盖编辑"))
-            assertEquals(before.filterIsInstance<UIMessagePart.Text>().last().text, state.textContent.text.toString())
+            assertEquals("我的草稿", state.textContent.text.toString())
             assertEquals(listOf(image), state.messageContent)
+            state.editingMessage = null
+            state.clearQuote()
+            assertEquals(null, state.quotedReply)
+            assertEquals("我的草稿", state.getContents().filterIsInstance<UIMessagePart.Text>().first().text)
         } finally { state.releaseDraft() }
+    }
+
+    @Test fun reactionPresetsSortByUsageFrequencyWhilePreservingTies() {
+        val sorted = me.rerere.rikkahub.data.interaction.effectiveChatReactionPresets(
+            customPresets = listOf("(自定义)"),
+            usageCounts = mapOf("(≧◡≦)" to 5, "(自定义)" to 10, "→_→" to 2),
+        )
+        assertEquals("(自定义)", sorted[0])
+        assertEquals("(≧◡≦)", sorted[1])
+        assertEquals("→_→", sorted[2])
     }
 
     @Test fun quoteCardStaysInReplyBubbleAndTimeSitsBelowOnBothSides() {

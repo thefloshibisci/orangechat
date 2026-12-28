@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.sync
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.plugin.localdata.LocalDataValidation
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -103,6 +104,10 @@ internal suspend fun stageBackupArchive(
                             val destination = when {
                                 restoreDatabase && name in listOf("rikka_hub.db", "rikka_hub-wal", "rikka_hub-shm") ->
                                     "$databaseDirectory/${if (name == "rikka_hub.db") "rikka_hub" else name}"
+                                restoreFiles && name.startsWith("${FileFolders.IMAGE_HUB}/") &&
+                                    '/' !in name.substringAfter('/') && !name.endsWith(".tmp") -> "files/$name"
+                                restoreFiles && name.startsWith("${FileFolders.PERSONA_REFS}/") &&
+                                    '/' !in name.substringAfter('/') && !name.endsWith(".tmp") -> "files/$name"
                                 restoreFiles && (name.startsWith("upload/") || name.startsWith("skills/")) ->
                                     "files/$name"
                                 restoreFiles && includePlugins && name.startsWith("plugins/") -> "files/$name"

@@ -172,4 +172,20 @@ class GongduToolResultTest {
         assertTrue(historyMediaTransformers.contains(GongduToolResultTransformer))
         assertTrue(text(tools.last().output).contains("note-0"))
     }
+
+    @Test fun historyTransformerCompactsLegacy8HexPrefixedGongduTools() = runBlocking {
+        val legacyPrefix = ToolNaming.mcpToolPrefixes(server).last()
+        val raw = listing()
+        val legacyTool = UIMessagePart.Tool(
+            "call-legacy",
+            "${legacyPrefix}list_feeds",
+            "{}",
+            listOf(UIMessagePart.Text(raw)),
+        )
+        val stored = listOf(UIMessage(role = MessageRole.ASSISTANT, parts = listOf(legacyTool)))
+        val transformed = GongduToolResultTransformer.transform(context(), stored)
+        val adapted = transformed.single().parts.single() as UIMessagePart.Tool
+        assertTrue(text(adapted.output).length < raw.length / 10)
+        assertTrue(text(adapted.output).contains("note-0"))
+    }
 }

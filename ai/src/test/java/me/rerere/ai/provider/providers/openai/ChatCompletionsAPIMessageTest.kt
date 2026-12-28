@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.MessageRole
+import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.CustomBody
@@ -52,6 +53,27 @@ class ChatCompletionsAPIMessageTest {
             val request = invokeBuildRequest(params.copy(customBody = listOf(CustomBody("web_search_options", options))))
             assertEquals(options, request["web_search_options"])
         }
+    }
+
+    @Test
+    fun `reasoning effort clamps per endpoint and model generation`() {
+        val openaiGpt52 = Model(modelId = "gpt-5.2", abilities = listOf(ModelAbility.REASONING))
+        val openaiGpt5 = Model(modelId = "gpt-5", abilities = listOf(ModelAbility.REASONING))
+        val openaiO3 = Model(modelId = "o3-mini", abilities = listOf(ModelAbility.REASONING))
+
+        assertEquals("none", invokeBuildRequest(TextGenerationParams(openaiGpt52, reasoningLevel = ReasoningLevel.OFF))["reasoning_effort"]!!.jsonPrimitive.content)
+        assertEquals("xhigh", invokeBuildRequest(TextGenerationParams(openaiGpt52, reasoningLevel = ReasoningLevel.XHIGH))["reasoning_effort"]!!.jsonPrimitive.content)
+        assertEquals("minimal", invokeBuildRequest(TextGenerationParams(openaiGpt5, reasoningLevel = ReasoningLevel.OFF))["reasoning_effort"]!!.jsonPrimitive.content)
+        assertEquals("low", invokeBuildRequest(TextGenerationParams(openaiO3, reasoningLevel = ReasoningLevel.OFF))["reasoning_effort"]!!.jsonPrimitive.content)
+        assertEquals("high", invokeBuildRequest(TextGenerationParams(openaiO3, reasoningLevel = ReasoningLevel.XHIGH))["reasoning_effort"]!!.jsonPrimitive.content)
+
+        val dashScope = ProviderSetting.OpenAI(baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1")
+        val dashOff = invokeBuildRequest(TextGenerationParams(Model(modelId = "qwen3.5", abilities = listOf(ModelAbility.REASONING)), reasoningLevel = ReasoningLevel.OFF), dashScope)
+        assertTrue("thinking_budget" !in dashOff)
+
+        val deepseek = ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1")
+        val dsXhigh = invokeBuildRequest(TextGenerationParams(Model(modelId = "deepseek-reasoner", abilities = listOf(ModelAbility.REASONING)), reasoningLevel = ReasoningLevel.XHIGH), deepseek)
+        assertEquals("high", dsXhigh["reasoning_effort"]!!.jsonPrimitive.content)
     }
 
     @Test

@@ -130,7 +130,7 @@ internal fun readChatArchive(input: InputStream, directory: File): ChatHistoryAr
             }
         }
     }
-    require("chats.json" in names) { "请选择橘瓣的聊天记录专项备份" }
+    require("chats.json" in names) { "请选择西瓜瓣的聊天记录专项备份" }
     val archive = JsonInstant.decodeFromString<ChatHistoryArchive>(File(directory, "chats.json").readText())
     require(archive.format == "orangechat-chat-history" && archive.version == 1) { "不支持的聊天备份版本" }
     validateChatHistory(archive.conversations)

@@ -1,0 +1,52 @@
+{
+  "format": "watermelonchat-theme",
+  "schemaVersion": 2,
+  "id": "com.watermelonchat.template.sunset",
+  "name": "落日橘光（无字体模板）",
+  "version": "1.0.0",
+  "author": "深屿",
+  "description": "官方落日橘光风格的完整 token 模板（无字体）：发布前请把 id、name、author、version 改成你自己的主题，并替换预览/背景等素材。",
+  "license": "Theme artwork & config: MIT (WatermelonChat template). No bundled fonts; add fonts only if you have redistribution rights.",
+  "preview": "preview.png",
+  "compatibility": {
+    "minAppVersion": "2.2.0",
+    "maxAppVersion": "2.99.99"
+  },
+  "resources": [
+    {
+      "path": "preview.png",
+      "type": "image",
+      "role": "preview",
+      "bytes": 100333,
+      "sha256": "3ffc4aa82f00f86e186874796ac258cee7b115e7ce5aa2f111d5be7010b6950b"
+    },
+    {
+      "path": "backgrounds/sunset-light.jpg",
+      "type": "image",
+      "role": "chatBackground.light",
+      "bytes": 22520,
+      "sha256": "d27e2dfb7b0ad8b63d74bc26369e9995ed57094affa3d2a17ab2f3ad55dcc9f1"
+    },
+    {
+      "path": "backgrounds/sunset-dark.jpg",
+      "type": "image",
+      "role": "chatBackground.dark",
+      "bytes": 25868,
+      "sha256": "1f53ea2253b22d04e7ed080144b3d09f9559c583b2309beb7e17bea63638f9d5"
+    },
+    {
+      "path": "illustrations/empty-state.png",
+      "type": "image",
+      "role": "illustration.emptyState",
+      "bytes": 3535,
+      "sha256": "fc9a60a2ab32a2d5bbb0460e11bb58db98b2a89d69cc36cf95d813bb865e8b26"
+    },
+    {
+      "path": "illustrations/loading.gif",
+      "type": "image",
+      "role": "illustration.loading",
+      "bytes": 11884,
+      "sha256": "c4a976b8a46b9701e4a10af9287efc1ce9dd0618d01b6fae89947719e5ab9197"
+    }
+  ]
+}

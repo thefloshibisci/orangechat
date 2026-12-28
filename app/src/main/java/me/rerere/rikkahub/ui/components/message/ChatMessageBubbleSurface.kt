@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -173,6 +176,12 @@ internal fun BubbleSurface(
     enableLiveBubbleBlur: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onDoubleClick: (() -> Unit)? = null,
+    // OrangeChatTheme v2 气泡 token（未启用主题包 / 用户显式覆盖时为 null/0，保持原有观感）
+    themeBorderColor: Color? = null,
+    themeBorderWidth: Dp = 0.dp,
+    themeShadowColor: Color? = null,
+    themeShadowElevation: Dp = 0.dp,
+    themeTextColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val materialMode = LocalMaterialMode.current
@@ -388,13 +397,40 @@ internal fun BubbleSurface(
         else -> Modifier
     }
     val hasImage = imagePath.isNotBlank() && File(imagePath).exists()
+    // OrangeChatTheme v2 气泡 token（null/0 = 未启用，保持原有材质效果）。
+    val themedBorderStroke = if (themeBorderColor != null && themeBorderWidth > 0.dp) {
+        BorderStroke(themeBorderWidth, themeBorderColor)
+    } else null
+    val themedShadowModifier = if (themeShadowElevation > 0.dp) {
+        Modifier.shadow(
+            elevation = themeShadowElevation,
+            shape = shape,
+            clip = false,
+            ambientColor = themeShadowColor ?: Color.Black,
+            spotColor = themeShadowColor ?: Color.Black,
+        )
+    } else Modifier
+    val themedTextProvider: @Composable () -> Unit = {
+        if (themeTextColor != null) {
+            CompositionLocalProvider(LocalContentColor provides themeTextColor) { content() }
+        } else {
+            content()
+        }
+    }
     if (materialMode == DisplayMaterialMode.GLASS) {
         Box(
             modifier = Modifier
+                .then(themedShadowModifier)
                 .animateContentSize()
                 .clip(shape)
                 .then(clickModifier)
-                .border(1.dp, glassBorderColor, shape),
+                .then(
+                    if (themedBorderStroke != null) {
+                        Modifier.border(themedBorderStroke, shape)
+                    } else {
+                        Modifier.border(1.dp, glassBorderColor, shape)
+                    },
+                ),
         ) {
             if (finalLiveBubbleBlurEnabled) {
                 // 背景图片片段层：仅模糊此子层，文字等前景内容保持清晰。
@@ -450,19 +486,20 @@ internal fun BubbleSurface(
                         .then(liveBubbleEdgeHighlightModifier),
                 )
             }
-            Column(modifier = Modifier.padding(8.dp)) { content() }
+            Column(modifier = Modifier.padding(8.dp)) { themedTextProvider() }
         }
     } else if (hasImage) {
         Box(
             modifier = Modifier
+                .then(themedShadowModifier)
                 .animateContentSize()
                 .clip(shape)
                 .then(clickModifier)
                 .then(
-                    if (materialMode == DisplayMaterialMode.TRANSLUCENT) {
-                        Modifier.border(1.dp, translucentBorderColor, shape)
-                    } else {
-                        Modifier
+                    when {
+                        themedBorderStroke != null -> Modifier.border(themedBorderStroke, shape)
+                        materialMode == DisplayMaterialMode.TRANSLUCENT -> Modifier.border(1.dp, translucentBorderColor, shape)
+                        else -> Modifier
                     },
                 ),
         ) {
@@ -479,14 +516,15 @@ internal fun BubbleSurface(
                         .background(color.copy(alpha = effectiveAlpha)),
                 )
             }
-            Column(modifier = Modifier.padding(8.dp)) { content() }
+            Column(modifier = Modifier.padding(8.dp)) { themedTextProvider() }
         }
     } else {
         Surface(
-            modifier = Modifier.animateContentSize().then(clickModifier),
+            modifier = Modifier.then(themedShadowModifier).animateContentSize().then(clickModifier),
             shape = shape,
             color = color.copy(alpha = effectiveAlpha),
-            border = if (materialMode == DisplayMaterialMode.TRANSLUCENT) {
+            contentColor = themeTextColor ?: androidx.compose.material3.contentColorFor(color),
+            border = themedBorderStroke ?: if (materialMode == DisplayMaterialMode.TRANSLUCENT) {
                 BorderStroke(1.dp, translucentBorderColor)
             } else {
                 null

@@ -1,11 +1,12 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
 
 package me.rerere.rikkahub.ui.pages.setting
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,9 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import me.rerere.rikkahub.ui.theme.LargeFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
-import me.rerere.rikkahub.ui.components.ui.CommitSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -34,7 +33,13 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.CommitSlider
+import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
+import me.rerere.rikkahub.ui.components.ui.permission.PermissionNotification
+import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
+import me.rerere.rikkahub.ui.hooks.rememberSharedPreferenceBoolean
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.theme.LargeFlexibleTopAppBar
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 
@@ -42,6 +47,10 @@ import org.koin.androidx.compose.koinViewModel
 fun SettingDisplayCodeInteractionPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var displaySetting by remember(settings.displaySetting) { mutableStateOf(settings.displaySetting) }
+    var createNewConversationOnStart by rememberSharedPreferenceBoolean(
+        "create_new_conversation_on_start",
+        true,
+    )
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -49,184 +58,112 @@ fun SettingDisplayCodeInteractionPage(vm: SettingVM = koinViewModel()) {
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val permissionState = rememberPermissionState(
+        permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setOf(PermissionNotification)
+        } else {
+            emptySet()
+        },
+    )
+    PermissionManager(permissionState = permissionState)
 
     Scaffold(
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("代码与交互") },
+                title = { Text("交互与通用") },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors
+                colors = CustomColors.topBarColors,
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = settingsScaffoldContainerColor(CustomColors.topBarColors.containerColor)
+        containerColor = settingsScaffoldContainerColor(CustomColors.topBarColors.containerColor),
     ) { contentPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding + PaddingValues(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 代码显示设置
-            item {
+            item("interaction") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_code_display_settings)) },
-                ) {
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.codeBlockAutoWrap,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(codeBlockAutoWrap = it))
-                                }
-                            )
-                        },
-                    )
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.codeBlockAutoCollapse,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(codeBlockAutoCollapse = it))
-                                }
-                            )
-                        },
-                    )
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.showLineNumbers,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(showLineNumbers = it))
-                                }
-                            )
-                        },
-                    )
-                }
-            }
-
-            // 交互与通知设置
-            item {
-                CardGroup(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    title = { Text(stringResource(R.string.setting_page_interaction_notification_settings)) },
+                    title = { Text("对话交互") },
                 ) {
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_send_on_enter_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_send_on_enter_desc)) },
                         trailingContent = {
                             Switch(
                                 checked = displaySetting.sendOnEnter,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(sendOnEnter = it))
-                                }
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sendOnEnter = it)) },
+                            )
+                        },
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_title)) },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.enableAutoScroll,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableAutoScroll = it)) },
                             )
                         },
                     )
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_message_jumper_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_message_jumper_desc)) },
                         trailingContent = {
                             Switch(
                                 checked = displaySetting.showMessageJumper,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(showMessageJumper = it))
-                                }
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showMessageJumper = it)) },
                             )
                         },
                     )
                     if (displaySetting.showMessageJumper) {
                         item(
                             headlineContent = { Text(stringResource(R.string.setting_display_page_message_jumper_position_title)) },
-                            supportingContent = { Text(stringResource(R.string.setting_display_page_message_jumper_position_desc)) },
                             trailingContent = {
                                 Switch(
                                     checked = displaySetting.messageJumperOnLeft,
-                                    onCheckedChange = {
-                                        updateDisplaySetting(displaySetting.copy(messageJumperOnLeft = it))
-                                    }
+                                    onCheckedChange = { updateDisplaySetting(displaySetting.copy(messageJumperOnLeft = it)) },
                                 )
                             },
                         )
                     }
                     item(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.enableAutoScroll,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(enableAutoScroll = it))
-                                }
-                            )
-                        },
-                    )
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_use_app_icon_style_loading_indicator_title)) },
-                        supportingContent = {
-                            Text(stringResource(R.string.setting_display_page_use_app_icon_style_loading_indicator_desc))
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.useAppIconStyleLoadingIndicator,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(useAppIconStyleLoadingIndicator = it))
-                                }
-                            )
-                        },
-                    )
-                    item(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_enable_blur_effect_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_enable_blur_effect_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.enableBlurEffect,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(enableBlurEffect = it))
-                                }
-                            )
-                        },
-                    )
-                    item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_enable_message_generation_haptic_effect_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_enable_message_generation_haptic_effect_desc)) },
                         trailingContent = {
                             Switch(
                                 checked = displaySetting.enableMessageGenerationHapticEffect,
                                 onCheckedChange = {
                                     updateDisplaySetting(displaySetting.copy(enableMessageGenerationHapticEffect = it))
-                                }
+                                },
                             )
                         },
                     )
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_skip_crop_image_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_skip_crop_image_desc)) },
                         trailingContent = {
                             Switch(
                                 checked = displaySetting.skipCropImage,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(skipCropImage = it)) },
+                            )
+                        },
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_use_app_icon_style_loading_indicator_title)) },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.useAppIconStyleLoadingIndicator,
                                 onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(skipCropImage = it))
-                                }
+                                    updateDisplaySetting(displaySetting.copy(useAppIconStyleLoadingIndicator = it))
+                                },
                             )
                         },
                     )
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_paste_long_text_as_file_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_paste_long_text_as_file_desc)) },
                         trailingContent = {
                             Switch(
                                 checked = displaySetting.pasteLongTextAsFile,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(pasteLongTextAsFile = it))
-                                }
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(pasteLongTextAsFile = it)) },
                             )
                         },
                     )
@@ -241,16 +178,18 @@ fun SettingDisplayCodeInteractionPage(vm: SettingVM = koinViewModel()) {
                                 ) {
                                     CommitSlider(
                                         value = displaySetting.pasteLongTextThreshold.toFloat(),
-                                        onValuePreview = { displaySetting = displaySetting.copy(pasteLongTextThreshold = it.toInt()) },
+                                        onValuePreview = {
+                                            displaySetting = displaySetting.copy(pasteLongTextThreshold = it.toInt())
+                                        },
                                         onValueChange = {
                                             updateDisplaySetting(displaySetting.copy(pasteLongTextThreshold = it.toInt()))
                                         },
                                         valueRange = 100f..10000f,
                                         steps = 98,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f),
                                     ) { draft, slider ->
                                         slider()
-                                        Text(text = "${draft.toInt()}")
+                                        Text("${draft.toInt()}")
                                     }
                                 }
                             },
@@ -258,13 +197,10 @@ fun SettingDisplayCodeInteractionPage(vm: SettingVM = koinViewModel()) {
                     }
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_volume_key_scroll_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_volume_key_scroll_desc)) },
                         trailingContent = {
                             Switch(
                                 checked = displaySetting.enableVolumeKeyScroll,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(enableVolumeKeyScroll = it))
-                                }
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableVolumeKeyScroll = it)) },
                             )
                         },
                     )
@@ -280,20 +216,71 @@ fun SettingDisplayCodeInteractionPage(vm: SettingVM = koinViewModel()) {
                                     CommitSlider(
                                         value = displaySetting.volumeKeyScrollRatio,
                                         onValuePreview = { displaySetting = displaySetting.copy(volumeKeyScrollRatio = it) },
-                                        onValueChange = {
-                                            updateDisplaySetting(displaySetting.copy(volumeKeyScrollRatio = it))
-                                        },
+                                        onValueChange = { updateDisplaySetting(displaySetting.copy(volumeKeyScrollRatio = it)) },
                                         valueRange = 0.25f..1.0f,
                                         steps = 2,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f),
                                     ) { draft, slider ->
                                         slider()
-                                        Text(text = "${(draft * 100).toInt()}%")
+                                        Text("${(draft * 100).toInt()}%")
                                     }
                                 }
-                            }
+                            },
                         )
                     }
+                }
+            }
+
+            item("notificationAndGeneral") {
+                CardGroup(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    title = { Text("通知与启动") },
+                ) {
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_notification_message_generated)) },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.enableNotificationOnMessageGeneration,
+                                onCheckedChange = {
+                                    if (it && !permissionState.allPermissionsGranted) {
+                                        permissionState.requestPermissions()
+                                    }
+                                    updateDisplaySetting(displaySetting.copy(enableNotificationOnMessageGeneration = it))
+                                },
+                            )
+                        },
+                    )
+                    if (displaySetting.enableNotificationOnMessageGeneration) {
+                        item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_live_update_notification)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = displaySetting.enableLiveUpdateNotification,
+                                    onCheckedChange = {
+                                        updateDisplaySetting(displaySetting.copy(enableLiveUpdateNotification = it))
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_create_new_conversation_on_start_title)) },
+                        trailingContent = {
+                            Switch(
+                                checked = createNewConversationOnStart,
+                                onCheckedChange = { createNewConversationOnStart = it },
+                            )
+                        },
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_updates_title)) },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.showUpdates,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showUpdates = it)) },
+                            )
+                        },
+                    )
                 }
             }
         }

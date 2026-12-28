@@ -1,6 +1,6 @@
 # CoRead reference notice
 
-The native 共度「一起读」reader independently implements ideas informed by [CoRead](https://github.com/meowmana/coread): local EPUB illustrations and cover, source-anchored companion notes, reading journals, portable reading backups, and annotated exports. Its web application, server, authentication, prompts, and UI code are not embedded in OrangeChat.
+The native 共度「一起读」reader independently implements ideas informed by [CoRead](https://github.com/meowmana/coread): local EPUB illustrations and cover, source-anchored companion notes, reading journals, portable reading backups, and annotated exports. Its web application, server, authentication, prompts, and UI code are not embedded in WatermelonChat.
 
 - Reference revision: `11292ef7624261c81658aec1e7f292efe6bdff88`.
 - Upstream license: MIT, Copyright (c) 2026 meowmana.

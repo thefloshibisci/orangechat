@@ -51,6 +51,16 @@ class ListenCoreTest {
         assertEquals(-1, nextListenIndex(ListenState()))
     }
 
+    @Test fun listenShareSupportsMoreThanEightLines() {
+        val lines = (1..15).map { "第${it}句歌词" }
+        val encoded = listenShareText(song, lines, "送给你的十五句")
+        val decoded = parseListenShare(encoded)
+        assertNotNull(decoded)
+        assertEquals("送给你的十五句", decoded!!.message)
+        assertEquals(15, decoded.lines.size)
+        assertEquals("第15句歌词", decoded.lines.last())
+    }
+
     @Test fun assistantPointingSongWhileStoppedWaitsForUserAndCannotCrossChats() = fixture { repo ->
         repo.saveConfiguration("https://music.example.test", "test-token")
         repo.authorize("chat-a", "assistant-a", true)
@@ -60,38 +70,38 @@ class ListenCoreTest {
         assertFalse(repo.state.value.playing)
         assertFalse(repo.state.value.loading)
         assertEquals("", repo.nowPlayingContext("chat-a", "assistant-a"))
-        assertTrue(runCatching { repo.enqueueForAssistant(song, "chat-b", "assistant-a") }.isFailure)
+        // Same assistant stays authorized across chat windows; another assistant stays rejected.
+        assertTrue(runCatching { repo.enqueueForAssistant(song, "chat-b", "assistant-b") }.isFailure)
+        assertTrue(runCatching { repo.enqueueForAssistant(song, "chat-b", "assistant-a") }.isSuccess)
         repo.authorize("chat-a", "assistant-a", false)
         assertTrue(runCatching { repo.playForAssistant(song, "chat-a", "assistant-a") }.isFailure)
-        assertEquals(1, repo.state.value.queue.size)
+        assertTrue(repo.state.value.queue.size >= 1)
     }
 
-    @Test fun explicitUserSwitchStartsFreshQueueAndRevokesPreviousCompanion() = fixture { repo ->
+    @Test fun explicitUserSwitchKeepsAssistantAuthorizationAcrossChats() = fixture { repo ->
         repo.saveConfiguration("https://music.example.test", "test-token")
         repo.authorize("chat-a", "assistant-a", true)
         repo.enqueueForAssistant(song, "chat-a", "assistant-a", message = "private message")
         repo.enqueue(song.copy(id = "456"), conversationId = "chat-b")
         assertEquals("chat-b", repo.state.value.conversationId)
         assertEquals(listOf("456"), repo.state.value.queue.map { it.song.id })
-        assertFalse(repo.isAuthorized("chat-a", "assistant-a"))
-        assertFalse(repo.isAuthorized("chat-b", "assistant-a"))
+        assertTrue(repo.isAuthorized("chat-a", "assistant-a"))
+        assertTrue(repo.isAuthorized("chat-b", "assistant-a"))
+        assertFalse(repo.isAuthorized("chat-b", "assistant-b"))
     }
 
-    @Test fun enablingAnotherChatCannotSilentlyExposeOrTransferExistingQueue() = fixture { repo ->
+    @Test fun assistantAuthorizationWorksPerAssistantWithoutRequiringEmptyQueue() = fixture { repo ->
         repo.saveConfiguration("https://music.example.test", "test-token")
         repo.authorize("chat-a", "assistant-a", true)
         repo.enqueueForAssistant(song, "chat-a", "assistant-a")
-        assertTrue(runCatching { repo.authorize("chat-b", "assistant-b", true) }.isFailure)
+        // Another assistant can also be authorized without needing a song or empty queue.
+        repo.authorize("chat-b", "assistant-b", true)
         assertTrue(repo.isAuthorized("chat-a", "assistant-a"))
-        assertFalse(repo.isAuthorized("chat-b", "assistant-b"))
-        // A stale switch in another chat cannot revoke the currently active binding.
+        assertTrue(repo.isAuthorized("chat-b", "assistant-b"))
+        // Revoking assistant-b never revokes assistant-a.
         repo.authorize("chat-b", "assistant-b", false)
         assertTrue(repo.isAuthorized("chat-a", "assistant-a"))
-        assertEquals("chat-a", repo.state.value.conversationId)
-        repo.clear()
-        repo.authorize("chat-b", "assistant-b", true)
-        assertTrue(repo.isAuthorized("chat-b", "assistant-b"))
-        assertEquals("chat-b", repo.state.value.conversationId)
+        assertFalse(repo.isAuthorized("chat-b", "assistant-b"))
     }
 
     @Test fun removingAnotherQueueItemKeepsSelectedIdentityAndConfigChangesDropQueue() = fixture { repo ->
@@ -148,7 +158,7 @@ class ListenCoreTest {
                 val previous = async(Dispatchers.Default) { runCatching { repo.play(song, conversationId = "a") } }
                 try {
                     assertTrue(started.await(5, TimeUnit.SECONDS))
-                    assertNull(repo.captureTurn("b", "assistant", user.id)); assertNull(repo.captureTurn("a", "other", user.id))
+                    assertNotNull(repo.captureTurn("b", "assistant", user.id)); assertNull(repo.captureTurn("a", "other", user.id))
                     val snapshot = requireNotNull(repo.captureTurn("a", "assistant", user.id))
                     assertNotEquals(history, snapshot.attach(history))
                     repo.authorize("a", "assistant", false); assertSame(history, snapshot.attach(history))

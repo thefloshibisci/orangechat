@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.*
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -107,7 +108,7 @@ internal fun ChatHistoryBackupCard() {
             } else {
                 ChatHistoryActions(
                     enabled = !busy,
-                    onExport = { export.launch("orangechat_chats_${System.currentTimeMillis()}.zip") },
+                    onExport = { export.launch("WatermelonChat_chats_${System.currentTimeMillis()}.zip") },
                     onIncremental = {
                         mode = ChatHistoryRestoreMode.INCREMENTAL
                         restore.launch(arrayOf("application/zip", "application/octet-stream"))

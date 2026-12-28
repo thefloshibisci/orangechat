@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -254,14 +254,16 @@ class ExtraInfoInjectionCollector(
         }
     }
 
-    private suspend fun currentScreenApp(): String = withContext(Dispatchers.Main) {
+    private val appLabels by lazy { android.util.LruCache<String, String>(64) }
+
+    private suspend fun currentScreenApp(): String = withContext(Dispatchers.IO) {
         val service = RikkaAccessibilityService.instance
             ?: throw ExtraInfoUnavailable(ExtraInfoIssue.ACCESSIBILITY)
         val packageName = service.currentApplicationPackage()
             ?: throw ExtraInfoUnavailable(ExtraInfoIssue.WINDOW)
-        val appName = runCatching {
+        val appName = appLabels.get(packageName) ?: runCatching {
             val info = context.packageManager.getApplicationInfo(packageName, 0)
-            context.packageManager.getApplicationLabel(info).toString()
+            context.packageManager.getApplicationLabel(info).toString().also { appLabels.put(packageName, it) }
         }.getOrElse { packageName }
         "应用：$appName\n包名：$packageName"
     }

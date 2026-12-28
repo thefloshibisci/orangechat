@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -258,29 +258,6 @@ private fun MainPage(vm: DebugVM) {
             Button(onClick = {
                 launchCountInput.toIntOrNull()?.let {
                     vm.updateSettings(settings.copy(launchCount = it))
-                }
-            }) {
-                Text("Set")
-            }
-        }
-
-        var dismissedAtInput by remember(settings.sponsorAlertDismissedAt) {
-            mutableStateOf(settings.sponsorAlertDismissedAt.toString())
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = dismissedAtInput,
-                onValueChange = { dismissedAtInput = it },
-                label = { Text("sponsorAlertDismissedAt (current: ${settings.sponsorAlertDismissedAt})") },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-            )
-            Button(onClick = {
-                dismissedAtInput.toIntOrNull()?.let {
-                    vm.updateSettings(settings.copy(sponsorAlertDismissedAt = it))
                 }
             }) {
                 Text("Set")

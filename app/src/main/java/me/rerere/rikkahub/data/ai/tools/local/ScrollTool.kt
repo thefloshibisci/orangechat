@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -10,6 +10,7 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -24,38 +25,42 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.AgentTurnTracker
 import me.rerere.rikkahub.data.ai.tools.ToolInvocationContext
 import me.rerere.rikkahub.service.ActionLogEntry
-import me.rerere.rikkahub.service.RikkaAccessibilityService
+import me.rerere.rikkahub.service.readable
+import me.rerere.rikkahub.service.releaseNode
+import me.rerere.rikkahub.service.traverseTree
+import me.rerere.rikkahub.service.useNode
 
 private val ALLOWED_DIRECTIONS = setOf("up", "down", "left", "right")
 private const val SCROLL_GESTURE_MS = 300L
 
-private fun findScrollableAt(
-    root: AccessibilityNodeInfo,
-    x: Int,
-    y: Int,
-): AccessibilityNodeInfo? {
-    val rect = Rect()
-    fun matches(n: AccessibilityNodeInfo): Boolean {
-        n.getBoundsInScreen(rect)
-        return n.isScrollable && rect.contains(x, y)
-    }
-    fun walk(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        for (i in 0 until n.childCount) {
-            val c = n.getChild(i) ?: continue
-            walk(c)?.let { return it }
-        }
-        return if (matches(n)) n else null
-    }
-    return walk(root)
+private fun scrollAction(direction: String) = when (direction) {
+    "up" -> AccessibilityAction.ACTION_SCROLL_UP
+    "down" -> AccessibilityAction.ACTION_SCROLL_DOWN
+    "left" -> AccessibilityAction.ACTION_SCROLL_LEFT
+    else -> AccessibilityAction.ACTION_SCROLL_RIGHT
 }
 
-private fun findFirstScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-    if (root.isScrollable) return root
-    for (i in 0 until root.childCount) {
-        val c = root.getChild(i) ?: continue
-        findFirstScrollable(c)?.let { return it }
+internal fun scrollPath(bounds: Rect, direction: String, x: Int?, y: Int?): Path? {
+    if (bounds.width() < 6 || bounds.height() < 6) return null
+    val dx = bounds.width() / 6f
+    val dy = bounds.height() / 6f
+    val cx = (x?.toFloat() ?: bounds.exactCenterX()).coerceIn(bounds.left + dx, bounds.right - dx)
+    val cy = (y?.toFloat() ?: bounds.exactCenterY()).coerceIn(bounds.top + dy, bounds.bottom - dy)
+    val vertical = direction == "up" || direction == "down"
+    val reverse = direction == "down" || direction == "right"
+    val startX = if (vertical) cx else bounds.left + dx
+    val endX = if (vertical) cx else bounds.right - dx
+    val startY = if (vertical) bounds.top + dy else cy
+    val endY = if (vertical) bounds.bottom - dy else cy
+    return Path().apply {
+        if (reverse) {
+            moveTo(endX, endY)
+            lineTo(startX, startY)
+        } else {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
     }
-    return null
 }
 
 fun scrollTool(
@@ -86,7 +91,6 @@ fun scrollTool(
     },
     execute = { input ->
         AgentTurnTracker.recordAutomationAction()
-        me.rerere.rikkahub.service.RikkaAccessibilityService.instance?.let { wakeScreenIfNeeded(it) }
         val direction = input.jsonObject["direction"]?.jsonPrimitive?.contentOrNull
         if (direction == null || direction !in ALLOWED_DIRECTIONS) {
             return@Tool listOf(
@@ -101,47 +105,71 @@ fun scrollTool(
         val anchorY = input.jsonObject["y"]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() }
 
         val payload = AccessibilityServiceHandle.withService { svc ->
+            val screen = svc.displayBounds()
+            if ("x" in input.jsonObject || "y" in input.jsonObject) {
+                if (anchorX == null || anchorY == null) {
+                    return@withService buildJsonObject { put("error", "provide both x and y as finite numbers") }
+                }
+                screen.coordinateError(anchorX to anchorY)?.let { return@withService it }
+            }
+            wakeScreenIfNeeded(svc)?.let { return@withService it }
             val root = svc.rootInActiveWindow
                 ?: return@withService buildJsonObject { put("error", "no_active_window") }
-
-            val target = if (anchorX != null && anchorY != null) {
-                findScrollableAt(root, anchorX.toInt(), anchorY.toInt())
-            } else {
-                findFirstScrollable(root)
-            }
-
-            val ok = if (target != null) {
-                val action = when (direction) {
-                    "down", "right" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    "up", "left" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                    else -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            val x = anchorX?.toInt()
+            val y = anchorY?.toInt()
+            val area = Rect()
+            val action = scrollAction(direction)
+            var usedNode = false
+            val ok = root.useNode {
+                root.getBoundsInScreen(area)
+                if (!root.readable || !area.intersect(screen) || (x != null && y != null && !area.contains(x, y))) {
+                    return@withService buildJsonObject { put("error", "no_visible_scroll_area") }
                 }
-                target.performAction(action)
-            } else {
-                // Fallback: dispatch a swipe gesture across the screen center
-                val rect = Rect()
-                root.getBoundsInScreen(rect)
-                val cx = (rect.left + rect.right) / 2f
-                val cy = (rect.top + rect.bottom) / 2f
-                val w = (rect.width() / 3f).coerceAtLeast(100f)
-                val h = (rect.height() / 3f).coerceAtLeast(100f)
-                val (sx, sy, ex, ey) = when (direction) {
-                    "down" -> floatArrayOf(cx, cy + h, cx, cy - h)
-                    "up" -> floatArrayOf(cx, cy - h, cx, cy + h)
-                    "right" -> floatArrayOf(cx + w, cy, cx - w, cy)
-                    else /* left */ -> floatArrayOf(cx - w, cy, cx + w, cy)
-                }.let { arr -> Quadruple(arr[0], arr[1], arr[2], arr[3]) }
-                val path = Path().apply { moveTo(sx, sy); lineTo(ex, ey) }
-                svc.dispatchGestureAsync(
-                    GestureDescription.Builder()
-                        .addStroke(GestureDescription.StrokeDescription(path, 0L, SCROLL_GESTURE_MS))
-                        .build()
-                )
+                val window = Rect(area)
+                var target: AccessibilityNodeInfo? = null
+                var bestDepth = -1
+                try {
+                    traverseTree(root, cap = 4096) { node, depth, _ ->
+                        if (depth > bestDepth && (node.isScrollable || action in node.actionList)) {
+                            val bounds = Rect()
+                            node.getBoundsInScreen(bounds)
+                            if (bounds.intersect(window) && (x == null || y == null || bounds.contains(x, y))) {
+                                @Suppress("DEPRECATION")
+                                val copy = AccessibilityNodeInfo.obtain(node)
+                                target?.releaseNode()
+                                target = copy
+                                bestDepth = depth
+                                area.set(bounds)
+                            }
+                        }
+                        x != null || target == null
+                    }
+                    target?.let { node ->
+                        usedNode = action in node.actionList && runCatching { node.performAction(action.id) }
+                            .getOrDefault(false)
+                    }
+                } finally {
+                    target?.releaseNode()
+                }
+                if (usedNode) true else {
+                    if (bestDepth < 0 && x != null && y != null) {
+                        // No exposed container. Keep the swipe local to the supplied anchor.
+                        val dx = (window.width() / 5).coerceAtLeast(1)
+                        val dy = (window.height() / 5).coerceAtLeast(1)
+                        area.intersect(x - dx, y - dy, x + dx, y + dy)
+                    }
+                    val path = scrollPath(area, direction, x, y) ?: return@useNode false
+                    svc.dispatchGestureAsync(
+                        GestureDescription.Builder()
+                            .addStroke(GestureDescription.StrokeDescription(path, 0L, SCROLL_GESTURE_MS))
+                            .build()
+                    )
+                }
             }
             svc.appendLog(
                 ActionLogEntry(
                     type = "scroll",
-                    paramsSummary = "$direction" + (if (target != null) " (node)" else " (fallback swipe)"),
+                    paramsSummary = "$direction" + (if (usedNode) " (node)" else " (fallback swipe)"),
                     success = ok,
                     timestampMs = System.currentTimeMillis(),
                 )
@@ -155,5 +183,3 @@ fun scrollTool(
         listOf(UIMessagePart.Text(payload.toString()))
     }
 )
-
-private data class Quadruple<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)

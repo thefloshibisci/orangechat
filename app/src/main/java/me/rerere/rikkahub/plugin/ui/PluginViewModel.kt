@@ -1,5 +1,5 @@
-﻿/*
- * 橘瓣 OrangeChat
+/*
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,7 +24,7 @@ import me.rerere.rikkahub.plugin.model.PluginFolder
 import me.rerere.rikkahub.plugin.model.PluginInfo
 import me.rerere.rikkahub.plugin.model.PluginManifest
 import me.rerere.rikkahub.theme.packageio.ValidatedThemePackage
-import me.rerere.rikkahub.ui.pages.setting.loadThemePackageFromUri
+import me.rerere.rikkahub.theme.packageio.loadThemePackageFromUri
 import me.rerere.rikkahub.ui.theme.CustomTheme
 import java.io.File
 
@@ -284,6 +284,7 @@ class PluginViewModel(
                 latest.copy(
                     customThemes = latest.customThemes.filterNot { it.id in ids } + installed,
                     themeId = "package:${pack.manifest.id}:${selected.id}",
+                    orangeThemeId = null,
                     dynamicColor = false,
                 )
             }

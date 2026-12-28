@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.plugin.provider.TurnImageScope
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,6 +38,7 @@ class ConversationSession(
     val id: Uuid,
     initial: Conversation,
     private val scope: CoroutineScope,
+    private val idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
     private val debugLog: (String) -> Unit = { message ->
         Log.d(TAG, message)
         Unit
@@ -44,6 +46,11 @@ class ConversationSession(
     private val onGenerationIdle: (Uuid) -> Unit = {},
     private val onIdle: (Uuid) -> Unit,
 ) {
+    private val lastAccessOrder = AtomicLong(0L)
+    internal val lastAccessed: Long get() = lastAccessOrder.get()
+    internal fun touch(order: Long) {
+        lastAccessOrder.set(order)
+    }
     val messageQueue = MessageQueue()
     private var queueDispatchBarriers = 0
     private val queueBarrierState = MutableStateFlow(0)
@@ -195,6 +202,44 @@ class ConversationSession(
 
     // 空闲检查任务
     private var idleCheckJob: Job? = null
+    // 人工工具审批暂停期间保留同轮临时图片作用域；完成/取消/重生成/切分支/清理时关闭。
+    private var pausedTurnImageScope: TurnImageScope? = null
+
+    fun parkTurnImageScope(scope: TurnImageScope) {
+        val replaced = synchronized(this) {
+            if (isDeleted || cleanedUp) {
+                scope
+            } else {
+                val old = pausedTurnImageScope
+                pausedTurnImageScope = scope
+                old.takeIf { it !== scope }
+            }
+        }
+        replaced?.close()
+    }
+
+    fun takePausedTurnImageScope(expectedBranchAnchor: String): TurnImageScope? {
+        var stale: TurnImageScope? = null
+        val matched = synchronized(this) {
+            val current = pausedTurnImageScope
+            pausedTurnImageScope = null
+            if (current != null && !current.isClosed && current.branchAnchorId == expectedBranchAnchor) {
+                current
+            } else {
+                stale = current
+                null
+            }
+        }
+        stale?.close()
+        return matched
+    }
+
+    fun clearPausedTurnImageScope() {
+        val current = synchronized(this) {
+            pausedTurnImageScope.also { pausedTurnImageScope = null }
+        }
+        current?.close()
+    }
 
     fun acquire(): Int = refCount.incrementAndGet().also {
         cancelIdleCheck()
@@ -235,8 +280,11 @@ class ConversationSession(
 
     fun getJob(): Job? = _generationJob.value
 
-    fun cancelJobs(): List<Job> = synchronized(this) { activeJobs.toList() }.also { jobs ->
-        jobs.asReversed().forEach { it.cancel() }
+    fun cancelJobs(): List<Job> {
+        clearPausedTurnImageScope()
+        return synchronized(this) { activeJobs.toList() }.also { jobs ->
+            jobs.asReversed().forEach { it.cancel() }
+        }
     }
 
     private data class JobRegistration(val job: Job?, val previous: Job?, val attachmentWrite: AutoCloseable?)
@@ -390,7 +438,7 @@ class ConversationSession(
         if (cleanedUp || isDeleted) return
         idleCheckJob?.cancel()
         idleCheckJob = scope.launch {
-            delay(IDLE_TIMEOUT_MS)
+            delay(idleTimeoutMs)
             if (!isInUse) {
                 onIdle(id)
             }
@@ -403,13 +451,16 @@ class ConversationSession(
     }
 
     fun cleanup() {
-        val jobs = synchronized(this) {
+        val (jobs, parkedScope) = synchronized(this) {
             cleanedUp = true
             _generationJob.value = null
             idleCheckJob?.cancel()
             idleCheckJob = null
-            activeJobs.toList()
+            val scopeToClose = pausedTurnImageScope
+            pausedTurnImageScope = null
+            activeJobs.toList() to scopeToClose
         }
+        parkedScope?.close()
         messageQueue.clear()
         jobs.asReversed().forEach { it.cancel() }
     }

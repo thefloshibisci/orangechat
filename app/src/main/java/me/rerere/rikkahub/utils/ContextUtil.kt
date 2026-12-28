@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -14,7 +14,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -116,109 +116,148 @@ fun Context.getComponentActivity(): ComponentActivity? {
     return null
 }
 
+internal fun detectGalleryImageFormat(file: File, requestedName: String): Pair<String, String> {
+    val headerBytes = ByteArray(12)
+    val count = runCatching { file.inputStream().use { it.read(headerBytes) } }.getOrDefault(0)
+    if (count >= 4) {
+        val header = String(headerBytes, 0, count, Charsets.ISO_8859_1)
+        when {
+            header.startsWith("\u0089PNG\r\n\u001a\n") -> return "image/png" to "png"
+            header.startsWith("\u00ff\u00d8\u00ff") -> return "image/jpeg" to "jpg"
+            header.startsWith("GIF87a") || header.startsWith("GIF89a") -> return "image/gif" to "gif"
+            count >= 12 && header.startsWith("RIFF") && header.endsWith("WEBP") -> return "image/webp" to "webp"
+        }
+    }
+    return when (requestedName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg" to "jpg"
+        "webp" -> "image/webp" to "webp"
+        "gif" -> "image/gif" to "gif"
+        else -> "image/png" to "png"
+    }
+}
+
+internal fun normalizeGalleryFileName(fileName: String, ext: String): String {
+    val base = fileName
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .substringBeforeLast('.')
+        .ifBlank { "WatermelonChat_${System.currentTimeMillis()}" }
+    return "$base.$ext"
+}
+
+private fun Context.ensureLegacyGalleryPermission(activity: Activity?): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        == PackageManager.PERMISSION_GRANTED
+    ) {
+        return true
+    }
+    if (activity != null) {
+        ActivityCompat.requestPermissions(
+            activity,
+            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+            1,
+        )
+    }
+    return false
+}
+
+private fun Context.writeBytesToSystemGallery(
+    activity: Activity?,
+    displayName: String,
+    mimeType: String,
+    writer: (OutputStream) -> Unit,
+): Uri {
+    check(ensureLegacyGalleryPermission(activity)) { "保存图片需要存储权限，请授权后重试" }
+    val nowMs = System.currentTimeMillis()
+    val nowSec = nowMs / 1000L
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val contentValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                "${Environment.DIRECTORY_PICTURES}/WatermelonChat",
+            )
+            put(MediaStore.MediaColumns.DATE_ADDED, nowSec)
+            put(MediaStore.MediaColumns.DATE_MODIFIED, nowSec)
+            put(MediaStore.Images.Media.DATE_TAKEN, nowMs)
+            // Keep row pending until bytes are completely flushed so MediaStore never indexes an empty file.
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = checkNotNull(
+            contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+        ) { "无法在系统相册中创建图片文件" }
+        try {
+            val stream = checkNotNull(contentResolver.openOutputStream(uri)) { "无法写入系统相册图片" }
+            stream.use { output ->
+                writer(output)
+                output.flush()
+            }
+            val publishValues = ContentValues().apply {
+                put(MediaStore.Images.Media.IS_PENDING, 0)
+            }
+            contentResolver.update(uri, publishValues, null, null)
+            Log.i(TAG, "Image published to gallery: $displayName ($mimeType)")
+            return uri
+        } catch (error: Throwable) {
+            runCatching { contentResolver.delete(uri, null, null) }
+            throw error
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        val appDir = File(picturesDir, "WatermelonChat")
+        check(appDir.isDirectory || appDir.mkdirs()) { "无法创建相册目录" }
+        val image = File(appDir, displayName)
+        try {
+            FileOutputStream(image).use { output ->
+                writer(output)
+                output.flush()
+            }
+            MediaScannerConnection.scanFile(
+                this,
+                arrayOf(image.absolutePath),
+                arrayOf(mimeType),
+                null,
+            )
+            Log.i(TAG, "Image saved to legacy gallery: ${image.absolutePath}")
+            return Uri.fromFile(image)
+        } catch (error: Throwable) {
+            runCatching { if (image.exists()) image.delete() }
+            throw error
+        }
+    }
+}
+
+fun Context.saveImageFileToGallery(
+    activity: Activity?,
+    file: File,
+    fileName: String = "WatermelonChat_${System.currentTimeMillis()}.png",
+): Uri {
+    require(file.isFile && file.length() > 0L) { "源图片文件不存在或为空" }
+    val (mime, ext) = detectGalleryImageFormat(file, fileName)
+    val safeName = normalizeGalleryFileName(fileName, ext)
+    return writeBytesToSystemGallery(activity, safeName, mime) { output ->
+        file.inputStream().use { input -> input.copyTo(output) }
+    }
+}
+
 fun Context.exportImage(
     activity: Activity,
     bitmap: Bitmap,
-    fileName: String = "RikkaHub_${System.currentTimeMillis()}.png"
+    fileName: String = "WatermelonChat_${System.currentTimeMillis()}.png",
 ) {
-    // 检查存储权限（Android 9及以下需要）
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                1
-            )
-            return
-        }
-    }
-
-    // 保存到相册
-    var outputStream: OutputStream? = null
-    try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 10及以上使用MediaStore API
-            val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
-            }
-            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-            uri?.let {
-                outputStream = contentResolver.openOutputStream(it)
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream!!)
-            }
-        } else {
-            // Android 9及以下直接写入文件
-            val imagesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            val image = File(imagesDir, fileName)
-            outputStream = FileOutputStream(image)
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
-
-            // 通知图库更新
-            val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-            mediaScanIntent.data = Uri.fromFile(image)
-            sendBroadcast(mediaScanIntent)
-        }
-        Log.i(TAG, "Image saved successfully: $fileName")
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to save image", e)
-    } finally {
-        outputStream?.close()
+    val safeName = normalizeGalleryFileName(fileName, "png")
+    writeBytesToSystemGallery(activity, safeName, "image/png") { output ->
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "图片编码失败" }
     }
 }
 
 fun Context.exportImageFile(
     activity: Activity,
     file: File,
-    fileName: String = "RikkaHub_${System.currentTimeMillis()}.png"
+    fileName: String = "WatermelonChat_${System.currentTimeMillis()}.png",
 ) {
-    // 检查存储权限（Android 9及以下需要）
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                1
-            )
-            return
-        }
-    }
-
-    // 保存到相册
-    var outputStream: OutputStream? = null
-    try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 10及以上使用MediaStore API
-            val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
-            }
-            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-            uri?.let {
-                outputStream = contentResolver.openOutputStream(it)
-                file.inputStream().copyTo(outputStream!!)
-            }
-        } else {
-            // Android 9及以下直接写入文件
-            val imagesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            val image = File(imagesDir, fileName)
-            file.copyTo(image, overwrite = true)
-
-            // 通知图库更新
-            val mediaScanIntent = Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE)
-            mediaScanIntent.data = Uri.fromFile(image)
-            sendBroadcast(mediaScanIntent)
-        }
-        Log.i(TAG, "Image file saved successfully: $fileName")
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to save image file", e)
-    } finally {
-        outputStream?.close()
-    }
+    saveImageFileToGallery(activity, file, fileName)
 }

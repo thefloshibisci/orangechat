@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -30,6 +30,7 @@ import me.rerere.ai.provider.providers.openai.ChatCompletionsAPI
 import me.rerere.ai.provider.providers.openai.ResponseAPI
 import me.rerere.ai.ui.ImageAspectRatio
 import me.rerere.ai.ui.ImageGenerationItem
+import me.rerere.ai.ui.ImageGenerationQuality
 import me.rerere.ai.ui.ImageGenerationResult
 import me.rerere.ai.ui.MessageChunk
 import me.rerere.ai.ui.UIMessage
@@ -39,13 +40,16 @@ import me.rerere.ai.util.mergeCustomBody
 import me.rerere.ai.util.toHeaders
 import me.rerere.common.http.await
 import me.rerere.common.http.getByKey
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Base64
 
 class OpenAIProvider(
     private val client: OkHttpClient,
@@ -65,7 +69,7 @@ class OpenAIProvider(
             val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
             val request = Request.Builder()
                 .url("${openCodeRoot?.let { "$it/v1" } ?: providerSetting.baseUrl.trimEnd('/')}/models")
-                .apply { if (openCodeRoot != null) header("User-Agent", "OrangeChat/1.0") }
+                .apply { if (openCodeRoot != null) header("User-Agent", "WatermelonChat/1.0") }
                 .addHeader("Authorization", "Bearer $key")
                 .get()
                 .build()
@@ -244,51 +248,24 @@ class OpenAIProvider(
         }
 
         val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
-
-        val requestBody = json.encodeToString(
-            buildJsonObject {
-                put("model", params.model.modelId)
-                put("prompt", params.prompt)
-                put("n", params.numOfImages)
-                put(
-                    "size", when (params.aspectRatio) {
-                        ImageAspectRatio.SQUARE -> "1024x1024"
-                        ImageAspectRatio.LANDSCAPE -> "1536x1024"
-                        ImageAspectRatio.PORTRAIT -> "1024x1536"
-                    }
-                )
-            }.mergeCustomBody(params.customBody)
-        )
+        val requestBody = json.encodeToString(buildImageGenerationBody(params))
 
         val request = Request.Builder()
-            .url("${providerSetting.baseUrl}/images/generations")
+            .url("${providerSetting.baseUrl.trimEnd('/')}/images/generations")
             .headers(params.customHeaders.toHeaders())
             .addHeader("Authorization", "Bearer $key")
             .addHeader("Content-Type", "application/json")
             .post(requestBody.toRequestBody("application/json".toMediaType()))
             .build()
 
-        val response = client.newCall(request).await()
-        if (!response.isSuccessful) {
-            error("Failed to generate image: ${response.code} ${response.body?.string()}")
+        val bodyStr = client.newCall(request).await().use { response ->
+            if (!response.isSuccessful) {
+                error("Failed to generate image: ${response.code} ${response.body.string()}")
+            }
+            response.body.string()
         }
 
-        val bodyStr = response.body?.string() ?: ""
-        val bodyJson = json.parseToJsonElement(bodyStr).jsonObject
-        val data = bodyJson["data"]?.jsonArray ?: error("No data in response")
-
-        val items = data.map { imageJson ->
-            val imageObj = imageJson.jsonObject
-            val b64Json = imageObj["b64_json"]?.jsonPrimitive?.contentOrNull
-                ?: error("No b64_json in response")
-
-            ImageGenerationItem(
-                data = b64Json,
-                mimeType = "image/png"
-            )
-        }
-
-        ImageGenerationResult(items = items)
+        ImageGenerationResult(items = parseImageResponseItems(bodyStr))
     }
 
     override suspend fun editImage(
@@ -303,18 +280,27 @@ class OpenAIProvider(
         }
 
         val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        val customKeys = params.customBody.mapTo(mutableSetOf()) { it.key }
         val bodyBuilder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("model", params.model.modelId)
             .addFormDataPart("prompt", params.prompt)
             .addFormDataPart("n", params.numOfImages.toString())
-            .addFormDataPart(
-                "size", when (params.aspectRatio) {
-                    ImageAspectRatio.SQUARE -> "1024x1024"
-                    ImageAspectRatio.LANDSCAPE -> "1536x1024"
-                    ImageAspectRatio.PORTRAIT -> "1024x1536"
-                }
+
+        if ("size" !in customKeys) {
+            bodyBuilder.addFormDataPart(
+                "size",
+                resolveOpenAiImageSize(params.aspectRatio, params.model.modelId)
             )
+        }
+        if ("aspect_ratio" !in customKeys && shouldEmitOpenAiAspectRatioField(params.model.modelId)) {
+            bodyBuilder.addFormDataPart("aspect_ratio", params.aspectRatio.ratio)
+        }
+        if ("quality" !in customKeys) {
+            resolveOpenAiImageQuality(params.quality, params.model.modelId)?.let { quality ->
+                bodyBuilder.addFormDataPart("quality", quality)
+            }
+        }
 
         val imageFieldName = if (params.images.size == 1) "image" else "image[]"
         params.images.forEach { path ->
@@ -341,33 +327,94 @@ class OpenAIProvider(
         }
 
         val request = Request.Builder()
-            .url("${providerSetting.baseUrl}/images/edits")
+            .url("${providerSetting.baseUrl.trimEnd('/')}/images/edits")
             .headers(params.customHeaders.toHeaders())
             .addHeader("Authorization", "Bearer $key")
             .post(bodyBuilder.build())
             .build()
 
-        val response = client.newCall(request).await()
-        if (!response.isSuccessful) {
-            error("Failed to edit image: ${response.code} ${response.body?.string()}")
+        val bodyStr = client.newCall(request).await().use { response ->
+            if (!response.isSuccessful) {
+                error("Failed to edit image: ${response.code} ${response.body.string()}")
+            }
+            response.body.string()
         }
 
-        val bodyStr = response.body?.string() ?: ""
+        ImageGenerationResult(items = parseImageResponseItems(bodyStr))
+    }
+
+    private suspend fun parseImageResponseItems(bodyStr: String): List<ImageGenerationItem> {
         val bodyJson = json.parseToJsonElement(bodyStr).jsonObject
         val data = bodyJson["data"]?.jsonArray ?: error("No data in response")
-
-        val items = data.map { imageJson ->
-            val imageObj = imageJson.jsonObject
-            val b64Json = imageObj["b64_json"]?.jsonPrimitive?.contentOrNull
-                ?: error("No b64_json in response")
-
-            ImageGenerationItem(
-                data = b64Json,
-                mimeType = "image/png"
-            )
+        val defaultMime = when (bodyJson["output_format"]?.jsonPrimitive?.contentOrNull?.lowercase()) {
+            "jpeg", "jpg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            else -> "image/png"
         }
 
-        ImageGenerationResult(items = items)
+        return data.map { imageJson ->
+            val imageObj = imageJson.jsonObject
+            val b64Json = imageObj["b64_json"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (b64Json != null) {
+                ImageGenerationItem(
+                    data = b64Json,
+                    mimeType = defaultMime
+                )
+            } else {
+                val imageUrl = imageObj["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: error("No b64_json or url in response")
+                downloadImageAsBase64(imageUrl, defaultMime)
+            }
+        }
+    }
+
+    private suspend fun downloadImageAsBase64(
+        url: String,
+        fallbackMimeType: String,
+    ): ImageGenerationItem {
+        val parsed = url.toHttpUrlOrNull()
+            ?: error("Invalid image URL returned by provider")
+        require(parsed.scheme == "http" || parsed.scheme == "https") {
+            "Unsupported image URL scheme: ${parsed.scheme}"
+        }
+        val request = Request.Builder()
+            .url(parsed)
+            .get()
+            .build()
+
+        return client.newCall(request).await().use { response ->
+            if (!response.isSuccessful) {
+                error("Failed to download generated image: ${response.code}")
+            }
+            val body = response.body
+            val contentLength = body.contentLength()
+            if (contentLength > MAX_DOWNLOAD_IMAGE_BYTES) {
+                error("Generated image exceeds size limit ($contentLength bytes)")
+            }
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var total = 0L
+            body.byteStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_DOWNLOAD_IMAGE_BYTES) {
+                        error("Generated image exceeds size limit ($MAX_DOWNLOAD_IMAGE_BYTES bytes)")
+                    }
+                    output.write(buffer, 0, read)
+                }
+            }
+            val contentType = response.header("Content-Type")
+                ?.substringBefore(';')
+                ?.trim()
+                ?.takeIf { it.startsWith("image/", ignoreCase = true) }
+                ?: fallbackMimeType
+            ImageGenerationItem(
+                data = Base64.getEncoder().encodeToString(output.toByteArray()),
+                mimeType = contentType
+            )
+        }
     }
 
     private fun File.imageMediaType(): String = when (extension.lowercase()) {
@@ -378,5 +425,62 @@ class OpenAIProvider(
 
     companion object {
         private val SUPPORTED_EDIT_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
+        private const val MAX_DOWNLOAD_IMAGE_BYTES = 20L * 1024 * 1024
+
+        internal fun buildImageGenerationBody(params: ImageGenerationParams) =
+            buildJsonObject {
+                put("model", params.model.modelId)
+                put("prompt", params.prompt)
+                put("n", params.numOfImages)
+                put("size", resolveOpenAiImageSize(params.aspectRatio, params.model.modelId))
+                if (shouldEmitOpenAiAspectRatioField(params.model.modelId)) {
+                    put("aspect_ratio", params.aspectRatio.ratio)
+                }
+                resolveOpenAiImageQuality(params.quality, params.model.modelId)?.let { quality ->
+                    put("quality", quality)
+                }
+            }.mergeCustomBody(params.customBody)
+
+        internal fun resolveOpenAiImageSize(
+            aspectRatio: ImageAspectRatio,
+            modelId: String,
+        ): String {
+            if (aspectRatio == ImageAspectRatio.SQUARE) return "1024x1024"
+            val isDalle3 = modelId.lowercase().contains("dall-e-3")
+            return if (aspectRatio.widthToHeight > 1f) {
+                if (isDalle3) "1792x1024" else "1536x1024"
+            } else {
+                if (isDalle3) "1024x1792" else "1024x1536"
+            }
+        }
+
+        internal fun shouldEmitOpenAiAspectRatioField(modelId: String): Boolean {
+            val lower = modelId.lowercase()
+            return !lower.contains("gpt-image") &&
+                !lower.contains("dall-e") &&
+                !lower.contains("chatgpt-image")
+        }
+
+        internal fun resolveOpenAiImageQuality(
+            quality: ImageGenerationQuality,
+            modelId: String,
+        ): String? {
+            if (quality == ImageGenerationQuality.AUTO) return null
+            val isDalle3 = modelId.lowercase().contains("dall-e-3")
+            return if (isDalle3) {
+                when (quality) {
+                    ImageGenerationQuality.HIGH -> "hd"
+                    ImageGenerationQuality.LOW, ImageGenerationQuality.MEDIUM -> "standard"
+                    ImageGenerationQuality.AUTO -> null
+                }
+            } else {
+                when (quality) {
+                    ImageGenerationQuality.LOW -> "low"
+                    ImageGenerationQuality.MEDIUM -> "medium"
+                    ImageGenerationQuality.HIGH -> "high"
+                    ImageGenerationQuality.AUTO -> null
+                }
+            }
+        }
     }
 }

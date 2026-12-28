@@ -42,6 +42,7 @@ data class ListenConfig(
     val token: String = "",
     val conversationId: String = "",
     val assistantId: String = "",
+    val authorizedAssistantIds: Set<String> = emptySet(),
 ) {
     val configured: Boolean get() = baseUrl.isNotBlank() && token.isNotBlank()
     override fun toString() = "ListenConfig(configured=$configured, token=***)"
@@ -50,6 +51,7 @@ data class ListenConfig(
 @Serializable
 data class ListenState(
     val conversationId: String = "",
+    val ownerAssistantId: String = "",
     val queue: List<ListenQueueItem> = emptyList(),
     val currentIndex: Int = -1,
     val playing: Boolean = false,
@@ -59,6 +61,7 @@ data class ListenState(
     val lyrics: List<ListenLyric> = emptyList(),
     val error: String? = null,
     val mode: String = "order",
+    val dismissedMiniBarItemId: String? = null,
     @kotlinx.serialization.Transient val lyricStatus: ListenLyricStatus = ListenLyricStatus.NOT_REQUESTED,
 ) {
     val current: ListenQueueItem? get() = queue.getOrNull(currentIndex)
@@ -87,6 +90,7 @@ internal fun ListenState.forRestore(): ListenState = copy(
     lyrics = emptyList(), lyricStatus = ListenLyricStatus.NOT_REQUESTED,
     error = null,
     mode = mode.takeIf { it in setOf("order", "shuffle", "repeat") } ?: "order",
+    dismissedMiniBarItemId = dismissedMiniBarItemId?.takeIf { id -> queue.take(200).any { it.id == id } },
 )
 
 internal fun ListenState.afterPlaybackInterrupted() = copy(playing = false, loading = false,

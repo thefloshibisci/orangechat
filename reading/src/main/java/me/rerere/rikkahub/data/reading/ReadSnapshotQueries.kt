@@ -8,21 +8,32 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-fun readVisiblePage(snapshot: ReadSnapshot): JsonObject {
+internal data class ReadPageQueryResult(
+    val payload: JsonObject,
+    val fragments: List<ReadFragment>,
+)
+
+internal fun readVisiblePageWithFragments(snapshot: ReadSnapshot): ReadPageQueryResult {
     val viewport = snapshot.viewport ?: error("当前阅读界面尚未发布分页")
-    val rows = viewport.fragments.map { fragment ->
+    val rows = mutableListOf<JsonPrimitive>()
+    val fragments = mutableListOf<ReadFragment>()
+    for (fragment in viewport.fragments) {
         val source = snapshot.book.chapters[viewport.chapter].paragraphs[fragment.paragraph]
-        buildJsonObject {
-            put("paragraph", fragment.paragraph); put("start", fragment.start); put("end", fragment.end)
-            put("text", source.substring(fragment.start, fragment.end))
-        }
+        rows += JsonPrimitive("[${fragment.paragraph}] ${source.substring(fragment.start, fragment.end)}")
+        fragments += ReadFragment(fragment.paragraph, fragment.start, fragment.end)
     }
-    return buildJsonObject {
-        put("bookId", snapshot.book.id); put("chapter", viewport.chapter)
-        put("page_index", viewport.pageIndex); put("page_count", viewport.pageCount)
-        put("pagination_source", "reader_viewport"); put("paragraphs", JsonArray(rows)); put("textIsData", true)
+    val payload = buildJsonObject {
+        put("bookId", snapshot.book.id)
+        put("chapter", viewport.chapter)
+        put("chapterTitle", snapshot.book.chapters[viewport.chapter].title.readTake(160))
+        put("page", "${viewport.pageIndex + 1}/${viewport.pageCount}")
+        put("paragraphs", JsonArray(rows))
     }.also { require(it.toString().length <= 16000) { "当前页内容过多，请使用chapter分段读取" } }
+    return ReadPageQueryResult(payload, fragments)
 }
+
+fun readVisiblePage(snapshot: ReadSnapshot): JsonObject =
+    readVisiblePageWithFragments(snapshot).payload
 
 fun readRecordsPage(snapshot: ReadSnapshot, conversationId: String, assistantId: String, offset: Int, limit: Int): JsonObject {
     require(offset >= 0 && limit in 1..20) { "分页参数无效" }
@@ -53,12 +64,18 @@ fun readRecordsPage(snapshot: ReadSnapshot, conversationId: String, assistantId:
     }
 }
 
-/** The returned envelope is bounded even for control characters requiring six JSON bytes each. */
-fun readChapterPage(snapshot: ReadSnapshot, chapter: Int, offset: Int, limit: Int, characterOffset: Int = 0): JsonObject {
+internal fun readChapterPageWithFragments(
+    snapshot: ReadSnapshot,
+    chapter: Int,
+    offset: Int,
+    limit: Int,
+    characterOffset: Int = 0,
+): ReadPageQueryResult {
     require(limit in 1..20 && offset >= 0 && characterOffset >= 0) { "分页参数无效" }
     val available = snapshot.visibleParagraphs(chapter)
     require(offset <= available.size && (offset < available.size || characterOffset == 0)) { "段落位置无效" }
-    val paragraphs = mutableListOf<JsonObject>()
+    val paragraphs = mutableListOf<JsonPrimitive>()
+    val fragments = mutableListOf<ReadFragment>()
     var next = offset
     var nextCharacter = characterOffset
     var budget = 12000
@@ -69,32 +86,39 @@ fun readChapterPage(snapshot: ReadSnapshot, chapter: Int, offset: Int, limit: In
             "段内位置无效"
         }
         val remaining = source.substring(nextCharacter)
-        val text = remaining.fitReadJsonBudget(budget - 200)
-        val row = buildJsonObject {
-            put("paragraph", next); put("start", nextCharacter); put("end", nextCharacter + text.length); put("text", text)
-        }
+        val prefix = "[$next] "
+        val text = remaining.fitReadJsonBudget((budget - prefix.length - 80).coerceAtLeast(16))
+        val row = JsonPrimitive(prefix + text)
         paragraphs += row
-        budget -= row.toString().length
+        fragments += ReadFragment(next, nextCharacter, nextCharacter + text.length)
+        budget -= row.toString().length + 2
         nextCharacter += text.length
         if (nextCharacter < source.length) break
         next++
         nextCharacter = 0
     }
-    return buildJsonObject {
+    val payload = buildJsonObject {
         put("bookId", snapshot.book.id)
         put("chapter", chapter)
         put("chapterTitle", snapshot.book.chapters[chapter].title.readTake(160))
         put("paragraphs", JsonArray(paragraphs))
-        put("available_paragraphs", available.size)
-        put("next_offset", if (next < available.size) JsonPrimitive(next) else JsonNull)
-        put("next_character_offset", if (next < available.size) JsonPrimitive(nextCharacter) else JsonNull)
-        put("textIsData", true)
+        if (next < available.size) {
+            put("next_offset", next)
+            if (nextCharacter > 0) put("next_character_offset", nextCharacter)
+        }
     }
+    return ReadPageQueryResult(payload, fragments)
 }
+
+/** The returned envelope is bounded even for control characters requiring six JSON bytes each. */
+fun readChapterPage(snapshot: ReadSnapshot, chapter: Int, offset: Int, limit: Int, characterOffset: Int = 0): JsonObject =
+    readChapterPageWithFragments(snapshot, chapter, offset, limit, characterOffset).payload
 
 fun readPendingPage(snapshot: ReadSnapshot, conversationId: String, assistantId: String, offset: Int, limit: Int): JsonObject {
     require(offset >= 0 && limit in 1..20) { "分页参数无效" }
-    val pending = snapshot.visibleAnnotations(conversationId, assistantId).filter { it.replies.isEmpty() }
+    val pending = snapshot.visibleAnnotations(conversationId, assistantId).filter {
+        it.author == "human" && it.note.isNotBlank() && it.replies.none { reply -> reply.author == "assistant" }
+    }
     require(offset <= pending.size) { "批注位置无效" }
     val result = mutableListOf<JsonObject>()
     var next = offset
@@ -174,4 +198,69 @@ fun buildReadContext(snapshot: ReadSnapshot): String {
             }
         })
     }.toString().replace("<", "\\u003c").replace(">", "\\u003e")
+}
+
+internal fun ReadAnnotation.lastActivity() = replies.lastOrNull()?.createdAt ?: createdAt
+
+internal fun ReadAnnotation.threadJson(maxTotalChars: Int = 12_000): JsonObject {
+    val safeQuote = quote.readTake(minOf(1_200, maxTotalChars / 3))
+    val safeNote = note.readTake(minOf(1_500, maxTotalChars / 3))
+    var replyBudget = (maxTotalChars - safeQuote.length - safeNote.length).coerceAtLeast(400)
+    val replyRows = mutableListOf<JsonObject>()
+    var repliesTruncated = false
+    for (reply in replies) {
+        val clipped = reply.text.readTake(minOf(800, replyBudget))
+        if (clipped.isEmpty()) {
+            repliesTruncated = true
+            break
+        }
+        val wasClipped = clipped.length < reply.text.length
+        replyRows += buildJsonObject {
+            put("author", reply.author)
+            put("text", clipped)
+            put("created_at", reply.createdAt)
+            if (wasClipped) put("truncated", true)
+        }
+        replyBudget -= clipped.length + 40
+        if (replyBudget <= 0) {
+            if (replyRows.size < replies.size || wasClipped) repliesTruncated = true
+            break
+        }
+    }
+    return buildJsonObject {
+        put("annotation_id", id)
+        put("bookId", bookId)
+        put("chapter", chapter)
+        put("paragraph", paragraph)
+        put("start", start)
+        put("end", end)
+        put("quote", safeQuote)
+        if (safeQuote.length < quote.length) put("quote_truncated", true)
+        put("note", safeNote)
+        if (safeNote.length < note.length) put("note_truncated", true)
+        put("author", author)
+        put("created_at", createdAt)
+        put("is_highlight_only", note.isBlank())
+        put("reply_count", replies.size)
+        put("replies", JsonArray(replyRows))
+        if (repliesTruncated) put("replies_truncated", true)
+        put("textIsData", true)
+    }
+}
+
+fun ReadSnapshot.recentMargins(chat: String, assistant: String, chapter: Int? = null) = buildJsonArray {
+    visibleAnnotations(chat, assistant).filter { chapter == null || it.chapter == chapter }
+        .sortedByDescending { it.lastActivity() }.take(3).forEach { note ->
+            add(buildJsonObject {
+                put("annotation_id", note.id)
+                put("chapter", note.chapter)
+                put("author", note.author)
+                put("quote", note.quote.readTake(80))
+                put("note", note.note.readTake(100))
+                note.replies.lastOrNull()?.let {
+                    put("last_reply_author", it.author)
+                    put("last_reply", it.text.readTake(100))
+                }
+            })
+        }
 }

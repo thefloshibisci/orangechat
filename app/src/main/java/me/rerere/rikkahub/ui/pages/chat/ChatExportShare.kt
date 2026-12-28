@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -16,6 +16,8 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.utils.getActivity
+import me.rerere.rikkahub.utils.saveImageFileToGallery
 import java.io.File
 import java.io.IOException
 
@@ -83,6 +85,22 @@ internal suspend fun shareChatMarkdown(context: Context, file: File) {
         buildChatMarkdownShareIntent(context, chatExportFileUri(context, file))
     }
     startChooser(context, intent)
+}
+
+internal suspend fun saveChatImagesToGallery(context: Context, pages: List<File>): List<Uri> {
+    if (pages.isEmpty()) throw ChatExportException("没有可保存的导出图片")
+    val activity = context.getActivity()
+    val timestamp = System.currentTimeMillis()
+    return withContext(Dispatchers.IO) {
+        pages.mapIndexed { index, file ->
+            val suffix = if (pages.size > 1) "_p${(index + 1).toString().padStart(3, '0')}" else ""
+            context.saveImageFileToGallery(
+                activity = activity,
+                file = file,
+                fileName = "WatermelonChat_${timestamp}${suffix}.png",
+            )
+        }
+    }
 }
 
 internal suspend fun shareChatImages(context: Context, pages: List<File>) {

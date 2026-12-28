@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <accessibility-service
     xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
     android:notificationTimeout="100"
-    android:summary="允许西瓜瓣执行屏幕自动化（点击、滑动、读取界面元素、截图）。仅在助手开启「屏幕自动化」工具时生效。" />
+    android:summary="@string/accessibility_service_summary"
+    android:description="@string/accessibility_service_description" />

@@ -36,35 +36,32 @@ internal fun ReadTurnOptions(settings: ReadSettings, onChange: (ReadSettings) ->
     val colors = readSettingColors()
     Column(Modifier.fillMaxWidth().testTag("read-turn-options"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text("翻页效果", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             choices.forEach { (value, label) ->
                 val selected = settings.mode != "scroll" && settings.pageTurn == value
-                val shape = RoundedCornerShape(8.dp)
+                val shape = RoundedCornerShape(10.dp)
                 Surface(
-                    modifier = Modifier.weight(1f).heightIn(min = 62.dp).clip(shape)
+                    modifier = Modifier.weight(1f).heightIn(min = 64.dp).clip(shape)
                         .selectable(selected = selected, role = Role.RadioButton, onClick = {
                             onChange(settings.copy(pageTurn = value,
                                 mode = if (settings.mode == "scroll") "page" else settings.mode))
                         }).testTag("read-turn-$value"),
                     shape = shape,
-                    color = Color.Transparent,
+                    color = if (selected) colors.wash else Color.Transparent,
                     contentColor = if (selected) colors.ink else MaterialTheme.colorScheme.onSurfaceVariant,
-                    border = null,
+                    border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, colors.ink.copy(alpha = .35f)) else null,
                 ) {
-                    Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    Column(Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         ReadTurnIcon(value, selected)
-                        Text(label, Modifier.background(if (selected) colors.wash else Color.Transparent, CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 1.dp),
+                        Text(label,
                             style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
                     }
                 }
             }
         }
-        Text(if (settings.mode == "scroll") "选择一种效果，进入单页翻读。" else "滑动书页翻读，轻点中间收起或展开工具。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

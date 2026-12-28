@@ -1,0 +1,27 @@
+// Verification-only Gradle init script.
+//
+// Robolectric keeps a download lock under `user.home` and resolves `android-all`
+// artifacts through `maven.repo.local`. When the default user home is not writable,
+// override via Gradle properties or environment variables:
+//   - `-ProbolectricUserHome=...` / `ROBOLECTRIC_USER_HOME` (default: java.io.tmpdir)
+//   - `-ProbolectricMavenLocal=...` / `ROBOLECTRIC_MAVEN_LOCAL` (optional)
+//
+// Usage:
+//   gradlew :app:testDebugUnitTest --tests '...' \
+//     --init-script tools/robolectric-test-home.init.gradle
+allprojects {
+    tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+        def customHome = providers.gradleProperty('robolectricUserHome').orNull
+            ?: System.getenv('ROBOLECTRIC_USER_HOME')
+            ?: System.getProperty('java.io.tmpdir')
+        if (customHome) {
+            systemProperty 'user.home', customHome
+        }
+        def customMavenLocal = providers.gradleProperty('robolectricMavenLocal').orNull
+            ?: System.getenv('ROBOLECTRIC_MAVEN_LOCAL')
+        if (customMavenLocal) {
+            systemProperty 'maven.repo.local', customMavenLocal
+        }
+        systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    }
+}

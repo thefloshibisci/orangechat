@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -31,19 +31,22 @@ import java.util.Date
 import java.util.Locale
 
 private const val SCREENSHOT_CACHE_DIR = "screenshots"
-private const val PICTURES_SUBDIR = "RikkaHub/Screenshots"
+private const val PICTURES_SUBDIR = "WatermelonChat/Screenshots"
 private const val PRUNE_OLDER_THAN_MS = 60L * 60L * 1000L  // 1 hour — cache only
 
 private fun pruneOldCacheScreenshots(dir: File) {
     val cutoff = System.currentTimeMillis() - PRUNE_OLDER_THAN_MS
-    dir.listFiles()?.forEach { f ->
-        if (f.lastModified() < cutoff) f.delete()
-    }
+    dir.listFiles()?.filter { it.isFile && it.name.startsWith("screen-") && it.extension == "png" }
+        ?.sortedByDescending { it.lastModified() }
+        ?.forEachIndexed { index, file ->
+            val age = System.currentTimeMillis() - file.lastModified()
+            if (file.lastModified() < cutoff || (index >= 31 && age > 60_000L)) file.delete()
+        }
 }
 
 fun takeScreenshotTool(context: Context): Tool = Tool(
     name = "take_screenshot",
-    description = "Capture the current display via AccessibilityService and return it as a vision attachment. PNG also saved to Pictures/RikkaHub/Screenshots/ — gallery_path in the result is the on-device absolute path. Secure surfaces (banking, DRM, password fields) error gracefully. OS-rate-limited to ~1/sec.",
+    description = "Capture the current display via AccessibilityService and return it as a vision attachment. PNG also saved to Pictures/WatermelonChat/Screenshots/ — gallery_path in the result is the on-device absolute path. Protected surfaces may be blank or rejected. Screenshots can include visible private information.",
     needsApproval = true,
     parameters = {
         InputSchema.Obj(
@@ -56,7 +59,11 @@ fun takeScreenshotTool(context: Context): Tool = Tool(
         )
     },
     execute = { input ->
-        val displayId = input.jsonObject["display_id"]?.jsonPrimitive?.intOrNull ?: 0
+        val displayId = input.jsonObject["display_id"]?.jsonPrimitive?.intOrNull
+            ?: if ("display_id" in input.jsonObject) -1 else 0
+        if (displayId < 0) return@Tool listOf(UIMessagePart.Text(
+            buildJsonObject { put("error", "display_id must be a non-negative integer") }.toString()
+        ))
 
         val outcome = AccessibilityServiceHandle.withService { svc ->
             val cacheDir = File(context.cacheDir, SCREENSHOT_CACHE_DIR).apply { mkdirs() }
@@ -89,20 +96,21 @@ fun takeScreenshotTool(context: Context): Tool = Tool(
                     val cacheFile = File(File(context.cacheDir, SCREENSHOT_CACHE_DIR), "screen-$ts.png")
                     try {
                         FileOutputStream(cacheFile).use { os ->
-                            res.bitmap.compress(Bitmap.CompressFormat.PNG, 100, os)
+                            check(res.bitmap.compress(Bitmap.CompressFormat.PNG, 100, os))
                         }
                     } catch (t: Throwable) {
-                        res.bitmap.recycle()
+                        cacheFile.delete()
                         return@withService buildJsonObject {
                             put("error", "write_failed")
                             put("reason", t.message ?: t::class.simpleName ?: "unknown")
                         }
+                    } finally {
+                        res.bitmap.recycle()
                     }
 
-                    // 2) Save a user-visible copy to Pictures/RikkaHub/Screenshots — visible in
+                    // 2) Save a user-visible copy to Pictures/WatermelonChat/Screenshots — visible in
                     //    Gallery, the Files app, and the list_files / find_files tools.
-                    val galleryPath: String? = saveToGallery(context, res.bitmap, displayName)
-                    res.bitmap.recycle()
+                    val galleryPath: String? = saveToGallery(context, cacheFile, displayName)
 
                     svc.appendLog(
                         ActionLogEntry(
@@ -134,7 +142,7 @@ fun takeScreenshotTool(context: Context): Tool = Tool(
 )
 
 /**
- * Persist [bitmap] as a PNG into the device gallery at Pictures/RikkaHub/Screenshots/.
+ * Persist [cacheFile] as a PNG into the device gallery at Pictures/WatermelonChat/Screenshots/.
  *
  * Q+ (API 29+): use MediaStore (no permission required for own-app inserts; visible to
  * the user's Gallery app via media indexing).
@@ -145,7 +153,7 @@ fun takeScreenshotTool(context: Context): Tool = Tool(
  *
  * Returns the absolute on-device path the user can navigate to, or null on any failure.
  */
-private fun saveToGallery(context: Context, bitmap: Bitmap, displayName: String): String? {
+private fun saveToGallery(context: Context, cacheFile: File, displayName: String): String? {
     return runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -162,15 +170,16 @@ private fun saveToGallery(context: Context, bitmap: Bitmap, displayName: String)
                 values
             ) ?: return null
 
-            context.contentResolver.openOutputStream(uri)?.use { os ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, os)
-            } ?: run {
+            try {
+                checkNotNull(context.contentResolver.openOutputStream(uri)).use { os ->
+                    cacheFile.inputStream().use { it.copyTo(os) }
+                }
+                val finalize = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                check(context.contentResolver.update(uri, finalize, null, null) > 0)
+            } catch (error: Exception) {
                 context.contentResolver.delete(uri, null, null)
-                return null
+                throw error
             }
-
-            val finalize = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            context.contentResolver.update(uri, finalize, null, null)
 
             // Resolve the public on-device path for the JSON envelope and ActionLog.
             context.contentResolver.query(
@@ -184,7 +193,7 @@ private fun saveToGallery(context: Context, bitmap: Bitmap, displayName: String)
             val targetDir = File(pictures, PICTURES_SUBDIR).apply { mkdirs() }
             val out = File(targetDir, displayName)
             FileOutputStream(out).use { os ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, os)
+                cacheFile.inputStream().use { it.copyTo(os) }
             }
             // Tell MediaScanner so the gallery picks it up promptly.
             android.media.MediaScannerConnection.scanFile(

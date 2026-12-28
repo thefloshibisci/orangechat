@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -227,6 +227,11 @@ class RikkaHubApp : Application() {
         get<AppScope>().launch(Dispatchers.IO) {
             runCatching {
                 get<FilesManager>().syncFolder()
+                runCatching {
+                    get<me.rerere.rikkahub.plugin.imagehub.ImageHubService>().cleanupOrphansAndTempFiles()
+                }.onFailure {
+                    Log.w(TAG, "ImageHub orphan cleanup skipped", it)
+                }
                 val prefs = getSharedPreferences("attachment_maintenance", MODE_PRIVATE)
                 if (!prefs.getBoolean("repaired_v1", false)) {
                     get<ChatService>().cleanInvalidAttachments()

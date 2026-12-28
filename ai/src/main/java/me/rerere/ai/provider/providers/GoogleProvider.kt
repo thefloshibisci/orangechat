@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -35,6 +35,7 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.provider.BuiltInTools
+import me.rerere.ai.provider.ImageEditParams
 import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.Model
@@ -46,9 +47,12 @@ import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.supportsDirectAudio
 import me.rerere.ai.provider.providers.vertex.ServiceAccountTokenProvider
 import me.rerere.ai.provider.providers.google.InteractionsAPI
+import me.rerere.ai.provider.providers.google.geminiThinkingLevel
+import me.rerere.ai.provider.providers.google.usesGeminiThinkingLevel
 import me.rerere.ai.registry.ModelRegistry
 import me.rerere.ai.ui.ImageAspectRatio
 import me.rerere.ai.ui.ImageGenerationItem
+import me.rerere.ai.ui.ImageGenerationQuality
 import me.rerere.ai.ui.ImageGenerationResult
 import me.rerere.ai.ui.MessageChunk
 import me.rerere.ai.ui.UIMessage
@@ -69,6 +73,7 @@ import me.rerere.common.http.await
 import me.rerere.common.http.jsonPrimitiveOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -76,11 +81,15 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import org.apache.commons.text.StringEscapeUtils
+import java.io.File
+import java.util.Base64
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 private const val TAG = "GoogleProvider"
 private const val THOUGHT_SIGNATURE_VALIDATION_BYPASS = "skip_thought_signature_validator"
+
+class GoogleModelListException(message: String) : IllegalStateException(message)
 
 class GoogleProvider(private val client: OkHttpClient, context: Context? = null) : Provider<ProviderSetting.Google> {
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
@@ -127,42 +136,81 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
 
     override suspend fun listModels(providerSetting: ProviderSetting.Google): List<Model> =
         withContext(Dispatchers.IO) {
-            val url = buildUrl(providerSetting = providerSetting, path = "models?pageSize=100")
-            val request = transformRequest(
-                providerSetting = providerSetting,
-                request = Request.Builder()
-                    .url(url)
-                    .get()
-                    .build()
-            )
-            val response = client.newCall(request).await()
-            if (response.isSuccessful) {
-                val body = response.body?.string() ?: error("empty body")
-                Log.d(TAG, "listModels: $body")
-                val bodyObject = json.parseToJsonElement(body).jsonObject
-                val models = bodyObject["models"]?.jsonArray ?: return@withContext emptyList()
-
-                models.mapNotNull {
-                    val modelObject = it.jsonObject
-
-                    // 忽略非chat/embedding模型
-                    val supportedGenerationMethods =
-                        modelObject["supportedGenerationMethods"]!!.jsonArray
-                            .map { method -> method.jsonPrimitive.content }
-                    if ("generateContent" !in supportedGenerationMethods && "embedContent" !in supportedGenerationMethods) {
-                        return@mapNotNull null
-                    }
-
-                    Model(
-                        modelId = modelObject["name"]!!.jsonPrimitive.content.substringAfter("/"),
-                        displayName = modelObject["displayName"]!!.jsonPrimitive.content,
-                        type = if ("generateContent" in supportedGenerationMethods) ModelType.CHAT else ModelType.EMBEDDING,
-                    )
-                }
+            val vertex = providerSetting.vertexAI
+            val hint = if (vertex) {
+                "Vertex AI 无法列举模型，请检查凭据和 Model Garden 权限，或手动添加模型。"
             } else {
-                emptyList()
+                "请核对 Google 接口地址和 API Key。"
             }
+            val endpoint = if (vertex) {
+                "https://aiplatform.googleapis.com/v1beta1/publishers/google/models".toHttpUrl()
+            } else {
+                val base = providerSetting.baseUrl.trim().toHttpUrlOrNull()
+                    ?: throw GoogleModelListException("Google 接口地址无效")
+                base.newBuilder().addPathSegment("models").build()
+            }
+            // Keep the same credential across pages, including when key rotation is enabled.
+            val request = transformRequest(providerSetting, Request.Builder().url(endpoint).build())
+            val models = linkedMapOf<String, Model>()
+            val seenTokens = mutableSetOf<String>()
+            var token: String? = null
+            for (page in 1..20) {
+                val url = request.url.newBuilder().setQueryParameter("pageSize", "100")
+                token?.let { url.setQueryParameter("pageToken", it) }
+                val pageRequest = request.newBuilder().url(url.build()).build()
+                val result = client.newCall(pageRequest).await().use { response ->
+                    if (!response.isSuccessful) {
+                        // Gateways may echo credentials in the error message, headers or URL.
+                        val summary = when (response.code) {
+                            400 -> "请求参数或密钥无效"
+                            401 -> "身份验证失败"
+                            403 -> "无权访问模型列表"
+                            404 -> "找不到模型列表接口"
+                            429 -> "请求过于频繁或配额不足"
+                            in 500..599 -> "上游服务异常"
+                            else -> "模型列表请求失败"
+                        }
+                        throw GoogleModelListException("HTTP ${response.code} $summary。$hint")
+                    }
+                    val body = response.body.string()
+                    try {
+                        json.parseToJsonElement(body) as? JsonObject
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    } ?: throw GoogleModelListException("模型接口未返回有效的 JSON 对象。$hint")
+                }
+                val entries = listOf("models", "data", "publisherModels")
+                    .firstNotNullOfOrNull { result[it] as? JsonArray }
+                    ?: throw GoogleModelListException("响应中缺少模型列表。$hint")
+                for (entry in entries) {
+                    val model = (entry as? JsonObject)?.toListedModel() ?: continue
+                    models.putIfAbsent(model.modelId, model)
+                }
+                token = result.stringField("nextPageToken")
+                if (token == null || !seenTokens.add(token)) break
+            }
+            if (vertex && models.isEmpty()) throw GoogleModelListException(hint)
+            models.values.toList()
         }
+
+    private fun JsonObject.stringField(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.ifBlank { null }
+
+    private fun JsonObject.toListedModel(): Model? {
+        val id = listOf("name", "id").firstNotNullOfOrNull { key ->
+            stringField(key)?.removePrefix("publishers/google/models/")
+                ?.removePrefix("models/")?.trim()?.ifBlank { null }
+        } ?: return null
+        val methods = (this["supportedGenerationMethods"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }
+        val type = when {
+            "generatecontent" in methods || "streamgeneratecontent" in methods -> ModelType.CHAT
+            methods.any { it == "predict" || it.startsWith("generateimage") } -> ModelType.IMAGE
+            methods.any { it.contains("embed") } -> ModelType.EMBEDDING
+            else -> ModelType.CHAT
+        }
+        return Model(modelId = id, displayName = stringField("displayName") ?: id, type = type)
+    }
 
     override suspend fun generateText(
         providerSetting: ProviderSetting.Google,
@@ -172,7 +220,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
         if (providerSetting.useInteractionsApi) {
             return@withContext interactionsApi.generateText(providerSetting, messages, params)
         }
-        val requestBody = buildCompletionRequestBody(messages, params)
+        val requestBody = buildCompletionRequestBody(messages, params, vertexAI = providerSetting.vertexAI)
 
         val url = buildUrl(
             providerSetting = providerSetting,
@@ -233,7 +281,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             close()
             return@callbackFlow
         }
-        val requestBody = buildCompletionRequestBody(messages, params)
+        val requestBody = buildCompletionRequestBody(messages, params, vertexAI = providerSetting.vertexAI)
 
         val url = buildUrl(
             providerSetting = providerSetting,
@@ -366,7 +414,13 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
 
     private fun buildCompletionRequestBody(
         messages: List<UIMessage>,
-        params: TextGenerationParams
+        params: TextGenerationParams,
+    ): JsonObject = buildCompletionRequestBody(messages, params, vertexAI = false)
+
+    private fun buildCompletionRequestBody(
+        messages: List<UIMessage>,
+        params: TextGenerationParams,
+        vertexAI: Boolean,
     ): JsonObject = buildJsonObject {
         // System message if available
         val systemMessage = messages.firstOrNull { it.role == MessageRole.SYSTEM }
@@ -396,29 +450,37 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             }
             if (params.model.abilities.contains(ModelAbility.REASONING)) {
                 put("thinkingConfig", buildJsonObject {
-                    put("includeThoughts", true)
-
-                    val isGeminiPro =
-                        params.model.modelId.contains(Regex("2\\.5.*pro", RegexOption.IGNORE_CASE))
+                    val lowerModel = params.model.modelId.lowercase()
+                    val isGeminiPro = lowerModel.contains(Regex("2\\.5.*pro"))
+                    val useThinkingLevel = usesGeminiThinkingLevel(params.model.modelId)
+                    val isAlwaysThinkingLegacy =
+                        lowerModel.contains("carbon") ||
+                            lowerModel.contains("hydrogen") ||
+                            lowerModel.contains("neon")
 
                     when (params.reasoningLevel) {
-                        ReasoningLevel.AUTO -> {} // 自动模式，不设置参数
+                        ReasoningLevel.AUTO -> {
+                            put("includeThoughts", true)
+                        }
 
                         ReasoningLevel.OFF -> {
-                            if (ModelRegistry.GEMINI_3_SERIES.match(modelId = params.model.modelId)) {
-                                put("thinkingLevel", "minimal")
-                            } else if (!isGeminiPro) {
+                            put("includeThoughts", false)
+                            if (useThinkingLevel) {
+                                geminiThinkingLevel(params.model.modelId, ReasoningLevel.OFF)?.let {
+                                    put("thinkingLevel", it)
+                                }
+                            } else if (isGeminiPro) {
+                                put("thinkingBudget", 128)
+                            } else if (!isAlwaysThinkingLegacy) {
                                 put("thinkingBudget", 0)
-                                put("includeThoughts", false)
                             }
                         }
 
                         else -> {
-                            if (ModelRegistry.GEMINI_3_SERIES.match(modelId = params.model.modelId)) {
-                                when (params.reasoningLevel) {
-                                    ReasoningLevel.LOW -> put("thinkingLevel", "low")
-                                    ReasoningLevel.MEDIUM -> put("thinkingLevel", "medium")
-                                    else -> put("thinkingLevel", "high") // HIGH, XHIGH
+                            put("includeThoughts", true)
+                            if (useThinkingLevel) {
+                                geminiThinkingLevel(params.model.modelId, params.reasoningLevel)?.let {
+                                    put("thinkingLevel", it)
                                 }
                             } else {
                                 put("thinkingBudget", params.reasoningLevel.budgetTokens)
@@ -439,47 +501,40 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             )
         )
 
-        // Tools
-        if (params.tools.isNotEmpty() && params.model.abilities.contains(ModelAbility.TOOL)) {
+        // Tools (combine functionDeclarations and built-in server tools into a single array)
+        val useFunctionTools = params.tools.isNotEmpty() && params.model.abilities.contains(ModelAbility.TOOL)
+        val builtInToolEntries = params.model.tools.mapNotNull { builtInTool ->
+            when (builtInTool) {
+                BuiltInTools.Search -> buildJsonObject { put("googleSearch", buildJsonObject {}) }
+                BuiltInTools.UrlContext -> buildJsonObject { put("urlContext", buildJsonObject {}) }
+                else -> null
+            }
+        }
+        if (useFunctionTools || builtInToolEntries.isNotEmpty()) {
             put("tools", buildJsonArray {
-                add(buildJsonObject {
-                    put("functionDeclarations", buildJsonArray {
-                        params.tools.forEach { tool ->
-                            add(buildJsonObject {
-                                put("name", JsonPrimitive(tool.name))
-                                put("description", JsonPrimitive(tool.description))
-                                put(
-                                    key = "parameters",
-                                    element = json.encodeToJsonElement(tool.parameters())
-                                        .toGeminiFunctionParameters()
-                                )
-                            })
-                        }
+                if (useFunctionTools) {
+                    add(buildJsonObject {
+                        put("functionDeclarations", buildJsonArray {
+                            params.tools.forEach { tool ->
+                                add(buildJsonObject {
+                                    put("name", JsonPrimitive(tool.name))
+                                    put("description", JsonPrimitive(tool.description))
+                                    put(
+                                        key = "parameters",
+                                        element = json.encodeToJsonElement(tool.parameters())
+                                            .toGeminiFunctionParameters()
+                                    )
+                                })
+                            }
+                        })
                     })
-                })
+                }
+                builtInToolEntries.forEach { add(it) }
             })
         }
-        // Model BuiltIn Tools
-        // 目前不能和工具调用兼容
-        if (params.model.tools.isNotEmpty()) {
-            put("tools", buildJsonArray {
-                params.model.tools.forEach { builtInTool ->
-                    when (builtInTool) {
-                        BuiltInTools.Search -> {
-                            add(buildJsonObject {
-                                put("googleSearch", buildJsonObject {})
-                            })
-                        }
-
-                        BuiltInTools.UrlContext -> {
-                            add(buildJsonObject {
-                                put("urlContext", buildJsonObject {})
-                            })
-                        }
-
-                        else -> {}
-                    }
-                }
+        if (useFunctionTools && builtInToolEntries.isNotEmpty() && !vertexAI) {
+            put("toolConfig", buildJsonObject {
+                put("includeServerSideToolInvocations", true)
             })
         }
 
@@ -531,12 +586,12 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             message["role"]?.jsonPrimitive?.contentOrNull ?: "model"
         )
         val content = message["content"]?.jsonObject ?: error("No content")
-        val parts = content["parts"]?.jsonArray?.map { part ->
+        val parts = content["parts"]?.jsonArray?.mapNotNull { part ->
             parseMessagePart(part.jsonObject)
         } ?: emptyList()
 
         val groundingMetadata = message["groundingMetadata"]?.jsonObject
-        Log.i(TAG, "parseMessage: $groundingMetadata")
+        runCatching { Log.i(TAG, "parseMessage: $groundingMetadata") }
         val annotations = parseSearchGroundingMetadata(groundingMetadata)
 
         return UIMessage(
@@ -558,11 +613,11 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 url = uri
             )
         }
-        Log.i(TAG, "parseSearchGroundingMetadata: $chunks")
+        runCatching { Log.i(TAG, "parseSearchGroundingMetadata: $chunks") }
         return chunks
     }
 
-    private fun parseMessagePart(jsonObject: JsonObject): UIMessagePart {
+    private fun parseMessagePart(jsonObject: JsonObject): UIMessagePart? {
         return when {
             jsonObject.containsKey("text") -> {
                 val thought = jsonObject["thought"]?.jsonPrimitive?.booleanOrNull ?: false
@@ -618,7 +673,18 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 )
             }
 
-            else -> error("unknown message part type: $jsonObject")
+            jsonObject.containsKey("toolCall") ||
+                jsonObject.containsKey("toolResponse") ||
+                jsonObject.containsKey("executableCode") ||
+                jsonObject.containsKey("codeExecutionResult") -> {
+                runCatching { Log.d(TAG, "Ignoring server-side tool part: ${jsonObject.keys}") }
+                null
+            }
+
+            else -> {
+                runCatching { Log.w(TAG, "Unknown message part keys: ${jsonObject.keys}") }
+                null
+            }
         }
     }
 
@@ -901,23 +967,21 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             "Expected Google provider setting"
         }
 
-        val requestBody = buildJsonObject {
-            putJsonArray("instances") {
-                add(buildJsonObject {
-                    put("prompt", params.prompt)
-                })
-            }
-            putJsonObject("parameters") {
-                put("sampleCount", params.numOfImages)
-                put(
-                    "aspectRatio", when (params.aspectRatio) {
-                        ImageAspectRatio.SQUARE -> "1:1"
-                        ImageAspectRatio.LANDSCAPE -> "16:9"
-                        ImageAspectRatio.PORTRAIT -> "9:16"
-                    }
-                )
-            }
-        }.mergeCustomBody(params.customBody)
+        if (isGeminiImageGenerationModel(params.model.modelId)) {
+            return@withContext generateImagesWithGeminiContent(
+                providerSetting = providerSetting,
+                modelId = params.model.modelId,
+                prompt = params.prompt,
+                referenceImagePaths = emptyList(),
+                numOfImages = params.numOfImages,
+                aspectRatio = params.aspectRatio,
+                quality = params.quality,
+                customHeaders = params.customHeaders,
+                customBody = params.customBody,
+            )
+        }
+
+        val requestBody = buildImagenPredictBody(params)
 
         val url = buildUrl(
             providerSetting = providerSetting,
@@ -940,12 +1004,12 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 .build()
         )
 
-        val response = client.newCall(request).await()
-        if (!response.isSuccessful) {
-            error("Failed to generate image: ${response.code} ${response.body.string()}")
+        val bodyStr = client.newCall(request).await().use { response ->
+            if (!response.isSuccessful) {
+                error("Failed to generate image: ${response.code} ${response.body.string()}")
+            }
+            response.body.string()
         }
-
-        val bodyStr = response.body.string()
         val bodyJson = json.parseToJsonElement(bodyStr).jsonObject
 
         val predictions = bodyJson["predictions"]?.jsonArray ?: error("No predictions in response")
@@ -955,13 +1019,257 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             val bytesBase64Encoded = predictionObj["bytesBase64Encoded"]?.jsonPrimitive?.contentOrNull
 
             if (bytesBase64Encoded != null) {
+                val mimeType = predictionObj["mimeType"]?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.startsWith("image/", ignoreCase = true) }
+                    ?: "image/png"
                 ImageGenerationItem(
                     data = bytesBase64Encoded,
-                    mimeType = "image/png"
+                    mimeType = mimeType
                 )
             } else null
         }
 
         ImageGenerationResult(items = items)
+    }
+
+    override suspend fun editImage(
+        providerSetting: ProviderSetting,
+        params: ImageEditParams,
+    ): ImageGenerationResult = withContext(Dispatchers.IO) {
+        require(providerSetting is ProviderSetting.Google) {
+            "Expected Google provider setting"
+        }
+        require(params.images.isNotEmpty()) {
+            "At least one image is required"
+        }
+
+        generateImagesWithGeminiContent(
+            providerSetting = providerSetting,
+            modelId = params.model.modelId,
+            prompt = params.prompt,
+            referenceImagePaths = params.images,
+            numOfImages = params.numOfImages,
+            aspectRatio = params.aspectRatio,
+            quality = params.quality,
+            customHeaders = params.customHeaders,
+            customBody = params.customBody,
+        )
+    }
+
+    private suspend fun generateImagesWithGeminiContent(
+        providerSetting: ProviderSetting.Google,
+        modelId: String,
+        prompt: String,
+        referenceImagePaths: List<String>,
+        numOfImages: Int,
+        aspectRatio: ImageAspectRatio,
+        quality: ImageGenerationQuality,
+        customHeaders: List<me.rerere.ai.provider.CustomHeader>,
+        customBody: List<me.rerere.ai.provider.CustomBody>,
+    ): ImageGenerationResult {
+        val inlineParts = referenceImagePaths.map { path ->
+            val file = File(path)
+            require(file.exists() && file.isFile) {
+                "Reference image does not exist: $path"
+            }
+            val ext = file.extension.lowercase()
+            require(ext in SUPPORTED_GOOGLE_EDIT_IMAGE_EXTENSIONS) {
+                "Unsupported reference image type for Google image edit: $ext"
+            }
+            val size = file.length()
+            require(size in 1..MAX_GOOGLE_REFERENCE_IMAGE_BYTES) {
+                "Reference image size out of bounds ($size bytes): ${file.name}"
+            }
+            val mimeType = when (ext) {
+                "jpg", "jpeg" -> "image/jpeg"
+                "webp" -> "image/webp"
+                else -> "image/png"
+            }
+            mimeType to Base64.getEncoder().encodeToString(file.readBytes())
+        }
+
+        val requestBody = buildGeminiImageContentBody(
+            modelId = modelId,
+            prompt = prompt,
+            inlineImages = inlineParts,
+            aspectRatio = aspectRatio,
+            quality = quality,
+            customBody = customBody,
+        )
+
+        val url = buildUrl(
+            providerSetting = providerSetting,
+            path = if (providerSetting.vertexAI) {
+                "publishers/google/models/$modelId:generateContent"
+            } else {
+                "models/$modelId:generateContent"
+            }
+        )
+
+        val targetCount = numOfImages.coerceIn(1, 4)
+        val collected = mutableListOf<ImageGenerationItem>()
+        var attempts = 0
+        while (collected.size < targetCount && attempts < targetCount) {
+            attempts++
+            val request = transformRequest(
+                providerSetting = providerSetting,
+                request = Request.Builder()
+                    .url(url)
+                    .headers(customHeaders.toHeaders())
+                    .post(requestBody.toJsonRequestBody())
+                    .configureReferHeaders(providerSetting.baseUrl)
+                    .build()
+            )
+            val bodyStr = client.newCall(request).await().use { response ->
+                if (!response.isSuccessful) {
+                    error("Failed to generate image: ${response.code} ${response.body.string()}")
+                }
+                response.body.string()
+            }
+            val parsed = parseGeminiImageResponse(bodyStr)
+            if (parsed.isEmpty()) {
+                val fallbackMessage = extractGeminiImageFailureDetail(bodyStr)
+                error("Google image model returned no images${fallbackMessage?.let { ": $it" } ?: ""}")
+            }
+            collected.addAll(parsed)
+        }
+
+        return ImageGenerationResult(items = collected.take(targetCount))
+    }
+
+    companion object {
+        private val SUPPORTED_GOOGLE_EDIT_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
+        private const val MAX_GOOGLE_REFERENCE_IMAGE_BYTES = 12L * 1024 * 1024
+
+        internal fun isGeminiImageGenerationModel(modelId: String): Boolean {
+            val lower = modelId.lowercase()
+            return lower.contains("gemini") || lower.contains("banana")
+        }
+
+        internal fun resolveImagenAspectRatio(aspectRatio: ImageAspectRatio): String = when (aspectRatio) {
+            ImageAspectRatio.SQUARE -> "1:1"
+            ImageAspectRatio.PORTRAIT_3_4,
+            ImageAspectRatio.PORTRAIT_2_3,
+            ImageAspectRatio.PORTRAIT_4_5 -> "3:4"
+            ImageAspectRatio.LANDSCAPE_4_3,
+            ImageAspectRatio.LANDSCAPE_3_2,
+            ImageAspectRatio.LANDSCAPE_5_4 -> "4:3"
+            ImageAspectRatio.PORTRAIT -> "9:16"
+            ImageAspectRatio.LANDSCAPE,
+            ImageAspectRatio.ULTRAWIDE_21_9 -> "16:9"
+        }
+
+        internal fun resolveGeminiImageSize(
+            quality: ImageGenerationQuality,
+            modelId: String,
+        ): String? {
+            if (quality == ImageGenerationQuality.AUTO) return null
+            val lower = modelId.lowercase()
+            if (lower.contains("2.0-flash") || lower.contains("2.5-flash")) {
+                return null
+            }
+            return when (quality) {
+                ImageGenerationQuality.LOW -> "1K"
+                ImageGenerationQuality.MEDIUM -> "2K"
+                ImageGenerationQuality.HIGH -> "4K"
+                ImageGenerationQuality.AUTO -> null
+            }
+        }
+
+        internal fun buildImagenPredictBody(params: ImageGenerationParams): JsonObject =
+            buildJsonObject {
+                putJsonArray("instances") {
+                    add(buildJsonObject {
+                        put("prompt", params.prompt)
+                    })
+                }
+                putJsonObject("parameters") {
+                    put("sampleCount", params.numOfImages)
+                    put("aspectRatio", resolveImagenAspectRatio(params.aspectRatio))
+                }
+            }.mergeCustomBody(params.customBody)
+
+        internal fun buildGeminiImageContentBody(
+            modelId: String,
+            prompt: String,
+            inlineImages: List<Pair<String, String>>,
+            aspectRatio: ImageAspectRatio,
+            quality: ImageGenerationQuality,
+            customBody: List<me.rerere.ai.provider.CustomBody> = emptyList(),
+        ): JsonObject = buildJsonObject {
+            putJsonArray("contents") {
+                add(buildJsonObject {
+                    put("role", "user")
+                    putJsonArray("parts") {
+                        inlineImages.forEach { (mimeType, base64Data) ->
+                            add(buildJsonObject {
+                                putJsonObject("inlineData") {
+                                    put("mimeType", mimeType)
+                                    put("data", base64Data)
+                                }
+                            })
+                        }
+                        add(buildJsonObject {
+                            put("text", prompt)
+                        })
+                    }
+                })
+            }
+            putJsonObject("generationConfig") {
+                putJsonArray("responseModalities") {
+                    add(JsonPrimitive("IMAGE"))
+                    add(JsonPrimitive("TEXT"))
+                }
+                putJsonObject("imageConfig") {
+                    put("aspectRatio", aspectRatio.ratio)
+                    resolveGeminiImageSize(quality, modelId)?.let { imageSize ->
+                        put("imageSize", imageSize)
+                    }
+                }
+            }
+        }.mergeCustomBody(customBody)
+
+        internal fun parseGeminiImageResponse(bodyStr: String): List<ImageGenerationItem> {
+            val bodyJson = json.parseToJsonElement(bodyStr).jsonObject
+            val candidates = bodyJson["candidates"]?.jsonArray ?: return emptyList()
+            val results = mutableListOf<ImageGenerationItem>()
+            candidates.forEach { candidateEl ->
+                val parts = candidateEl.jsonObject["content"]?.jsonObject?.get("parts")?.jsonArray
+                    ?: return@forEach
+                parts.forEach { partEl ->
+                    val partObj = partEl.jsonObject
+                    val inlineObj = (partObj["inlineData"] ?: partObj["inline_data"]) as? JsonObject
+                        ?: return@forEach
+                    val mimeType = (inlineObj["mimeType"] ?: inlineObj["mime_type"])
+                        ?.jsonPrimitiveOrNull?.contentOrNull
+                        ?: return@forEach
+                    val data = inlineObj["data"]?.jsonPrimitiveOrNull?.contentOrNull
+                        ?.takeIf { it.isNotBlank() }
+                        ?: return@forEach
+                    if (mimeType.startsWith("image/", ignoreCase = true)) {
+                        results.add(ImageGenerationItem(data = data, mimeType = mimeType))
+                    }
+                }
+            }
+            return results
+        }
+
+        private fun extractGeminiImageFailureDetail(bodyStr: String): String? = runCatching {
+            val root = json.parseToJsonElement(bodyStr).jsonObject
+            val blockReason = root["promptFeedback"]?.jsonObject?.get("blockReason")
+                ?.jsonPrimitiveOrNull?.contentOrNull
+            if (!blockReason.isNullOrBlank()) return@runCatching "blockReason=$blockReason"
+            val firstCandidate = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+            val finishReason = firstCandidate?.get("finishReason")?.jsonPrimitiveOrNull?.contentOrNull
+            val textParts = firstCandidate?.get("content")?.jsonObject?.get("parts")?.jsonArray
+                ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitiveOrNull?.contentOrNull?.trim() }
+                ?.filter { it.isNotBlank() }
+                ?.joinToString(" ")
+                ?.take(200)
+            listOfNotNull(
+                finishReason?.takeIf { it.isNotBlank() && it != "STOP" }?.let { "finishReason=$it" },
+                textParts?.takeIf { it.isNotBlank() },
+            ).joinToString(" | ").takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 }

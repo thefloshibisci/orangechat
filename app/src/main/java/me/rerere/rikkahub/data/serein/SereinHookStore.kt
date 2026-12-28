@@ -41,6 +41,8 @@ interface SereinHookDAO {
     suspend fun owner(conversation: String): String?
     @Query("SELECT * FROM serein_hook_snapshot WHERE conversationId=:conversation AND userMessageId=:user")
     suspend fun snapshot(conversation: String, user: String): SereinHookSnapshot?
+    @Query("DELETE FROM serein_hook_snapshot WHERE conversationId=:conversation AND userMessageId=:user")
+    suspend fun removeSnapshot(conversation: String, user: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(snapshot: SereinHookSnapshot)
     @Query("""DELETE FROM serein_hook_snapshot WHERE conversationId=:conversation AND userMessageId NOT IN
         (SELECT userMessageId FROM serein_hook_snapshot WHERE conversationId=:conversation ORDER BY createdAt DESC, userMessageId DESC LIMIT 64)""")

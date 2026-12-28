@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -200,7 +200,84 @@ internal const val bridgeJavascript = """
             return bridgeCall('localDataTask', {requestJson: typeof requestJson === 'string' ? requestJson : JSON.stringify(requestJson)});
         },
         localDataPickImages: function() { return bridgeCall('localDataPickImages', {}); },
-        localDataHostInfo: function() { return bridgeCall('localDataHostInfo', {}); }
+        localDataHostInfo: function() { return bridgeCall('localDataHostInfo', {}); },
+        // OrangeChatTheme v2 主题管理（需插件 manifest 声明 theme.manage 权限；原生校验）。
+        themes: {
+            list: function() { return bridgeCall('themeList', {}); },
+            active: function() { return bridgeCall('themeActive', {}); },
+            detail: function(id) { return bridgeCall('themeDetail', {id: id}); },
+            preview: function(id) { return bridgeCall('themePreview', {id: id}); },
+            previewZip: function() { return bridgeCall('themePreviewZip', {}); },
+            importZip: function() { return bridgeCall('themeImport', {}); },
+            apply: function(id, options) {
+                var reset = true;
+                if (options && options.resetDisplayOverrides === false) reset = false;
+                return bridgeCall('themeApply', {id: id, resetDisplayOverrides: reset ? 'true' : 'false'});
+            },
+            remove: function(id) { return bridgeCall('themeDelete', {id: id}); },
+            restoreDefault: function() { return bridgeCall('themeRestoreDefault', {}); },
+            clearPreview: function() { return bridgeCall('themeClearPreview', {}); }
+        },
+        // ImageHub 共享图片工作台与原生私有缩略图预览（原生鉴权，不暴露文件路径或桥接凭据）。
+        imageHub: {
+            capabilities: function() { return bridgeCall('imageHubCapabilities', {}); },
+            privatePreviewUrl: function(assetKey, maxEdge) {
+                var p = {assetKey: assetKey || ''};
+                if (maxEdge !== undefined && maxEdge !== null) p.maxEdge = String(maxEdge);
+                return bridgeCall('imageHubPrivatePreviewUrl', p);
+            },
+            publishAsset: function(assetKey, options) {
+                var opt = options || {};
+                var p = {assetKey: assetKey || '', storageMode: opt.storageMode || 'copy'};
+                if (opt.idempotencyKey) p.idempotencyKey = String(opt.idempotencyKey);
+                return bridgeCall('imageHubPublishAsset', p);
+            },
+            openWithPlugin: function(options) {
+                var opt = options || {};
+                var p = {storageMode: opt.storageMode || 'copy'};
+                if (opt.assetKey) p.assetKey = String(opt.assetKey);
+                if (opt.hubImageId) p.hubImageId = String(opt.hubImageId);
+                return bridgeCall('imageHubOpenWithPlugin', p);
+            },
+            list: function(options) {
+                var opt = options || {};
+                var p = {};
+                if (opt.cursor) p.cursor = String(opt.cursor);
+                if (opt.limit !== undefined && opt.limit !== null) p.limit = String(opt.limit);
+                if (opt.sourceType) p.sourceType = String(opt.sourceType);
+                if (opt.storageMode) p.storageMode = String(opt.storageMode);
+                if (opt.producerId) p.producerId = String(opt.producerId);
+                return bridgeCall('imageHubList', p);
+            },
+            previewUrl: function(hubImageId, options) {
+                var opt = options || {};
+                var p = {hubImageId: hubImageId || ''};
+                if (opt.maxEdge !== undefined && opt.maxEdge !== null) p.maxEdge = String(opt.maxEdge);
+                if (opt.ticketId) p.ticketId = String(opt.ticketId);
+                return bridgeCall('imageHubPreviewUrl', p);
+            },
+            pendingTransfer: function() { return bridgeCall('imageHubPendingTransfer', {}); },
+            consumeTransfer: function(ticketId) {
+                return bridgeCall('imageHubConsumeTransfer', {ticketId: ticketId || ''});
+            },
+            importImage: function(options) {
+                var opt = options || {};
+                var p = {
+                    hubImageId: opt.hubImageId || '',
+                    targetSlot: opt.targetSlot || 'input',
+                    overwrite: opt.overwrite === true ? 'true' : 'false'
+                };
+                if (opt.ticketId) p.ticketId = String(opt.ticketId);
+                if (opt.requestId) p.requestId = String(opt.requestId);
+                return bridgeCall('imageHubImportImage', p);
+            },
+            unshare: function(hubImageId) {
+                return bridgeCall('imageHubUnshare', {hubImageId: hubImageId || ''});
+            },
+            removeCopy: function(hubImageId) {
+                return bridgeCall('imageHubRemoveCopy', {hubImageId: hubImageId || ''});
+            }
+        }
     };
     window.dispatchEvent(new Event('OrangeBridgeReady'));
     window.onTimerEnd = window.onTimerEnd || function() {};

@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -103,6 +103,9 @@ data class PluginManifest(
      * - "conversation_sync": 允许读取当前助手会话列表或向会话发送消息
      * - "overlay": 允许自定义 WebView 页面弹出系统悬浮窗与番茄钟（默认关闭）
      * - "disable_native_selection": 禁用 WebView 原生长按选择菜单，由 JS 自行处理选区
+     * - "imagehub.read": 允许读取已共享到图片工作台的图片（需宿主显式授权，默认关闭）
+     * - "imagehub.publish": 允许将本插件自己的图片资产发布到图片工作台（需宿主显式授权，默认关闭）
+     * - "imagehub.import": 允许接收从图片工作台或其他插件单项交付的图片到素材位
      */
     val permissions: List<String> = emptyList(),
 
@@ -186,6 +189,9 @@ data class PluginToolParameter(
      *   多图时必传；缺省仅允许分支里只有一张图）。宿主自动向模型暴露 attachment_id，可用 chat_images 预览，
      *   需要 conversation_sync 权限，压缩到最长边 1600px 后以 base64/mime 注入。
      * - "chat_images_list"：当前聊天分支的图片清单，以数组注入，包含 origin/tool_name 来源字段。
+     * - "hub_image_base64"/"hub_image_mime"：图片工作台已共享图片（params.hub_image_id 必传，
+     *   绝不自动回退到最近一张）。需要 imagehub.read 声明与宿主授权，可用 image_hub 工具列出与预览。
+     * - "hub_images_list"：图片工作台已共享图片清单，以数组注入，需要 imagehub.read 声明与宿主授权。
      */
     val source: String? = null
 )

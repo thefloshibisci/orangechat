@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -87,16 +87,18 @@ fun ReminderTab(vm: BackupVM) {
                     },
                 )
 
-                val lastBackupText = if (config.lastBackupTime == 0L) {
-                    stringResource(R.string.backup_page_reminder_no_record)
-                } else {
-                    stringResource(
-                        R.string.backup_page_reminder_last_time,
-                        Instant.ofEpochMilli(config.lastBackupTime).toLocalDateTime()
-                    )
-                }
                 item(
-                    headlineContent = { Text(lastBackupText) },
+                    headlineContent = {
+                        val lastBackupText = if (config.lastBackupTime == 0L) {
+                            stringResource(R.string.backup_page_reminder_no_record)
+                        } else {
+                            stringResource(
+                                R.string.backup_page_reminder_last_time,
+                                Instant.ofEpochMilli(config.lastBackupTime).toLocalDateTime()
+                            )
+                        }
+                        Text(lastBackupText)
+                    },
                 )
             }
         }

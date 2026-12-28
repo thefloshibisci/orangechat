@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -38,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.CancellationException
@@ -142,13 +146,16 @@ internal fun GongduLookRoom(conversationId: String, onNavigateBack: () -> Unit) 
     val setting by repo.setting.collectAsStateWithLifecycle()
     val status by repo.status.collectAsStateWithLifecycle()
     val connected by repo.connected.collectAsStateWithLifecycle()
+    val cachedFeeds by repo.cachedFeeds.collectAsStateWithLifecycle()
+    val cachedSearchResults by repo.cachedSearchResults.collectAsStateWithLifecycle()
+    val cachedSearchKeyword by repo.cachedSearchKeyword.collectAsStateWithLifecycle()
     val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
     val id = remember(conversationId) { runCatching { Uuid.parse(conversationId) }.getOrNull() }
     var assistantId by remember(id) { mutableStateOf<Uuid?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(if (config.configured) 0 else 3) }
-    var keyword by rememberSaveable { mutableStateOf("") }
-    var feeds by remember { mutableStateOf<List<GongduFeed>>(emptyList()) }
-    var results by remember { mutableStateOf<List<GongduFeed>>(emptyList()) }
+    var keyword by rememberSaveable { mutableStateOf(cachedSearchKeyword) }
+    var feeds by remember(cachedFeeds) { mutableStateOf(cachedFeeds) }
+    var results by remember(cachedSearchResults) { mutableStateOf(cachedSearchResults) }
     var selected by remember { mutableStateOf<GongduNote?>(null) }
     var videoStart by remember(selected?.feed?.id) { mutableStateOf("") }
     var videoEnd by remember(selected?.feed?.id) { mutableStateOf("") }
@@ -170,6 +177,7 @@ internal fun GongduLookRoom(conversationId: String, onNavigateBack: () -> Unit) 
         }
     }
     LaunchedEffect(id) {
+        repo.syncConnectionState()
         assistantId = id?.let { conversations.getConversationById(it)?.assistantId }
         bell.start()
     }
@@ -218,12 +226,31 @@ internal fun GongduLookRoom(conversationId: String, onNavigateBack: () -> Unit) 
                 2 -> InboxTab(config.configured, setting, id, assistantId, busy,
                     onDoorbell = { enabled -> runAction {
                         if (enabled) {
-                            repo.refreshInbox()
+                            repo.refreshInbox(includeLikesWhenMuted = false)
                             repo.setAssistantEnabled(checkNotNull(assistantId), true)
                         }
                         repo.configureDoorbell(checkNotNull(id), checkNotNull(assistantId), enabled)
                     } },
-                    onRefresh = { runAction { repo.refreshInbox() } })
+                    onMuteLikes = { enabled -> runAction(showProgress = false) {
+                        repo.setMuteLikesAndFavorites(enabled)
+                    } },
+                    onRefresh = { runAction { repo.refreshInbox(includeLikesWhenMuted = true) } },
+                    onAcknowledgeAllPending = { runAction(showProgress = false) {
+                        repo.acknowledgeAllPending()
+                        message = "已忽略全部待送消息"
+                    } },
+                    onAcknowledgeLikes = { runAction(showProgress = false) {
+                        repo.acknowledgeLikesAndFavorites()
+                        message = "已忽略赞和收藏消息"
+                    } },
+                    onAcknowledgeSelected = { ids -> runAction(showProgress = false) {
+                        repo.acknowledgeEvents(ids)
+                        message = "已忽略 ${ids.size} 条消息"
+                    } },
+                    onDeleteSelected = { ids -> runAction(showProgress = false) {
+                        repo.deleteEvents(ids)
+                        message = "已删除 ${ids.size} 条消息"
+                    } })
                 else -> GongduSetup(config, status, connected, login, busy,
                     assistantEnabled = assistantId?.let { aid -> settings.assistants.any { it.id == aid && setting.serverId in it.mcpServers } } == true,
                     assistantUpdating = assistantUpdating,
@@ -366,8 +393,16 @@ internal fun FeedCard(feed: GongduFeed, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().gongduGlass(RoundedCornerShape(12.dp)),
     ) {
         if (feed.cover.isNotBlank()) {
-            // Covers keep their own aspect ratio; the cap stops very tall images from dominating a column.
-            AsyncImage(feed.cover, contentDescription = feed.title, contentScale = ContentScale.FillWidth,
+            // Downsample cover thumbnails to avoid decoding multi-MB originals in the 2-column grid.
+            val context = LocalContext.current
+            val coverRequest = remember(context, feed.cover) {
+                ImageRequest.Builder(context)
+                    .data(feed.cover)
+                    .size(480)
+                    .crossfade(160)
+                    .build()
+            }
+            AsyncImage(coverRequest, contentDescription = feed.title, contentScale = ContentScale.FillWidth,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp))
         } else CoverPlaceholder(feed.title)
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -448,38 +483,153 @@ internal fun cleanSummary(text: String): String = text
     .replace(Regex("\\s+"), " ")
     .trim()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InboxTab(
-    configured: Boolean, setting: GongduSetting, conversationId: Uuid?, assistantId: Uuid?, busy: Boolean,
-    onDoorbell: (Boolean) -> Unit, onRefresh: () -> Unit,
+    configured: Boolean,
+    setting: GongduSetting,
+    conversationId: Uuid?,
+    assistantId: Uuid?,
+    busy: Boolean,
+    onDoorbell: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onMuteLikes: (Boolean) -> Unit = {},
+    onAcknowledgeAllPending: () -> Unit = {},
+    onAcknowledgeLikes: () -> Unit = {},
+    onAcknowledgeSelected: (Set<String>) -> Unit = {},
+    onDeleteSelected: (Set<String>) -> Unit = {},
 ) {
+    // Acknowledged means delivered to chat (or initial sync), not read by the user.
+    // Keep pending deliveries first, newest first within each group.
+    val events = remember(setting.inbox.events) {
+        setting.inbox.events.asReversed().sortedBy { it.acknowledged }
+    }
+    val pendingEvents = remember(events) { events.filterNot { it.acknowledged } }
+    val pendingLikeCount = remember(pendingEvents) { pendingEvents.count(::isLikeOrFavoriteEvent) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(events) {
+        val validIds = events.mapTo(mutableSetOf()) { it.id }
+        val pruned = selectedIds.intersect(validIds)
+        if (pruned.size != selectedIds.size) selectedIds = pruned
+        if (events.isEmpty() && selecting) selecting = false
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Card(shape = RoundedCornerShape(20.dp), colors = roomCardColors(), modifier = Modifier.gongduGlass(RoundedCornerShape(20.dp))) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("新消息告诉当前聊天", style = MaterialTheme.typography.titleSmall)
-                        Text("跟随此助手当前打开的聊天；没有打开对应聊天时，互动留在收件箱。", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("新消息告诉当前聊天", style = MaterialTheme.typography.titleSmall)
+                            Text("跟随此助手当前打开的聊天；没有打开对应聊天时，互动留在收件箱。", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        GongduSwitch(
+                            checked = setting.doorbellEnabled && (setting.doorbellAssistantId?.let { it == assistantId } ?: (setting.targetConversationId == conversationId)),
+                            enabled = configured && !busy && assistantId != null,
+                            onCheckedChange = onDoorbell,
+                        )
                     }
-                    GongduSwitch(checked = setting.doorbellEnabled && (setting.doorbellAssistantId?.let { it == assistantId } ?: (setting.targetConversationId == conversationId)),
-                        enabled = configured && !busy && assistantId != null, onCheckedChange = onDoorbell)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("点赞收藏不通知", style = MaterialTheme.typography.titleSmall)
+                            Text("开启后，赞了/收藏类互动不会推送到聊天，也不计入待送消息。", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        GongduSwitch(
+                            checked = setting.muteLikesAndFavorites,
+                            enabled = !busy,
+                            onCheckedChange = onMuteLikes,
+                        )
+                    }
                 }
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val pending = setting.inbox.events.count { !it.acknowledged }
+                val pending = pendingEvents.size
                 SectionTitle("消息", if (pending > 0) "$pending 条待送到聊天" else "暂无待送到聊天的消息", Modifier.weight(1f))
+                if (events.isNotEmpty()) {
+                    TextButton(enabled = !busy, onClick = {
+                        selecting = !selecting
+                        if (!selecting) selectedIds = emptySet()
+                    }) {
+                        Text(if (selecting) "完成" else "批量处理")
+                    }
+                }
                 TextButton(enabled = configured && !busy, onClick = onRefresh) {
                     Icon(HugeIcons.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("检查新消息")
                 }
             }
         }
+        if (selecting && events.isNotEmpty()) {
+            item {
+                val allSelected = selectedIds.size == events.size
+                Card(shape = RoundedCornerShape(16.dp), colors = roomCardColors(), modifier = Modifier.gongduGlass(RoundedCornerShape(16.dp))) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TextButton(onClick = {
+                            selectedIds = if (allSelected) emptySet() else events.mapTo(mutableSetOf()) { it.id }
+                        }) { Text(if (allSelected) "取消全选" else "全选 (${events.size})") }
+                        if (pendingEvents.isNotEmpty()) {
+                            TextButton(onClick = {
+                                selectedIds = pendingEvents.mapTo(mutableSetOf()) { it.id }
+                            }) { Text("选待送 (${pendingEvents.size})") }
+                        }
+                        TextButton(
+                            enabled = selectedIds.isNotEmpty() && !busy,
+                            onClick = {
+                                val ids = selectedIds
+                                selectedIds = emptySet()
+                                selecting = false
+                                onAcknowledgeSelected(ids)
+                            },
+                        ) { Text("标记忽略 (${selectedIds.size})") }
+                        TextButton(
+                            enabled = selectedIds.isNotEmpty() && !busy,
+                            onClick = {
+                                val ids = selectedIds
+                                selectedIds = emptySet()
+                                selecting = false
+                                onDeleteSelected(ids)
+                            },
+                        ) { Text("删除 (${selectedIds.size})", color = if (selectedIds.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            }
+        } else if (pendingEvents.isNotEmpty()) {
+            item {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GongduButton(
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = onAcknowledgeAllPending,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) { Text("全部忽略 (${pendingEvents.size})", style = MaterialTheme.typography.labelMedium) }
+                    if (pendingLikeCount > 0) {
+                        GongduButton(
+                            enabled = !busy,
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = onAcknowledgeLikes,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) { Text("忽略赞和收藏 ($pendingLikeCount)", style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+            }
+        }
         item {
-            // Acknowledged means delivered to chat (or initial sync), not read by the user.
-            // Keep pending deliveries first, newest first within each group.
-            val events = setting.inbox.events.asReversed().sortedBy { it.acknowledged }
             Card(shape = RoundedCornerShape(20.dp), colors = roomCardColors(), modifier = Modifier.gongduGlass(RoundedCornerShape(20.dp))) {
                 when {
                     !configured -> InboxNote("配置小红书服务后可以接收互动消息。")
@@ -487,7 +637,17 @@ internal fun InboxTab(
                     events.isEmpty() -> InboxNote("暂时没有新的互动")
                     else -> Column {
                         events.forEachIndexed { index, event ->
-                            InboxRow(event)
+                            val isSelected = event.id in selectedIds
+                            InboxRow(
+                                event = event,
+                                selecting = selecting,
+                                selected = isSelected,
+                                onToggleSelect = if (selecting) {
+                                    {
+                                        selectedIds = if (isSelected) selectedIds - event.id else selectedIds + event.id
+                                    }
+                                } else null,
+                            )
                             if (index != events.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         }
@@ -505,10 +665,27 @@ private fun InboxNote(text: String) {
 }
 
 @Composable
-internal fun InboxRow(event: GongduEvent) {
+internal fun InboxRow(
+    event: GongduEvent,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
+) {
     val (name, body) = splitInboxSummary(event.summary)
     val kind = inboxKind(event.action.ifBlank { event.summary })
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (onToggleSelect != null) Modifier.clickable(onClick = onToggleSelect) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (selecting) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = null,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        }
         Box {
             InitialAvatar(name.ifBlank { "小" }, 40.dp)
             KindBadge(kind, Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp))
@@ -523,9 +700,18 @@ internal fun InboxRow(event: GongduEvent) {
             if (body.isNotBlank()) Text(cleanSummary(body), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (!event.acknowledged) Box(
-            Modifier.padding(start = 8.dp, top = 6.dp).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error)
-        )
+        if (!event.acknowledged) {
+            Box(
+                Modifier.padding(start = 8.dp, top = 6.dp).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error)
+            )
+        } else {
+            Text(
+                "已处理",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.padding(start = 8.dp, top = 2.dp),
+            )
+        }
     }
 }
 

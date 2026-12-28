@@ -14,6 +14,10 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.transformers.extraInfoMessagePart
 import me.rerere.rikkahub.data.db.AppDatabase
+import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.MessageNode
+import me.rerere.rikkahub.service.generationMessageMutation
+import kotlin.uuid.Uuid
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -336,5 +340,254 @@ class SereinHookTest {
         assertEquals(history, transformer.attach(history))
         val withExtra = original.copy(parts = original.parts + extraInfoMessagePart("private device context"))
         assertEquals("real text", withExtra.rawArchiveText())
+    }
+    private val companionWire = """{"ok":true,"injected":false,"memory_context":"","recalled_ids":[],
+        "additional_context":"Companion block","companion_context":"Companion block","ambient_context":"Clock",
+        "companion_ids":["memo:test"],"companion_receipt_id":"companion:synthetic","evaluation_required":true}"""
+
+    @Test fun `tool continuation expires at claim deadline and interruption releases the next receipt`() = runBlocking {
+        val db = database()
+        try {
+            var now = 1_000L
+            val repo = SereinHookRepository(db, SereinHookClient()) { now }
+            val cfg = config.copy(companionEnabled = true)
+            val user = UIMessage.user("\u0085 hello \u0085")
+            val original = parseHookRecall(companionWire, true)
+            val prepared = repo.prepareWith(cfg, "a", "chat", user, true, { true }) { query, _ ->
+                assertEquals("hello", query)
+                now += 1_500
+                original
+            }
+            assertEquals(original.copy(companionPreparedAt = 1_000L), prepared)
+            now = 900_999
+            assertEquals(prepared, repo.prepareWith(cfg, "a", "chat", user, false, { true }) { _, _ ->
+                error("tool approval never fetches")
+            })
+            now++
+            assertNull(repo.prepareWith(cfg, "a", "chat", user, false, { true }) { _, _ -> error("expired") })
+            assertNull(db.sereinHookDao().snapshot("chat", user.id.toString()))
+            val fresh = original.copy(companionReceiptId = "companion:fresh")
+            assertEquals(fresh.copy(companionPreparedAt = now),
+                repo.prepareWith(cfg, "a", "chat", user, true, { true }) { _, _ -> fresh })
+            repo.report(cfg, "chat", "interrupted", user, fresh, emptyList(), "interrupted", 1, now)
+            assertNull(db.sereinHookDao().snapshot("chat", user.id.toString()))
+            val body = Json.parseToJsonElement(db.sereinObservationDao().next(cfg.uploadDestination())!!.payload)
+            val ack = body.jsonObject.getValue("companion_ack").jsonObject
+            assertFalse(ack.getValue("success").jsonPrimitive.boolean)
+            assertTrue(ack.getValue("delivered_ids").jsonArray.isEmpty())
+            assertFalse(body.toString().contains("hello"))
+        } finally { db.close() }
+    }
+
+    @Test fun `regeneration acknowledges the selected replacement instead of the later reply`() = runBlocking {
+        val db = database()
+        try {
+            val repo = SereinHookRepository(db, SereinHookClient())
+            val cfg = config.copy(companionEnabled = true, companionEvaluation = true)
+            val user = UIMessage.user("first")
+            val later = UIMessage.assistant("private later reply").copy(finishedAt = reply().finishedAt)
+            val original = Conversation(assistantId = Uuid.random(),
+                messageNodes = listOf(user, reply(), UIMessage.user("later"), later).map { MessageNode.of(it) })
+            val replacement = reply()
+            val selected = original.generationMessageMutation(listOf(replacement),
+                mapOf(replacement.id to original.messageNodes[1].id)).conversation
+            assertEquals(later, selected.currentMessages.last())
+            assertNull(original.sereinCompletedReply(replacement.id))
+            assertNull(selected.sereinCompletedReply(original.currentMessages[1].id))
+            assertNull(selected.sereinCompletedReply(null))
+            val completed = selected.sereinCompletedReply(replacement.id)
+            assertEquals(replacement, completed)
+            val status = sereinSuccessfulRequestStatus(replacement.id, completed)
+            val prepared = requireNotNull(repo.prepareWith(cfg, "a", "chat", user, true, { true }) { _, _ ->
+                parseHookRecall(companionWire, true, true)
+            })
+            val transformer = SereinRecallTransformer(user.id, prepared) { true }
+            transformer.attach(selected.messagesForGeneration(0..0))
+            repo.report(cfg, "chat", "regenerate", user, prepared, emptyList(), status, 1, 1, completed,
+                companionDelivered = transformer.deliveredCompanionIds)
+            val body = Json.parseToJsonElement(db.sereinObservationDao().next(cfg.uploadDestination())!!.payload)
+            val ack = body.jsonObject.getValue("companion_ack").jsonObject
+            assertTrue(ack.getValue("success").jsonPrimitive.boolean)
+            assertEquals("synthetic reply", ack.getValue("reply").jsonPrimitive.content)
+            assertFalse(body.toString().contains("private later reply"))
+            assertNull(db.sereinHookDao().snapshot("chat", user.id.toString()))
+        } finally { db.close() }
+    }
+
+    @Test fun `short prompt expiry keeps a UTF16 memo prefix and other context across tool approval`() = runBlocking {
+        val db = database()
+        try {
+            var now = 1000L
+            val cfg = config.copy(companionEnabled = true)
+            val user = UIMessage.user("question")
+            val memo = "🦊\n\nmemo"
+            val wire = buildJsonObject {
+                put("ok", true); put("injected", false); put("memory_context", "memory")
+                put("recalled_ids", buildJsonArray { add("scene:test") })
+                put("ambient_context", "clock")
+                put("companion_context", "$memo\n\nexpired prompt")
+                put("companion_ids", buildJsonArray { add("memo:test"); add("anti_retreat:signal") })
+                put("companion_receipt_id", "companion:ttl")
+                put("companion_ttl_seconds", 7); put("anti_retreat_start_utf16", memo.length)
+            }
+            val repo = SereinHookRepository(db, SereinHookClient()) { now }
+            val initial = requireNotNull(repo.prepareWith(cfg, "a", "chat", user, true, { true }) { _, _ ->
+                parseHookRecall(wire.toString(), true)
+            })
+            val live = SereinRecallTransformer(user.id, initial) { true }
+            val early = live.attach(listOf(user), 7999L)
+            assertTrue(early.single().toText().contains("expired prompt"))
+            assertEquals(initial.companionIds, live.deliveredCompanionIds)
+            now = 8000L
+            val next = live.attach(early, now)
+            assertFalse(next.single().toText().contains("expired prompt"))
+            assertEquals(listOf("memo:test"), live.deliveredCompanionIds)
+            repo.report(cfg, "chat", "pause", user, initial, emptyList(), "incomplete", 1, 1)
+            val resumed = SereinHookRepository(db, SereinHookClient()) { now }
+            val cached = requireNotNull(resumed.prepareWith(cfg, "a", "chat", user, false, { true }) { _, _ ->
+                error("approval must reuse the cache")
+            })
+            assertEquals(memo, cached.companionContext)
+            assertEquals(listOf("memo:test"), cached.companionIds)
+            val transform = SereinRecallTransformer(user.id, cached) { true }
+            val messages = transform.attach(listOf(user), now)
+            assertEquals(next, messages)
+            val text = messages.single().toText()
+            assertTrue(text.contains("memory") && text.contains("clock") && text.contains(memo))
+            assertEquals("question", messages.single().rawArchiveText())
+            repo.report(cfg, "chat", "done", user, cached, transform.deliveredIds, "completed", 1, 2, reply(),
+                companionDelivered = transform.deliveredCompanionIds)
+            val rows = db.sereinObservationDao().batch(cfg.uploadDestination())
+            assertFalse(rows.first().payload.contains("companion_ack"))
+            val ack = Json.parseToJsonElement(rows.last().payload).jsonObject.getValue("companion_ack").jsonObject
+            assertTrue(ack.getValue("success").jsonPrimitive.boolean)
+            assertEquals("companion:ttl", ack.getValue("receipt_id").jsonPrimitive.content)
+            assertEquals(listOf("memo:test"), decodeIds(ack.getValue("delivered_ids").toString()))
+            assertNull(db.sereinHookDao().snapshot("chat", user.id.toString()))
+        } finally { db.close() }
+    }
+
+    @Test fun `expired prompt alone is removed and never becomes evaluation-only success`() = runBlocking {
+        val db = database()
+        try {
+            val cfg = config.copy(companionEnabled = true, companionEvaluation = true)
+            val wire = companionWire.replace("memo:test", "anti_retreat:solo").replace("Clock", "")
+                .dropLast(1) + ""","companion_ttl_seconds":2,"anti_retreat_start_utf16":0}"""
+            var now = 1_000L
+            val repo = SereinHookRepository(db, SereinHookClient()) { now }
+            val user = UIMessage.user("q")
+            val initial = requireNotNull(repo.prepareWith(cfg, "a", "chat", user, true, { true }) { _, _ ->
+                parseHookRecall(wire, true, true)
+            })
+            val live = SereinRecallTransformer(user.id, initial) { true }
+            val before = live.attach(listOf(user), now)
+            assertTrue(before.single().toText().contains("Companion block"))
+            now += 2_000
+            assertEquals(listOf(user), live.attach(before, now))
+            val cached = requireNotNull(repo.prepareWith(cfg, "a", "chat", user, false, { true }) { _, _ ->
+                error("unexpected refetch")
+            })
+            assertTrue(cached.companionContext.isEmpty() && cached.companionIds.isEmpty())
+            val payload = observationPayload("receipt", cfg, "chat", "q", cached, emptyList(), "completed", 1, now, reply())
+            val ack = Json.parseToJsonElement(payload).jsonObject.getValue("companion_ack").jsonObject
+            assertFalse(ack.getValue("success").jsonPrimitive.boolean)
+            assertFalse("reply" in ack)
+        } finally { db.close() }
+    }
+
+    @Test fun `evaluation and diagnostic limits cannot split a UTF16 pair`() {
+        val emoji = "🦊"
+        val text = "r".repeat(19999) + emoji
+        val history = "h".repeat(4095) + emoji
+        val title = "t".repeat(239) + emoji
+        val result = parseHookRecall(companionWire, true, true)
+        val cfg = config.copy(companionEnabled = true, companionEvaluation = true)
+        val answer = reply().copy(parts = listOf(UIMessagePart.Text(text)))
+        val payload = observationPayload("id", cfg, "chat", "q", result, emptyList(), "completed", 1, 1,
+            answer, listOf(UIMessage.user(history)), result.companionIds)
+        val ack = Json.parseToJsonElement(payload).jsonObject.getValue("companion_ack").jsonObject
+        assertEquals("r".repeat(19999), ack.getValue("reply").jsonPrimitive.content)
+        val first = ack.getValue("history").jsonArray.single().jsonObject
+        assertEquals("h".repeat(4095), first.getValue("content").jsonPrimitive.content)
+        val data = parseHookRecall("""{"ok":true,"injected":false,"additional_context":"x",
+            "recalled_ids":["scene:test"],"cards":[{"id":"scene:test","title":"$title"}]}""")
+        val card = data.diagnostics.getValue("candidates").jsonArray.single().jsonObject
+        assertEquals("t".repeat(239), card.getValue("title").jsonPrimitive.content)
+        assertEquals(emoji, (emoji + "x").takeHookText(2))
+    }
+
+    @Test fun `companion only response stays separate and cannot enable itself`() {
+        val parsed = parseHookRecall(companionWire, companion = true)
+        assertEquals("", parsed.context)
+        assertEquals("empty", parsed.status)
+        assertEquals("Companion block", parsed.companionContext)
+        assertEquals(listOf("memo:test"), parsed.companionIds)
+        assertEquals("companion:synthetic", parsed.companionReceiptId)
+        assertFalse(parsed.evaluationRequired)
+        assertEquals(HookRecall(), parseHookRecall(companionWire))
+        assertEquals("invalid_response", parseHookRecall(companionWire.replace("Companion block", ""), true).status)
+        assertEquals("invalid_response", parseHookRecall(companionWire.replace("memo:test", "memo:"), true).status)
+        assertNotEquals(config.fingerprint(), config.copy(companionEnabled = true).fingerprint())
+    }
+
+    @Test fun `companion replay and ack use the same window and never export history by default`() = runBlocking {
+        val db = database()
+        try {
+            val seen = mutableListOf<okhttp3.Request>()
+            val client = SereinHookClient(OkHttpClient.Builder().addInterceptor { chain ->
+                seen += chain.request()
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("synthetic").body(companionWire.toResponseBody()).build()
+            }.build())
+            val cfg = config.copy(companionEnabled = true)
+            val repo = SereinHookRepository(db, client)
+            val user = UIMessage.user("  original question  ")
+            val result = requireNotNull(repo.prepare(cfg, "a", "chat", user, true, { true }))
+            val buffer = okio.Buffer()
+            seen.single().body!!.writeTo(buffer)
+            val request = Json.parseToJsonElement(buffer.readUtf8()).jsonObject
+            assertEquals("orangechat:a:chat", request.getValue("session_id").jsonPrimitive.content)
+            assertEquals(false, request.getValue("companion_evaluation").jsonPrimitive.boolean)
+            val transformer = SereinRecallTransformer(user.id, result) { true }
+            val attached = transformer.attach(listOf(user)).single()
+            assertTrue(attached.toText().contains("Companion block"))
+            assertTrue(attached.toText().contains("Clock"))
+            assertFalse(attached.toText().contains("serein_live_context"))
+            assertEquals(user.rawArchiveText(), attached.rawArchiveText())
+            repo.report(cfg, "chat", "pending", user, result, emptyList(), "incomplete", 10, 10)
+            val dao = db.sereinObservationDao()
+            assertFalse(dao.next(cfg.uploadDestination())!!.payload.contains("companion_ack"))
+            dao.remove("pending")
+            assertEquals(result, repo.prepare(cfg, "a", "chat", user, false, { true }))
+            assertEquals(1, seen.size)
+            repo.report(cfg, "chat", "end", user, result, emptyList(), "completed", 11, 11,
+                reply(), listOf(UIMessage.user("private history")), transformer.deliveredCompanionIds)
+            val row = dao.next(cfg.uploadDestination())!!
+            val body = Json.parseToJsonElement(row.payload).jsonObject
+            assertEquals(request["session_id"], body["window_id"])
+            val ack = body.getValue("companion_ack").jsonObject
+            assertTrue(ack.getValue("success").jsonPrimitive.boolean)
+            assertEquals(hookHash("original question"), ack.getValue("query_hash").jsonPrimitive.content)
+            assertEquals(listOf("memo:test"), decodeIds(ack["delivered_ids"].toString()))
+            assertFalse("reply" in ack || "history" in ack || "query" in ack)
+            assertFalse(row.payload.contains("private history") || row.payload.contains("Companion block"))
+            assertNull(db.sereinHookDao().snapshot("chat", user.id.toString()))
+        } finally { db.close() }
+    }
+
+    @Test fun `evaluation needs consent valid completion and actual delivery`() {
+        val result = parseHookRecall(companionWire, true, true)
+        val cfg = config.copy(companionEnabled = true, companionEvaluation = true)
+        fun ack(status: String, delivered: List<String>) = Json.parseToJsonElement(observationPayload(
+            "id", cfg, "chat", "q", result, emptyList(), status, 0, 0, reply(),
+            List(20) { UIMessage.user("entry-$it") }, delivered,
+        )).jsonObject.getValue("companion_ack").jsonObject
+        val success = ack("completed", result.companionIds)
+        assertEquals(16, success.getValue("history").jsonArray.size)
+        assertEquals("synthetic reply", success.getValue("reply").jsonPrimitive.content)
+        for (failed in listOf(ack("failed", result.companionIds), ack("completed", emptyList()))) {
+            assertFalse(failed.getValue("success").jsonPrimitive.boolean)
+            assertFalse("history" in failed || "reply" in failed)
+        }
     }
 }

@@ -44,6 +44,20 @@ internal fun filterAttachments(
     return if (changed) result else messages
 }
 
+internal fun hasAttachmentParts(messages: List<UIMessage>): Boolean {
+    fun hasInParts(parts: List<UIMessagePart>): Boolean {
+        for (part in parts) {
+            if (part.attachmentUrl() != null) return true
+            if (part is UIMessagePart.Tool && hasInParts(part.output)) return true
+        }
+        return false
+    }
+    for (message in messages) {
+        if (hasInParts(message.parts)) return true
+    }
+    return false
+}
+
 internal fun attachmentUrls(messages: List<UIMessage>): Set<String> = buildSet {
     fun visit(parts: List<UIMessagePart>) {
         parts.forEach { part ->

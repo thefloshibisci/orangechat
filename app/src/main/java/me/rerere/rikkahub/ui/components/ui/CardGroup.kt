@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -112,8 +112,6 @@ private fun CardGroupListItem(
         (LocalDisplaySettings.current.interfaceSurfaceOpacity / 100f).coerceIn(0f, 0.95f)
     val materialMode = LocalMaterialMode.current
     val isGlass = materialMode == DisplayMaterialMode.GLASS
-    val showBorder = materialMode == DisplayMaterialMode.TRANSLUCENT ||
-        isGlass
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -143,25 +141,7 @@ private fun CardGroupListItem(
     val colors = baseColors.copy(
         containerColor = if (isGlass) Color.Transparent else containerColor,
     )
-    val glassGradient = Brush.linearGradient(
-        0f to Color.White.copy(alpha = 0.18f),
-        0.45f to Color.White.copy(alpha = 0.08f),
-        1f to Color.Transparent,
-    )
     val packageBorder = packageSurfaces?.cardBorderStrokeColor()
-    val glassBorder = if (packageBorder != null) {
-        Brush.linearGradient(
-            0f to packageBorder,
-            0.55f to packageBorder.copy(alpha = packageBorder.alpha * 0.65f),
-            1f to Color.Transparent,
-        )
-    } else {
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.42f),
-            0.5f to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
-            1f to Color.White.copy(alpha = 0.09f),
-        )
-    }
 
     ListItem(
         headlineContent = item.headlineContent,
@@ -170,34 +150,15 @@ private fun CardGroupListItem(
             .clip(dynamicShape)
             .then(
                 if (isGlass) {
-                    Modifier
-                        .background(color = containerColor, shape = dynamicShape)
-                        .background(brush = glassGradient, shape = dynamicShape)
+                    Modifier.background(color = containerColor, shape = dynamicShape)
                 } else {
                     Modifier
                 }
             )
-            .then(
-                if (isGlass) {
-                    Modifier.border(
-                        border = BorderStroke(
-                            width = 1.dp,
-                            brush = glassBorder,
-                        ),
-                        shape = dynamicShape,
-                    )
-                } else if (showBorder) {
-                    Modifier.border(
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = packageBorder
-                                ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
-                        ),
-                        shape = dynamicShape,
-                    )
-                } else {
-                    Modifier
-                }
+            .materialGlassSurface(
+                shape = dynamicShape,
+                materialMode = materialMode,
+                packageBorderColor = packageBorder,
             )
             .then(
                 if (item.onClick != null) {
@@ -227,12 +188,9 @@ fun CardGroup(
     modifier: Modifier = Modifier,
     title: (@Composable () -> Unit)? = null,
     colors: ListItemColors = CustomColors.listItemColors,
-    content: @Composable CardGroupScope.() -> Unit,
+    content: CardGroupScope.() -> Unit,
 ) {
-    val scope = CardGroupScope()
-    scope.content()
-
-    CardGroup(items = scope.items.toList(), modifier = modifier, title = title, colors = colors)
+    CardGroup(items = buildCardGroupItems(content), modifier = modifier, title = title, colors = colors)
 }
 
 @Composable

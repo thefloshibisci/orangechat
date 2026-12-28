@@ -73,7 +73,8 @@ internal fun validateReadAnnotations(book: ReadBook, notes: List<ReadAnnotation>
             !source.readSplitsPair(note.start) && !source.readSplitsPair(note.end) &&
             note.quote.length <= 6000 && source.substring(note.start, note.end) == note.quote &&
             note.note.length <= 4000 && note.replies.size <= 30 && note.replies.all {
-                it.text.isNotBlank() && it.text.length <= 4000 && it.assistantId == note.assistantId && it.createdAt >= 0
+                it.text.isNotBlank() && it.text.length <= 4000 && it.assistantId == note.assistantId &&
+                    it.createdAt >= 0 && it.author in setOf("human", "assistant")
             }
     }) { "批注记录损坏，原文件已保留" }
 }

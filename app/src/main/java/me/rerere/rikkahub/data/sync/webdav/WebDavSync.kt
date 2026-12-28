@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.data.files.FileFolders
+import me.rerere.rikkahub.plugin.imagehub.ImageHubService
 import me.rerere.rikkahub.data.sync.BackupArchiveRestorer
 import me.rerere.rikkahub.data.sync.BoundedBackupZipOutputStream
 import me.rerere.rikkahub.data.sync.DatabaseBackupCoordinator
@@ -178,8 +179,32 @@ class WebDavSync(
                     content = json.encodeToString(settingsStore.settingsFlow.value)
                 )
 
-                // Backup database files
-                if (config.items.contains(WebDavConfig.BackupItem.DATABASE)) {
+                val includeDatabase = config.items.contains(WebDavConfig.BackupItem.DATABASE)
+                val includeFiles = config.items.contains(WebDavConfig.BackupItem.FILES)
+
+                suspend fun addImageHubCopies() {
+                    val hub = File(context.filesDir.canonicalFile, FileFolders.IMAGE_HUB)
+                    if (hub.canonicalFile == hub) {
+                        hub.listFiles()?.forEach { file ->
+                            if (file.isFile && file.canonicalFile == file && !file.name.endsWith(".tmp")) {
+                                addFileToZip(zipOut, file, "${FileFolders.IMAGE_HUB}/${file.name}")
+                            }
+                        }
+                    }
+                }
+
+                // Keep DB snapshot and imagehub/ independent copies mutually consistent during full backups.
+                if (includeDatabase && includeFiles) {
+                    ImageHubService.withBackupLock {
+                        val snapshot = databaseBackupCoordinator.createConsistentSnapshot()
+                        try {
+                            addFileToZip(zipOut, snapshot, "rikka_hub.db")
+                        } finally {
+                            snapshot.delete()
+                        }
+                        addImageHubCopies()
+                    }
+                } else if (includeDatabase) {
                     val snapshot = databaseBackupCoordinator.createConsistentSnapshot()
                     try {
                         addFileToZip(zipOut, snapshot, "rikka_hub.db")
@@ -189,7 +214,7 @@ class WebDavSync(
                 }
 
                 // Backup app files
-                if (config.items.contains(WebDavConfig.BackupItem.FILES)) {
+                if (includeFiles) {
                     val uploadFolder = File(context.filesDir, FileFolders.UPLOAD)
                     if (uploadFolder.exists() && uploadFolder.isDirectory) {
                         Log.i(TAG, "prepareBackupFile: Backing up files from ${uploadFolder.absolutePath}")
@@ -200,6 +225,19 @@ class WebDavSync(
                         }
                     } else {
                         Log.w(TAG, "prepareBackupFile: Upload folder does not exist or is not a directory")
+                    }
+
+                    if (!includeDatabase) {
+                        ImageHubService.withBackupLock { addImageHubCopies() }
+                    }
+
+                    val personaRefsFolder = File(context.filesDir.canonicalFile, FileFolders.PERSONA_REFS)
+                    if (personaRefsFolder.canonicalFile == personaRefsFolder && personaRefsFolder.isDirectory) {
+                        personaRefsFolder.listFiles()?.forEach { file ->
+                            if (file.isFile && file.canonicalFile == file && !file.name.endsWith(".tmp") && file.length() > 0) {
+                                addFileToZip(zipOut, file, "${FileFolders.PERSONA_REFS}/${file.name}")
+                            }
+                        }
                     }
 
                     val skillsFolder = File(context.filesDir, FileFolders.SKILLS)
@@ -322,7 +360,9 @@ class WebDavSync(
             zipOut.putNextEntry(zipEntry)
             fis.copyTo(zipOut)
             zipOut.closeEntry()
-            Log.d(TAG, "addFileToZip: Added $entryName (${file.length()} bytes) to zip")
+            if (!entryName.startsWith("${FileFolders.IMAGE_HUB}/")) {
+                Log.d(TAG, "addFileToZip: Added $entryName (${file.length()} bytes) to zip")
+            }
         }
     }
 

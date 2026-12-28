@@ -46,13 +46,12 @@ class PluginChatImages(private val context: Context) {
 
     private fun attachmentRoots() = listOf("images", "upload").map { File(context.filesDir, it).canonicalFile }
 
+    internal fun attachmentRootDirs(): List<File> = attachmentRoots()
+
     /** True only for file: URIs that resolve inside the app's own chat image/upload directories. */
     private fun isAppAttachmentFile(uri: String): Boolean = try {
-        val parsed = uri.toUri()
-        if (parsed.scheme != "file" || parsed.path == null) false else {
-            val file = File(requireNotNull(parsed.path)).canonicalFile
-            attachmentRoots().any { file.path.startsWith(it.path + File.separator) }
-        }
+        val canonicalPath = TurnImageScope.canonicalFilePath(uri) ?: return false
+        attachmentRoots().any { canonicalPath.startsWith(it.path + File.separator) }
     } catch (_: Exception) {
         // One malformed tool URI must not prevent listing the other chat images.
         false
@@ -162,9 +161,12 @@ class PluginChatImages(private val context: Context) {
         val uri = source.uri.toUri()
         val input = when (uri.scheme) {
             "file" -> {
-                val file = File(requireNotNull(uri.path)).canonicalFile
-                require(attachmentRoots().any { file.path.startsWith(it.path + File.separator) }) { "Unsupported attachment location" }
-                file.inputStream()
+                val canonicalPath = TurnImageScope.canonicalFilePath(source.uri)
+                    ?: error("Unsupported attachment location")
+                require(attachmentRoots().any { canonicalPath.startsWith(it.path + File.separator) }) {
+                    "Unsupported attachment location"
+                }
+                File(canonicalPath).inputStream()
             }
             "content" -> context.contentResolver.openInputStream(uri) ?: error("Attachment cannot be opened")
             else -> error("Only local chat attachments can be imported")
@@ -188,11 +190,57 @@ class PluginChatImages(private val context: Context) {
         val source: Source, val originalSha256: String, val sha256: String,
     )
 
+    private fun TurnImageScope.DynamicEntry.toSource(scope: TurnImageScope): Source = Source(
+        id = id,
+        messageId = "turn:${scope.executionId}",
+        uri = uri,
+        name = name,
+        origin = "tool",
+        toolName = toolName,
+    )
+
+    private fun resolveSourceById(attachmentId: String, scope: TurnImageScope, available: List<Source>): Source? {
+        available.singleOrNull { it.id == attachmentId }?.let { return it }
+        val dynamic = scope.resolveDynamicEntryById(attachmentId) ?: return null
+        return if (isAppAttachmentFile(dynamic.uri)) dynamic.toSource(scope) else null
+    }
+
+    internal fun gallerySources(scope: TurnImageScope): List<Source> {
+        if (scope.isClosed || scope.conversationId.isBlank()) return emptyList()
+        val dynamicEntries = scope.snapshotDynamicEntries().orEmpty().filter { isAppAttachmentFile(it.uri) }
+        val dynamicByPath = dynamicEntries.associateBy { it.canonicalPath }
+        val history = gallerySources(scope.baseMessages, scope.conversationId).map { source ->
+            val path = TurnImageScope.canonicalFilePath(source.uri)
+            val turnEntry = if (path != null) dynamicByPath[path] else null
+            // Keep this turn's issued turn_* ID stable across approval-resume persistence, without duplicating.
+            if (turnEntry != null) turnEntry.toSource(scope) else source
+        }
+        val representedPaths = history.mapNotNull { TurnImageScope.canonicalFilePath(it.uri) }.toSet()
+        val remainingDynamic = dynamicEntries
+            .filterNot { it.canonicalPath in representedPaths }
+            .map { it.toSource(scope) }
+        return (history + remainingDynamic).takeLast(30)
+    }
+
     internal suspend fun resolveToolParameters(
         parameters: List<PluginToolParameter>,
         params: JsonElement,
         messages: List<UIMessage>,
         conversationId: String,
+        permissions: List<String>,
+        onImageResolved: ((JsonObject) -> Unit)? = null,
+    ): JsonObject = resolveToolParameters(
+        parameters = parameters,
+        params = params,
+        scope = TurnImageScope.create(conversationId, messages, attachmentRoots()),
+        permissions = permissions,
+        onImageResolved = onImageResolved,
+    )
+
+    internal suspend fun resolveToolParameters(
+        parameters: List<PluginToolParameter>,
+        params: JsonElement,
+        scope: TurnImageScope,
         permissions: List<String>,
         onImageResolved: ((JsonObject) -> Unit)? = null,
     ): JsonObject {
@@ -209,7 +257,8 @@ class PluginChatImages(private val context: Context) {
             require(parameter.type == expectedType) { "Host parameter ${parameter.name} must have type $expectedType" }
         }
         require("conversation_sync" in permissions) { "Chat image parameters require conversation_sync permission" }
-        require(conversationId.isNotBlank()) { "Chat image parameters require a conversation" }
+        require(scope.conversationId.isNotBlank()) { "Chat image parameters require a conversation" }
+        require(!scope.isClosed) { "This reply turn has ended; re-list images in the active conversation branch." }
         val attachment = supplied["attachment_id"]
         require(attachment == null || attachment == JsonNull || attachment is JsonPrimitive && attachment.isString) {
             "attachment_id must be a string"
@@ -217,15 +266,15 @@ class PluginChatImages(private val context: Context) {
         val attachmentId = (attachment as? JsonPrimitive)?.contentOrNull
         var image: GalleryUpload? = null
         if (hostParameters.any { it.source in IMAGE_VALUE_SOURCES } && attachmentId.isNullOrBlank()) {
-            require(gallerySources(messages, conversationId).size <= 1) {
+            require(gallerySources(scope).size <= 1) {
                 "Multiple chat images: attachment_id is required. Use chat_images to list/preview, then pass the exact attachment_id."
             }
         }
         val values = hostParameters.associate { parameter ->
             parameter.name to when (parameter.source) {
-                "chat_images_list" -> galleryList(messages, conversationId).jsonObject.getValue("images")
+                "chat_images_list" -> galleryList(scope).jsonObject.getValue("images")
                 else -> {
-                    val resolved = image ?: prepareGalleryUpload(attachmentId, messages, conversationId).also { image = it }
+                    val resolved = image ?: prepareGalleryUpload(attachmentId, scope).also { image = it }
                     JsonPrimitive(if (parameter.source == "chat_image_base64") resolved.base64 else resolved.mime)
                 }
             }
@@ -241,10 +290,13 @@ class PluginChatImages(private val context: Context) {
         return JsonObject(supplied + values)
     }
 
-    internal fun galleryList(messages: List<UIMessage>, conversationId: String): JsonElement = buildJsonObject {
+    internal fun galleryList(messages: List<UIMessage>, conversationId: String): JsonElement =
+        galleryList(TurnImageScope.create(conversationId, messages, attachmentRoots()))
+
+    internal fun galleryList(scope: TurnImageScope): JsonElement = buildJsonObject {
         put("success", true)
         putJsonArray("images") {
-            (if (conversationId.isNotBlank()) gallerySources(messages, conversationId) else emptyList()).forEach { source ->
+            gallerySources(scope).forEach { source ->
                 add(buildJsonObject {
                     sourceFields(source)
                 })
@@ -254,13 +306,18 @@ class PluginChatImages(private val context: Context) {
 
     /** A missing selector is unambiguous only when this branch contains a single image. */
     suspend fun prepareGalleryUpload(attachmentId: String?, messages: List<UIMessage>, conversationId: String): GalleryUpload =
+        prepareGalleryUpload(attachmentId, TurnImageScope.create(conversationId, messages, attachmentRoots()))
+
+    suspend fun prepareGalleryUpload(attachmentId: String?, scope: TurnImageScope): GalleryUpload =
         withContext(Dispatchers.IO) {
-            val available = if (conversationId.isNotBlank()) gallerySources(messages, conversationId) else emptyList()
+            require(!scope.isClosed) { "This reply turn has ended; re-list images in the active conversation branch." }
+            val available = gallerySources(scope)
             val source = if (attachmentId.isNullOrBlank()) {
                 require(available.size <= 1) { "Multiple chat images: attachment_id is required. Use chat_images to list/preview first." }
                 available.singleOrNull() ?: error("No image in this conversation")
             }
-            else available.singleOrNull { it.id == attachmentId } ?: error("Attachment is not in this conversation branch. List images first.")
+            else resolveSourceById(attachmentId, scope, available)
+                ?: error("Attachment is not in this conversation branch. List images first.")
             val bytes = readAttachment(source)
             val originalSha256 = sha256(bytes)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -309,27 +366,33 @@ class PluginChatImages(private val context: Context) {
         source.toolName?.let { put("tool_name", it) }
     }
 
-    internal fun browserTool(messages: List<UIMessage>, conversationId: String): Tool {
-        val snapshot = messages.map { it.copy(parts = it.parts.toList()) }
+    internal fun browserTool(messages: List<UIMessage>, conversationId: String): Tool =
+        browserTool(TurnImageScope.create(conversationId, messages, attachmentRoots()))
+
+    internal fun browserTool(scope: TurnImageScope): Tool {
         return Tool(
             name = "chat_images",
-            description = "列出当前聊天分支最近30张用户/助手/工具图片的编号、来源和原始尺寸。action=list仅返回清单；action=preview需attachment_id，返回一张最长边640px的完整预览附件及原图SHA256。预览不裁切、不上传图库。看清后将同一编号传给图片插件。只读取调用时的分支快照，本轮新生成的图需下一次消息再读取。",
+            description = "列出当前聊天分支最近30张用户/助手/工具图片的编号、来源和原始尺寸（包含本轮已完成的工具出图）。action=list仅返回清单；action=preview需attachment_id，返回一张最长边640px的完整预览附件及原图SHA256。预览不裁切、不上传图库。看清后将同一编号传给图片插件。临时编号仅在当前回复内有效。",
             parameters = { InputSchema.Obj(buildJsonObject {
                 putJsonObject("action") {
                     put("type", "string"); putJsonArray("enum") { add("list"); add("preview") }
                 }
                 putJsonObject("attachment_id") { put("type", "string") }
             }, required = listOf("action")) },
-            execute = { browse(it, snapshot, conversationId) },
+            execute = { browse(it, scope) },
         )
     }
 
     internal suspend fun browse(params: JsonElement, messages: List<UIMessage>, conversationId: String): List<UIMessagePart> =
+        browse(params, TurnImageScope.create(conversationId, messages, attachmentRoots()))
+
+    internal suspend fun browse(params: JsonElement, scope: TurnImageScope): List<UIMessagePart> =
         withContext(Dispatchers.IO) {
             try {
-                require(conversationId.isNotBlank()) { "Chat images require a conversation" }
+                require(scope.conversationId.isNotBlank()) { "Chat images require a conversation" }
+                require(!scope.isClosed) { "This reply turn has ended; re-list images in the active conversation branch." }
                 val p = params as? JsonObject ?: error("Tool parameters must be an object")
-                val available = gallerySources(messages, conversationId)
+                val available = gallerySources(scope)
                 when ((p["action"] as? JsonPrimitive)?.contentOrNull) {
                     "list" -> listOf(UIMessagePart.Text(buildJsonObject {
                         put("success", true)
@@ -354,7 +417,7 @@ class PluginChatImages(private val context: Context) {
                     "preview" -> {
                         val id = p["attachment_id"] as? JsonPrimitive
                         require(id != null && id.isString && id.content.isNotBlank()) { "preview requires attachment_id" }
-                        val source = available.singleOrNull { it.id == id.content }
+                        val source = resolveSourceById(id.content, scope, available)
                             ?: error("Attachment is not in this conversation branch. List images first.")
                         val bytes = readAttachment(source)
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

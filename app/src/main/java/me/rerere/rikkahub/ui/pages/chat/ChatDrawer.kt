@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -31,9 +31,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
+import me.rerere.rikkahub.ui.theme.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerDefaults
 import me.rerere.rikkahub.ui.theme.materialModeBorderStroke
@@ -111,6 +111,8 @@ import me.rerere.rikkahub.ui.components.ai.AssistantPicker
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.Tooltip
+import me.rerere.rikkahub.ui.components.ui.AppModalSheet
+import me.rerere.rikkahub.ui.components.ui.MaterialGlassLayers
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.UpdateCard
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -205,23 +207,18 @@ fun ChatDrawerContent(
     var drawerSection by remember { mutableStateOf(DrawerSection.CHATS) }
     var showPluginShortcutSheet by remember { mutableStateOf(false) }
 
-    val drawerSurfaceAlpha =
-        (settings.displaySetting.drawerSurfaceOpacity / 100f).coerceIn(0.6f, 1f)
+    val resolvedMaterialMode = LocalMaterialMode.current
+    val opacityTokens = me.rerere.rikkahub.ui.theme.currentOpacityTokens(settings.displaySetting)
+    val glassPolicy = me.rerere.rikkahub.ui.theme.currentGlassRenderPolicy(settings.displaySetting, resolvedMaterialMode)
+    val drawerSurfaceAlpha = opacityTokens.drawerSurfaceAlpha
+    val drawerItemAlpha = opacityTokens.drawerItemAlpha
     // 包主题扩展 surface：仅在实际由包配色驱动时非空，其余情况保持原有 Material 回退。
     val packageSurfaces = LocalPackageSurfaceTokens.current
-    // GLASS + 界面实时渲染 + API 31+：Drawer 容器透明，透出 ChatPage 同宿主原生模糊层；否则静态回退
-    val useLiveDrawerGlass =
-        settings.displaySetting.interfaceRealtimeRendering &&
-            LocalMaterialMode.current == DisplayMaterialMode.GLASS &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // GLASS + 实时毛玻璃 + API 31+（长截屏自动退让）：Drawer 容器透明，透出 ChatPage 同宿主原生模糊层
+    val useLiveDrawerGlass = glassPolicy.drawerLiveBlurEnabled
     val drawerShape = DrawerDefaults.shape
-    val showDrawerBorder = when (settings.displaySetting.materialMode) {
-        DisplayMaterialMode.TRANSLUCENT,
-        DisplayMaterialMode.GLASS -> true
-
-        DisplayMaterialMode.FLAT,
-        DisplayMaterialMode.FOLLOW_THEME -> false
-    }
+    val showDrawerBorder = resolvedMaterialMode == DisplayMaterialMode.TRANSLUCENT ||
+        resolvedMaterialMode == DisplayMaterialMode.GLASS
     val drawerModifier = Modifier
         .width(300.dp)
         .then(
@@ -360,8 +357,8 @@ fun ChatDrawerContent(
 
             DrawerActions(
                 navController = navController,
-                drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                materialMode = settings.displaySetting.materialMode,
+                drawerItemAlpha = drawerItemAlpha,
+                materialMode = resolvedMaterialMode,
             )
 
             DrawerSectionSwitcher(
@@ -393,13 +390,17 @@ fun ChatDrawerContent(
                     conversations = conversations,
                     conversationJobs = conversationJobs.keys,
                     listState = conversationListState,
-                    drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                    materialMode = settings.displaySetting.materialMode,
+                    drawerItemAlpha = drawerItemAlpha,
+                    materialMode = resolvedMaterialMode,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                     onClick = {
-                        navigateToChatPage(navController, it.id)
+                        if (it.id == current.id) {
+                            onCloseDrawer()
+                        } else {
+                            navigateToChatPage(navController, it.id)
+                        }
                     },
                     onRegenerateTitle = {
                         vm.generateTitle(it, true)
@@ -431,7 +432,7 @@ fun ChatDrawerContent(
                     plugins = pagePlugins.filter {
                         it.manifest.id in settings.displaySetting.drawerPluginShortcutIds
                     },
-                    drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
+                    drawerItemAlpha = drawerItemAlpha,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     onManage = { showPluginShortcutSheet = true },
                     onOpen = { plugin -> openPluginPage(navController, plugin, current.id.toString()) },
@@ -482,8 +483,8 @@ fun ChatDrawerContent(
                     },
                     label = { Text(stringResource(R.string.assistant_page_title)) },
                     onClick = { navController.navigate(Screen.Assistant) },
-                    drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                    materialMode = settings.displaySetting.materialMode,
+                    drawerItemAlpha = drawerItemAlpha,
+                    materialMode = resolvedMaterialMode,
                 )
 
                 Box(
@@ -494,8 +495,8 @@ fun ChatDrawerContent(
                         icon = { Icon(HugeIcons.Sparkles, "Menu") },
                         label = { Text(stringResource(R.string.menu)) },
                         onClick = { showMenuPopup = true },
-                        drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                        materialMode = settings.displaySetting.materialMode,
+                        drawerItemAlpha = drawerItemAlpha,
+                        materialMode = resolvedMaterialMode,
                     )
                     DropdownMenu(
                         expanded = showMenuPopup,
@@ -544,8 +545,8 @@ fun ChatDrawerContent(
                     },
                     label = { Text(stringResource(R.string.favorite_page_title)) },
                     onClick = { navController.navigate(Screen.Favorite) },
-                    drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                    materialMode = settings.displaySetting.materialMode,
+                    drawerItemAlpha = drawerItemAlpha,
+                    materialMode = resolvedMaterialMode,
                 )
 
                 DrawerAction(
@@ -553,8 +554,8 @@ fun ChatDrawerContent(
                     icon = { Icon(HugeIcons.ChartColumn, "统计数据") },
                     label = { Text("统计数据") },
                     onClick = { navController.navigate(Screen.Stats) },
-                    drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                    materialMode = settings.displaySetting.materialMode,
+                    drawerItemAlpha = drawerItemAlpha,
+                    materialMode = resolvedMaterialMode,
                 )
 
                 DrawerAction(
@@ -562,8 +563,8 @@ fun ChatDrawerContent(
                     icon = { Icon(HugeIcons.TransactionHistory, "纪念日") },
                     label = { Text("纪念日") },
                     onClick = { navController.navigate(Screen.Anniversary) },
-                    drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                    materialMode = settings.displaySetting.materialMode,
+                    drawerItemAlpha = drawerItemAlpha,
+                    materialMode = resolvedMaterialMode,
                 )
 
                 DrawerAction(
@@ -571,8 +572,8 @@ fun ChatDrawerContent(
                     icon = { Icon(HugeIcons.Settings03, null) },
                     label = { Text(stringResource(R.string.settings)) },
                     onClick = { navController.navigate(Screen.Setting) },
-                    drawerItemAlpha = settings.displaySetting.drawerItemAlpha,
-                    materialMode = settings.displaySetting.materialMode,
+                    drawerItemAlpha = drawerItemAlpha,
+                    materialMode = resolvedMaterialMode,
                 )
             }
         }
@@ -649,12 +650,12 @@ fun ChatDrawerContent(
                 }
             }
         }
-        ModalBottomSheet(
+        AppModalSheet(
             onDismissRequest = {
                 showMoveToFolderSheet = false
                 conversationToMoveFolder = null
             },
-            sheetState = folderSheetState
+            sheetState = folderSheetState,
         ) {
             Column(
                 modifier = Modifier
@@ -824,12 +825,12 @@ fun ChatDrawerContent(
 
     // 移动到助手 Bottom Sheet
     if (showMoveToAssistantSheet) {
-        ModalBottomSheet(
+        AppModalSheet(
             onDismissRequest = {
                 showMoveToAssistantSheet = false
                 conversationToMove = null
             },
-            sheetState = bottomSheetState
+            sheetState = bottomSheetState,
         ) {
             Column(
                 modifier = Modifier
@@ -866,621 +867,5 @@ fun ChatDrawerContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun DrawerActions(
-    navController: Navigator,
-    drawerItemAlpha: Float = 1f,
-    materialMode: DisplayMaterialMode,
-) {
-    Column {
-        // 搜索入口
-        DrawerItemSurface(
-            onClick = { navController.navigate(Screen.MessageSearch) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            drawerItemAlpha = drawerItemAlpha,
-            materialMode = materialMode,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = HugeIcons.Search01,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.chat_page_search_chats),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-
-        // 历史记录入口
-        DrawerItemSurface(
-            onClick = { navController.navigate(Screen.History) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            drawerItemAlpha = drawerItemAlpha,
-            materialMode = materialMode,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = HugeIcons.TransactionHistory,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.chat_page_history),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DrawerItemSurface(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: Shape,
-    color: Color,
-    drawerItemAlpha: Float,
-    materialMode: DisplayMaterialMode,
-    // 包主题下是否用包 cardBackground 取代调用方传入的容器色；
-    // 强调色圆形入口（primaryContainer）保留自己的颜色。
-    usePackageSurface: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val packageSurfaces = LocalPackageSurfaceTokens.current
-    val contentColor = MaterialTheme.colorScheme.onSurface
-    val baseColor = if (usePackageSurface) {
-        packageCardBackground(color)
-    } else {
-        color
-    }
-    val backgroundColor = when (materialMode) {
-        DisplayMaterialMode.FLAT,
-        DisplayMaterialMode.FOLLOW_THEME -> baseColor
-
-        DisplayMaterialMode.TRANSLUCENT,
-        DisplayMaterialMode.GLASS -> baseColor.copy(alpha = drawerItemAlpha)
-    }
-    // 包边框本身已压低 alpha，再乘用户显式透明度，保证「显式用户 opacity 优先」
-    val packageBorder = packageSurfaces?.cardBorderStrokeColor()
-        ?.let { it.copy(alpha = it.alpha * drawerItemAlpha) }
-    val borderColor = when (materialMode) {
-        DisplayMaterialMode.TRANSLUCENT -> packageBorder
-            ?: contentColor.copy(alpha = 0.14f * drawerItemAlpha)
-
-        DisplayMaterialMode.GLASS -> packageBorder
-            ?: contentColor.copy(alpha = 0.1f * drawerItemAlpha)
-
-        DisplayMaterialMode.FLAT,
-        DisplayMaterialMode.FOLLOW_THEME -> Color.Transparent
-    }
-    val materialModifier = when (materialMode) {
-        DisplayMaterialMode.TRANSLUCENT,
-        DisplayMaterialMode.GLASS -> Modifier.border(1.dp, borderColor, shape)
-
-        DisplayMaterialMode.FLAT,
-        DisplayMaterialMode.FOLLOW_THEME -> Modifier
-    }
-
-    Surface(
-        onClick = onClick,
-        modifier = modifier.then(materialModifier),
-        shape = shape,
-        color = backgroundColor,
-        contentColor = contentColor,
-    ) {
-        Box {
-            if (materialMode == DisplayMaterialMode.GLASS) {
-                DrawerItemGlassLayers(
-                    shape = shape,
-                    drawerItemAlpha = drawerItemAlpha,
-                )
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.DrawerItemGlassLayers(
-    shape: Shape,
-    drawerItemAlpha: Float,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        colorScheme.onSurface.copy(alpha = 0.1f * drawerItemAlpha),
-                        colorScheme.primary.copy(alpha = 0.07f * drawerItemAlpha),
-                        Color.Transparent,
-                    )
-                )
-            )
-    )
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colorScheme.onSurface.copy(alpha = 0.13f * drawerItemAlpha),
-                        colorScheme.onSurface.copy(alpha = 0.035f * drawerItemAlpha),
-                        Color.Transparent,
-                    )
-                )
-            )
-    )
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        colorScheme.onSurface.copy(alpha = 0.2f * drawerItemAlpha),
-                        colorScheme.onSurface.copy(alpha = 0.045f * drawerItemAlpha),
-                        Color.Transparent,
-                    )
-                ),
-                shape = shape,
-            )
-    )
-}
-
-@Composable
-private fun DrawerAction(
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit,
-    label: @Composable () -> Unit,
-    onClick: () -> Unit,
-    drawerItemAlpha: Float,
-    materialMode: DisplayMaterialMode,
-) {
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-    ) {
-        DrawerItemSurface(
-            onClick = onClick,
-            modifier = Modifier.size(40.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = CircleShape,
-            drawerItemAlpha = drawerItemAlpha,
-            materialMode = materialMode,
-            usePackageSurface = false,
-        ) {
-            Tooltip(tooltip = { label() }) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(20.dp)) {
-                        icon()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FolderBar(
-    folders: List<Folder>,
-    selectedFolderId: Uuid?,
-    onSelect: (Uuid?) -> Unit,
-    onCreate: () -> Unit,
-    onRename: (Folder) -> Unit,
-    onDelete: (Folder) -> Unit,
-) {
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item {
-            FolderChip(
-                label = stringResource(R.string.chat_page_folder_default),
-                selected = selectedFolderId == null,
-                onClick = { onSelect(null) },
-                onLongClick = {},
-            )
-        }
-        items(folders) { folder ->
-            var menuExpanded by remember { mutableStateOf(false) }
-            Box {
-                FolderChip(
-                    label = folder.name,
-                    icon = HugeIcons.Folder01,
-                    selected = selectedFolderId == folder.id,
-                    onClick = { onSelect(folder.id) },
-                    onLongClick = { menuExpanded = true },
-                )
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    border = materialModeBorderStroke(),
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_page_rename)) },
-                        leadingIcon = { Icon(HugeIcons.PencilEdit01, null) },
-                        onClick = {
-                            onRename(folder)
-                            menuExpanded = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_page_delete)) },
-                        leadingIcon = { Icon(HugeIcons.Delete01, null) },
-                        onClick = {
-                            onDelete(folder)
-                            menuExpanded = false
-                        }
-                    )
-                }
-            }
-        }
-        item {
-            FolderChip(
-                label = stringResource(R.string.chat_page_folder_add),
-                icon = HugeIcons.FolderAdd,
-                selected = false,
-                onClick = onCreate,
-                onLongClick = {},
-            )
-        }
-    }
-}
-
-@Composable
-private fun FolderChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    icon: ImageVector? = null,
-) {
-    Surface(
-        shape = CircleShape,
-        color = if (selected) {
-            packageSelectedColor(MaterialTheme.colorScheme.secondaryContainer)
-        } else {
-            packageCardBackground(MaterialTheme.colorScheme.surfaceContainerLow)
-        },
-        modifier = Modifier
-            .clip(CircleShape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            if (icon != null) {
-                Icon(icon, null, modifier = Modifier.size(14.dp))
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AssistantItem(
-    assistant: Assistant,
-    isCurrentAssistant: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = if (isCurrentAssistant) {
-            MaterialTheme.colorScheme.surfaceVariant
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        tonalElevation = if (isCurrentAssistant) 2.dp else 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            UIAvatar(
-                name = assistant.name,
-                value = assistant.avatar,
-                onUpdate = {},
-                modifier = Modifier.size(40.dp),
-            )
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) },
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (isCurrentAssistant) {
-                    Text(
-                        text = stringResource(R.string.assistant_page_current_assistant),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-private enum class DrawerSection {
-    CHATS,
-    PLUGINS,
-}
-
-@Composable
-private fun DrawerSectionSwitcher(
-    selected: DrawerSection,
-    onSelected: (DrawerSection) -> Unit,
-    onManagePlugins: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        DrawerSectionButton(
-            label = "聊天",
-            selected = selected == DrawerSection.CHATS,
-            onClick = { onSelected(DrawerSection.CHATS) },
-        )
-        DrawerSectionButton(
-            label = "插件",
-            selected = selected == DrawerSection.PLUGINS,
-            onClick = { onSelected(DrawerSection.PLUGINS) },
-        )
-        Spacer(Modifier.weight(1f))
-        if (selected == DrawerSection.PLUGINS) {
-            TextButton(onClick = onManagePlugins) {
-                Text("管理")
-            }
-        }
-    }
-}
-
-@Composable
-private fun DrawerSectionButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val packageSurfaces = LocalPackageSurfaceTokens.current
-    val selectedContainer = packageSelectedColor(
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-    )
-    // 包 selected 是比较中性的底色，选中文字改用 onSurface 保证对比度
-    val labelColor = when {
-        selected && packageSurfaces != null -> MaterialTheme.colorScheme.onSurface
-        selected -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) {
-            selectedContainer
-        } else {
-            Color.Transparent
-        },
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            color = labelColor,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-        )
-    }
-}
-
-@Composable
-private fun DrawerPluginShortcuts(
-    plugins: List<PluginInfo>,
-    drawerItemAlpha: Float,
-    modifier: Modifier = Modifier,
-    onManage: () -> Unit,
-    onOpen: (PluginInfo) -> Unit,
-) {
-    if (plugins.isEmpty()) {
-        Column(
-            modifier = modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text("还没有快捷插件", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "选择带管理页面的插件，它们就会出现在这里。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
-            )
-            TextButton(onClick = onManage) { Text("选择插件") }
-        }
-        return
-    }
-
-    LazyColumn(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(plugins, key = { it.manifest.id }) { plugin ->
-            Surface(
-                onClick = { onOpen(plugin) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(drawerItemAlpha),
-                shape = RoundedCornerShape(18.dp),
-                color = packageCardBackground(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .copy(alpha = 0.78f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = plugin.manifest.icon.ifBlank { "🧩" },
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            plugin.manifest.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            plugin.manifest.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(HugeIcons.Sparkles, contentDescription = "打开")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PluginShortcutPickerSheet(
-    plugins: List<PluginInfo>,
-    selectedIds: Set<String>,
-    onDismiss: () -> Unit,
-    onSelectionChange: (Set<String>) -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            Text("侧边栏快捷插件", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "这里只显示已启用并且带管理页面的插件。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-            )
-
-            if (plugins.isEmpty()) {
-                Text(
-                    "当前没有符合条件的插件",
-                    modifier = Modifier.padding(vertical = 28.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 430.dp)) {
-                    items(plugins, key = { it.manifest.id }) { plugin ->
-                        val checked = plugin.manifest.id in selectedIds
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectionChange(
-                                        if (checked) selectedIds - plugin.manifest.id
-                                        else selectedIds + plugin.manifest.id
-                                    )
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                plugin.manifest.icon.ifBlank { "🧩" },
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(plugin.manifest.name, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    plugin.manifest.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    onSelectionChange(
-                                        if (checked) selectedIds - plugin.manifest.id
-                                        else selectedIds + plugin.manifest.id
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.End).padding(vertical = 8.dp),
-            ) { Text("完成") }
-        }
-    }
-}
-
-private fun openPluginPage(navigator: Navigator, plugin: PluginInfo, conversationId: String) {
-    val manifest = plugin.manifest
-    when {
-        manifest.ui != null -> navigator.navigate(Screen.PluginDeclarativeUI(manifest.id))
-        manifest.customPageWebView != null -> navigator.navigate(
-            Screen.PluginWebView(manifest.id, manifest.customPageWebView.entry, conversationId)
-        )
-        else -> navigator.navigate(Screen.PluginDetail(manifest.id))
     }
 }

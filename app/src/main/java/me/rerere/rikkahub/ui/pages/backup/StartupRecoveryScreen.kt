@@ -50,7 +50,7 @@ internal fun StartupRecoveryScreen(recovery: StartupRecovery) {
             scope.launch {
                 val report = withContext(Dispatchers.IO) { StartupRecoveryDiagnostics.report(context) }
                 context.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("OrangeChat 启动诊断", report))
+                    .setPrimaryClip(ClipData.newPlainText("WatermelonChat 启动诊断", report))
                 diagnosticStatus = "启动诊断已复制，不含聊天记录。"
             }
         }

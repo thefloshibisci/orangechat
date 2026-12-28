@@ -1,5 +1,5 @@
-﻿/*
- * 橘瓣 OrangeChat
+/*
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -101,7 +102,10 @@ fun HighlightCodeBlock(
     ),
 ) {
     val darkMode = LocalDarkMode.current
-    val colorPalette = if (darkMode) AtomOneDarkPalette else AtomOneLightPalette
+    // OrangeChatTheme v2：代码块背景/边框/文字/语法配色；未启用主题包时为 null → 原 Atom One 逻辑。
+    val orangeCode = me.rerere.rikkahub.ui.theme.LocalOrangeModeTokens.current?.code
+    val colorPalette = orangeCode?.let { me.rerere.rikkahub.theme.orange.OrangeThemeDefaults.syntaxPalette(it.syntax) }
+        ?: if (darkMode) AtomOneDarkPalette else AtomOneLightPalette
     val scrollState = rememberScrollState()
     val clipboardManager = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -165,14 +169,14 @@ fun HighlightCodeBlock(
 
     Column(
         modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+            .border(1.dp, orangeCode?.border ?: MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
             .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .background(orangeCode?.background ?: MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .background(orangeCode?.headerBackground ?: MaterialTheme.colorScheme.surfaceContainerHighest)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             HighlightCodeActions(
@@ -239,7 +243,10 @@ fun HighlightCodeBlock(
                     )
                 }
                 else -> {
-                    val textStyle = LocalTextStyle.current.merge(style)
+                    val textStyle = LocalTextStyle.current.merge(style).let { base ->
+                        // 用户显式 chatTextColor（显式颜色）优先；否则普通 token 使用主题 code.text。
+                        if (orangeCode != null && base.color == Color.Unspecified) base.copy(color = orangeCode.text) else base
+                    }
                     val codeLines = remember(code) { code.lines() }
                     val collapsedCode = remember(codeLines) { codeLines.take(COLLAPSE_LINES).joinToString("\n") }
                     val displayCode = if (isExpanded) code else collapsedCode
@@ -340,6 +347,7 @@ private fun CodeBlockWithLineNumbersWrapped(
                         language = language,
                         fontSize = textStyle.fontSize,
                         lineHeight = textStyle.lineHeight,
+                        color = textStyle.color,
                         colors = colorPalette,
                         overflow = TextOverflow.Visible,
                         softWrap = true,
@@ -401,6 +409,7 @@ private fun CodeBlockDefault(
                 modifier = Modifier.animateContentSize(),
                 fontSize = textStyle.fontSize,
                 lineHeight = textStyle.lineHeight,
+                color = textStyle.color,
                 colors = colorPalette,
                 overflow = TextOverflow.Visible,
                 softWrap = autoWrap,

@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -348,7 +349,7 @@ class RouteActivity : ComponentActivity() {
                                 if (backStack.size > 1) backStack.removeLastOrNull()
                             },
                             transitionSpec = {
-                                if (backStack.size == 1) fadeIn() togetherWith fadeOut()
+                                if (backStack.size == 1) fadeIn(tween(140)) togetherWith fadeOut(tween(110))
                                 else {
                                     slideInHorizontally { it } togetherWith
                                         slideOutHorizontally { -it / 2 } + scaleOut(targetScale = 0.7f) + fadeOut()

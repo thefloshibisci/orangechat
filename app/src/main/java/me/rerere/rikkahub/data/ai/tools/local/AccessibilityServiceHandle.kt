@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -8,48 +8,88 @@ package me.rerere.rikkahub.data.ai.tools.local
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.database.ContentObserver
 import android.provider.Settings
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import me.rerere.rikkahub.RikkaHubApp
 import me.rerere.rikkahub.service.RikkaAccessibilityService
 
-/**
- * Bridge between the LLM tool factories and the live AccessibilityService.
- * The service publishes itself via [RikkaAccessibilityService.instance]; this object
- * wraps the access pattern in a uniform "service-not-active" envelope so every tool
- * gets the same recovery hint.
- */
+enum class AccessibilityStatus(val label: String, val hint: String) {
+    DISABLED("无障碍服务未开启", "请在系统无障碍设置中开启当前版本的西瓜瓣服务"),
+    ENABLED_NOT_CONNECTED("无障碍服务已授权，未连接", "请重新开关服务，若反复断开，请检查后台运行和省电限制"),
+    CONNECTED("无障碍服务已连接", "服务正在运行，可在系统设置中管理授权"),
+}
+
+internal fun accessibilityStatus(enabled: Boolean, connected: Boolean): AccessibilityStatus = when {
+    !enabled -> AccessibilityStatus.DISABLED
+    !connected -> AccessibilityStatus.ENABLED_NOT_CONNECTED
+    else -> AccessibilityStatus.CONNECTED
+}
+
+internal fun containsComponent(enabled: String, expected: ComponentName): Boolean =
+    enabled.split(':').any { ComponentName.unflattenFromString(it.trim()) == expected }
+
 object AccessibilityServiceHandle {
-
-    /** True iff our component is listed in Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES. */
-    fun isEnabledInSettings(ctx: Context): Boolean {
-        val expected = ComponentName(ctx, RikkaAccessibilityService::class.java).flattenToString()
+    fun isEnabledInSettings(ctx: Context): Boolean = runCatching {
         val enabled = Settings.Secure.getString(
-            ctx.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        return enabled.split(":").any { it.equals(expected, ignoreCase = true) }
-    }
+            ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        containsComponent(enabled, ComponentName(ctx, RikkaAccessibilityService::class.java))
+    }.getOrDefault(false)
 
-    /** True iff the service has connected and the singleton is live. */
     fun isRunning(): Boolean = RikkaAccessibilityService.instance != null
 
-    /**
-     * Runs [block] with the live service if it's connected; otherwise returns the standard
-     * service-not-active envelope as a JsonObject. Tools should wrap their entire execute()
-     * body in this call.
-     */
-    suspend fun withService(
-        block: suspend (RikkaAccessibilityService) -> JsonObject
-    ): JsonObject {
-        val svc = RikkaAccessibilityService.instance
-            ?: return notActiveEnvelope()
-        return block(svc)
+    fun status(ctx: Context) = accessibilityStatus(isEnabledInSettings(ctx), isRunning())
+
+    fun observe(ctx: Context): Flow<AccessibilityStatus> {
+        val app = ctx.applicationContext
+        val changes = callbackFlow<Unit> {
+            val observer = object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) { trySend(Unit) }
+            }
+            val uri = Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            val registered = runCatching { app.contentResolver.registerContentObserver(uri, false, observer) }.isSuccess
+            trySend(Unit)
+            awaitClose { if (registered) app.contentResolver.unregisterContentObserver(observer) }
+        }
+        return changes.combine(RikkaAccessibilityService.connectedFlow) { _, connected ->
+            accessibilityStatus(isEnabledInSettings(app), connected)
+        }.distinctUntilChanged().flowOn(Dispatchers.IO)
     }
 
-    fun notActiveEnvelope(): JsonObject = buildJsonObject {
+    fun openSettings(context: Context) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(context, "无法打开，请手动进入系统设置中的无障碍服务", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    suspend fun withService(
+        block: suspend (RikkaAccessibilityService) -> JsonObject
+    ): JsonObject = withContext(Dispatchers.IO) {
+        val svc = RikkaAccessibilityService.instance
+        val ctx = svc ?: RikkaHubApp.INSTANCE
+        val state = ctx?.let { accessibilityStatus(isEnabledInSettings(it), svc != null) }
+            ?: AccessibilityStatus.DISABLED
+        if (svc == null || state != AccessibilityStatus.CONNECTED) notActiveEnvelope(state) else block(svc)
+    }
+
+    fun notActiveEnvelope(state: AccessibilityStatus = AccessibilityStatus.DISABLED): JsonObject = buildJsonObject {
         put("error", "AccessibilityService not active")
-        put("recovery", "Enable RikkaHub in Settings → Accessibility → Installed Apps")
+        put("status", state.name)
+        put("recovery", state.hint)
     }
 }

@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlinx.datetime.LocalDateTime
 import java.io.File
 import kotlin.uuid.Uuid
 
@@ -50,8 +51,10 @@ class SereinObservationTest {
                 val meta=payload.getValue("observation").jsonObject
                 assertEquals("Synthetic title",meta.getValue("candidates").jsonArray.single().jsonObject["title"]!!.jsonPrimitive.content)
                 assertEquals("memory",meta["route"]!!.jsonPrimitive.content)
+                assertEquals(hookHash("Synthetic query"),meta["query_hash"]!!.jsonPrimitive.content)
+                assertFalse(row.payload.contains("Synthetic query"))
                 assertFalse(row.payload.contains("SECRET MEMORY BODY"));assertFalse(row.payload.contains("synthetic-key"))
-                if(state=="completed") File("build/test-artifacts/serein-observation-wire.json").also { it.parentFile.mkdirs();it.writeText(row.payload) }
+                if(state=="completed") File("build/test-artifacts/serein-observation-wire.json").also { it.parentFile?.mkdirs();it.writeText(row.payload) }
                 db.sereinObservationDao().remove(row.id)
             }
             repo.report(config,"other","wrong",user,result,result.ids,"completed",1,1)
@@ -79,6 +82,127 @@ class SereinObservationTest {
         } finally { db.close() }
     }
 
+    @Test fun `bad outbox rows cannot block later deliveries and transient rows remain retryable`() = runBlocking {
+        val db=database()
+        try {
+            val dao=db.sereinObservationDao();val repo=SereinHookRepository(db,SereinHookClient())
+            dao.enqueue(SereinObservation("malformed","a","chat",config.uploadDestination(),"{",0))
+            for ((id, time) in listOf("retry" to 1L,"terminal" to 2L,"delivered" to 3L)) {
+                repo.report(config,"chat",id,UIMessage.user("q-$id"),result,result.ids,"completed",1,time)
+            }
+            val sent=mutableListOf<String>()
+            assertTrue(drainObservations(db,config,{true}) {
+                sent += it.id
+                when (it.id) { "retry" -> "http_503"; "terminal" -> "http_400"; else -> null }
+            })
+            assertEquals(listOf("retry","terminal","delivered"),sent)
+            assertEquals("retry",dao.next(config.uploadDestination())!!.id)
+            assertEquals("http_503",dao.latestError(config.uploadDestination()).first())
+            assertEquals(1,dao.pending(config.uploadDestination()).first())
+            assertFalse(drainObservations(db,config,{true}) { assertEquals("retry",it.id); null })
+            assertNull(dao.next(config.uploadDestination()))
+        } finally { db.close() }
+    }
+
+    @Test fun `full batch of failures rotates behind subsequent rows`() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.sereinObservationDao()
+            val dest = config.uploadDestination()
+            repeat(25) { dao.enqueue(SereinObservation("row-$it", "a", "chat", dest, "{}", it.toLong())) }
+            assertTrue(drainObservations(db, config, { true }) { throw java.io.IOException("offline") })
+            assertEquals("row-24", dao.next(dest)!!.id)
+            assertTrue(drainObservations(db, config, { true }) { null })
+            assertEquals(1, dao.pending(dest).first())
+            assertFalse(drainObservations(db, config, { true }) { null })
+        } finally { db.close() }
+    }
+
+    @Test fun `old query is removed before retry and cannot reappear after consent is restored`() = runBlocking {
+        val db = database()
+        try {
+            val dao = db.sereinObservationDao()
+            val dest = config.uploadDestination()
+            val hash = hookHash("private old query")
+            val old = """{"observation":{"query":"private old query"},"companion_ack":{"query":"private old query",
+                "reply":"private old reply","history":[],"success":true,"query_hash":"$hash"}}"""
+            dao.enqueue(SereinObservation("legacy", "a", "chat", dest, old, 1))
+            val cfg = config.copy(companionEnabled = true)
+            assertTrue(drainObservations(db, cfg, { true }) {
+                assertFalse(it.payload.contains("private"))
+                "http_503"
+            })
+            val safe = dao.next(dest)!!
+            assertFalse(safe.payload.contains("private"))
+            assertFalse(drainObservations(db, cfg.copy(companionEvaluation = true), { true }) {
+                val body = Json.parseToJsonElement(it.payload).jsonObject
+                assertFalse("query" in body.getValue("observation").jsonObject)
+                assertTrue(body.getValue("companion_ack").jsonObject.getValue("success").jsonPrimitive.boolean)
+                assertEquals(safe.payload, it.payload)
+                null
+            })
+        } finally { db.close() }
+    }
+
+    @Test fun `saving lower companion consent permanently removes queued evaluation text`() = runBlocking {
+        val db=database()
+        try {
+            val dao=db.sereinObservationDao();val repo=SereinHookRepository(db,SereinHookClient())
+            val companion=parseHookRecall("""{"ok":true,"injected":false,"memory_context":"","recalled_ids":[],
+                "additional_context":"Companion block","companion_context":"Companion block","ambient_context":"Clock",
+                "companion_ids":["memo:test"],"companion_receipt_id":"companion:synthetic","evaluation_required":true}""",true,true)
+            val enabled=config.copy(companionEnabled=true,companionEvaluation=true)
+            val reply=UIMessage.assistant("private reply").copy(finishedAt=LocalDateTime(2026,10,24,0,0))
+            repo.report(enabled,"chat","evaluation",UIMessage.user("private evaluation query"),companion,emptyList(),
+                "completed",1,1,reply,listOf(UIMessage.user("private history")),companion.companionIds)
+            assertTrue(dao.next(enabled.uploadDestination())!!.payload.contains("private reply"))
+
+            repo.clearLocalRecallState(enabled.copy(companionEvaluation=false))
+            var payload=Json.parseToJsonElement(dao.next(enabled.uploadDestination())!!.payload).jsonObject
+            var ack=payload.getValue("companion_ack").jsonObject
+            assertTrue("query_hash" in ack)
+            assertFalse("query" in ack || "reply" in ack || "history" in ack)
+            assertFalse(payload.toString().contains("private reply") || payload.toString().contains("private history"))
+
+            repo.clearLocalRecallState(enabled)
+            payload=Json.parseToJsonElement(dao.next(enabled.uploadDestination())!!.payload).jsonObject
+            ack=payload.getValue("companion_ack").jsonObject
+            assertFalse("query" in ack || "reply" in ack || "history" in ack)
+
+            repo.clearLocalRecallState(enabled.copy(companionEnabled=false,companionEvaluation=false))
+            assertFalse("companion_ack" in Json.parseToJsonElement(dao.next(enabled.uploadDestination())!!.payload).jsonObject)
+        } finally { db.close() }
+    }
+
+    @Test fun `companion receipt remains hash only when chat upload is off`() = runBlocking {
+        val db=database()
+        try {
+            val dao=db.sereinObservationDao();val repo=SereinHookRepository(db,SereinHookClient())
+            val companion=parseHookRecall("""{"ok":true,"injected":false,"memory_context":"","recalled_ids":[],
+                "additional_context":"Companion block","companion_context":"Companion block","ambient_context":"Clock",
+                "companion_ids":["memo:test"],"companion_receipt_id":"companion:synthetic","evaluation_required":true}""",true)
+            val hookOnly=config.copy(companionEnabled=true,companionEvaluation=false,uploadEnabled=false)
+            val reply=UIMessage.assistant("private reply").copy(finishedAt=LocalDateTime(2026,10,24,0,0))
+            val unicodeWrappedQuery="\u00a0\u2003private query\u2003\u00a0"
+            repo.report(hookOnly,"chat","hash-only",UIMessage.user(unicodeWrappedQuery),companion,emptyList(),
+                "completed",1,1,reply,emptyList(),companion.companionIds)
+            val queued=dao.next(hookOnly.uploadDestination())!!
+            val queuedPayload=Json.parseToJsonElement(queued.payload).jsonObject
+            val ack=queuedPayload.getValue("companion_ack").jsonObject
+            assertFalse(hookOnly.uploadEnabled)
+            assertEquals(hookHash("private query"),ack.getValue("query_hash").jsonPrimitive.content)
+            assertEquals(hookHash("private query"),queuedPayload.getValue("observation").jsonObject
+                .getValue("query_hash").jsonPrimitive.content)
+            assertFalse("query" in ack || "reply" in ack || "history" in ack)
+            assertFalse(queued.payload.contains("private query") || queued.payload.contains("private reply") || queued.payload.contains(unicodeWrappedQuery))
+
+            var delivered: String?=null
+            assertFalse(drainObservations(db,hookOnly,{true}) { delivered=it.payload;null })
+            assertEquals(queued.payload,delivered)
+            assertNull(dao.next(hookOnly.uploadDestination()))
+        } finally { db.close() }
+    }
+
     @Test fun `client requires exact receipt IDs delivered IDs and supported metadata ACK`() = runBlocking {
         val row=SereinObservation("id","a","chat",config.uploadDestination(),
             observationPayload("id",config,"chat","q",result,result.ids,"completed",1,1),1)
@@ -90,6 +214,13 @@ class SereinObservationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("synthetic").body(response.toResponseBody()).build()
         }.build())
         assertNull(client.send(config,row))
+        val ackRow = row.copy(payload = row.payload.dropLast(1) + ""","companion_ack":{"success":true}}""")
+        assertEquals("invalid_response", client.send(config, ackRow))
+        for (status in listOf("acknowledged", "duplicate", "stale", "expired", "released")) {
+            response = """{"status":"recorded","receipt_id":"id","delivered_ids":["scene:test"],
+                "observation_version":1,"companion_status":"$status"}"""
+            assertNull(client.send(config, ackRow))
+        }
         response="""{"status":"recorded","delivered_ids":["scene:test"]}"""
         assertEquals("observation_upgrade_required",client.send(config,row))
         response="""{"status":"recorded","receipt_id":"wrong","delivered_ids":["scene:test"],"observation_version":1}"""
@@ -117,7 +248,7 @@ class SereinObservationTest {
                 it.execSQL("DROP TABLE snapshot_new");it.version=42
             }
             db=open()
-            assertEquals(43,db.openHelper.writableDatabase.version)
+            assertEquals(44,db.openHelper.writableDatabase.version)
             assertEquals("keep",db.sereinHookDao().snapshot("chat","u")!!.context)
             assertEquals("{}",db.sereinHookDao().snapshot("chat","u")!!.diagnostics)
             assertEquals(1,db.sereinHookDao().recent("chat","cfg").size)

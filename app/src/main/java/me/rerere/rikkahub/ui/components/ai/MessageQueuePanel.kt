@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat，基于 RikkaHub；GNU AGPL v3，见 LICENSE。
+ * 西瓜瓣 WatermelonChat，基于 RikkaHub；GNU AGPL v3，见 LICENSE。
  */
 package me.rerere.rikkahub.ui.components.ai
 
@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text

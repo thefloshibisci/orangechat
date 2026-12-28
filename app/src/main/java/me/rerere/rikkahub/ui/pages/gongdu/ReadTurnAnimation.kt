@@ -133,7 +133,18 @@ internal fun ReadTurnStage(
     val old = dragSource ?: outgoing
     val ready = frame != null && current == frame && old == null
     val canInteract = enabled && ready
+    val latestEnabled by rememberUpdatedState(enabled)
     val canStart by rememberUpdatedState(canInteract)
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            releaseJob?.cancel()
+            releaseJob = null
+            dragging = false
+            dragSource = null
+            dragTarget = null
+            awaitingNavigation = null
+        }
+    }
     val paper = MaterialTheme.colorScheme.surfaceContainerLow
     val ink = MaterialTheme.colorScheme.onSurface
     val threshold = with(LocalDensity.current) { 44.dp.toPx() }
@@ -146,7 +157,7 @@ internal fun ReadTurnStage(
             animate(start, finish, animationSpec = tween(
                 if (commit) (280 * (1f - start)).toInt().coerceIn(120, 280) else 170,
                 easing = FastOutSlowInEasing)) { value, _ -> dragAmount = value }
-            if (commit) {
+            if (commit && latestEnabled) {
                 awaitingNavigation = dragTarget
                 if (dragDirection > 0) next() else previous()
             } else {

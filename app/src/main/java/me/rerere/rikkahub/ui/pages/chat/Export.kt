@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,7 +24,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.theme.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -237,67 +238,84 @@ fun ChatExportSheet(
                             }
                         )
 
+                        fun launchImageExport(alsoShare: Boolean) {
+                            if (activeExport != null) return
+                            val snapshot = selectedMessages.toList()
+                            if (snapshot.isEmpty()) {
+                                toaster.show("没有可导出的已选消息", ToastType.Error)
+                                return
+                            }
+                            activeExport = ChatExportKind.Image
+                            exportProgress = "正在准备分页图片…"
+                            val options = imageExportOptions
+                            exportJob = scope.launch {
+                                try {
+                                    val pages = exportVisualChatImages(
+                                        context = context,
+                                        scope = scope,
+                                        density = density,
+                                        conversation = conversation,
+                                        messages = snapshot,
+                                        settings = settings,
+                                        options = options,
+                                        onProgress = { page ->
+                                            exportProgress = "已生成 $page 页（最多 $EXPORT_MAX_PAGES 页）"
+                                        },
+                                    )
+                                    try {
+                                        currentCoroutineContext().ensureActive()
+                                        exportProgress = "正在保存到系统相册…"
+                                        saveChatImagesToGallery(context, pages)
+                                        if (alsoShare) {
+                                            currentCoroutineContext().ensureActive()
+                                            shareChatImages(context, pages)
+                                        } else {
+                                            withContext(NonCancellable + Dispatchers.IO) {
+                                                pages.forEach(File::delete)
+                                            }
+                                        }
+                                    } catch (actionError: Throwable) {
+                                        withContext(NonCancellable + Dispatchers.IO) { pages.forEach(File::delete) }
+                                        throw actionError
+                                    }
+                                    val count = pages.size
+                                    val message = if (alsoShare) {
+                                        if (count > 1) "已保存共 $count 张图片到相册并打开分享（Pictures/WatermelonChat）"
+                                        else "已保存到相册并打开分享（Pictures/WatermelonChat）"
+                                    } else {
+                                        if (count > 1) "已保存共 $count 张图片到相册（Pictures/WatermelonChat）"
+                                        else "已保存到相册（Pictures/WatermelonChat）"
+                                    }
+                                    toaster.show(message, type = ToastType.Success)
+                                    onDismissRequest()
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Throwable) {
+                                    toaster.show(chatExportErrorMessage(error), ToastType.Error)
+                                } finally {
+                                    activeExport = null
+                                    exportProgress = ""
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         ) {
+                            OutlinedButton(
+                                enabled = !exporting,
+                                onClick = { launchImageExport(alsoShare = false) },
+                            ) {
+                                Text(if (exporting) "导出中…" else "保存到相册")
+                            }
                             Button(
                                 enabled = !exporting,
-                                onClick = {
-                                    if (activeExport == null) {
-                                        val snapshot = selectedMessages.toList()
-                                        if (snapshot.isEmpty()) {
-                                            toaster.show("没有可导出的已选消息", ToastType.Error)
-                                        } else {
-                                            activeExport = ChatExportKind.Image
-                                            exportProgress = "正在准备分页图片…"
-                                            val title = conversation.title
-                                            val options = imageExportOptions
-                                            exportJob = scope.launch {
-                                                try {
-                                                    val pages = exportVisualChatImages(
-                                                        context = context,
-                                                        scope = scope,
-                                                        density = density,
-                                                        conversation = conversation,
-                                                        messages = snapshot,
-                                                        settings = settings,
-                                                        options = options,
-                                                        onProgress = { page ->
-                                                            exportProgress = "已生成 $page 页（最多 $EXPORT_MAX_PAGES 页）"
-                                                        },
-                                                    )
-                                                    try {
-                                                        currentCoroutineContext().ensureActive()
-                                                        shareChatImages(context, pages)
-                                                    } catch (shareError: Throwable) {
-                                                        withContext(NonCancellable + Dispatchers.IO) { pages.forEach(File::delete) }
-                                                        throw shareError
-                                                    }
-                                                    val count = pages.size
-                                                    val detail = if (count > 1) {
-                                                        "共 $count 张（第 1–$count 页），按页序分享"
-                                                    } else {
-                                                        "共 1 张"
-                                                    }
-                                                    toaster.show("$imageSuccessMessage · $detail", type = ToastType.Success)
-                                                    onDismissRequest()
-                                                } catch (error: CancellationException) {
-                                                    throw error
-                                                } catch (error: Throwable) {
-                                                    toaster.show(chatExportErrorMessage(error), ToastType.Error)
-                                                } finally {
-                                                    activeExport = null
-                                                    exportProgress = ""
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                onClick = { launchImageExport(alsoShare = true) },
                             ) {
-                                Text(if (exporting) "正在生成图片" else "分页清晰模式（Markdown 保留原文）")
+                                Text(if (exporting) "正在生成图片" else "保存并分享")
                             }
                         }
                     }

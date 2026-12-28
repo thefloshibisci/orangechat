@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -11,7 +11,8 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
@@ -26,6 +27,7 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.tools.local.AccessibilityServiceHandle
+import me.rerere.rikkahub.data.ai.tools.local.AccessibilityStatus
 import me.rerere.rikkahub.data.service.AppLockGuard
 import me.rerere.rikkahub.data.service.AppLockStore
 import me.rerere.rikkahub.ui.activity.AppLockAccessibilityPromptActivity
@@ -76,14 +78,15 @@ fun createAppLockTool(context: Context): Tool = Tool(
     name = "app_lock",
     needsApproval = true,
     description = "Lock or unlock specific apps on the device. When a locked app is opened, the user is " +
-        "shown a lock screen with a PIN pad when configured, plus exits to Home and OrangeChat. " +
+        "shown a lock screen with a PIN pad when configured, plus exits to Home and WatermelonChat. " +
         "This is an interception layer built on the accessibility service, NOT an OS-level 'cannot launch' " +
         "restriction - a user who disables the accessibility service can bypass it. Actions: " +
         "'set_pin' (set/change the unlock PIN, required before locking any app in require_pin=true mode, 4-6 digits), " +
         "'lock_app' (lock an app by package_name or app_name; requires a 'message' from you explaining why you locked it, " +
         "and a 'require_pin' boolean choosing whether the user can unlock by entering a PIN or only you via unlock_app), " +
         "'unlock_app' (remove an app from the locked list by package_name or app_name), " +
-        "'list_locked_apps' (list currently locked apps).",
+        "'list_locked_apps' (list saved rules). For lock_app, success means rule_saved. " +
+        "Only report live protection when interception_ready is true.",
     parameters = {
         InputSchema.Obj(
             properties = buildJsonObject {
@@ -121,7 +124,7 @@ fun createAppLockTool(context: Context): Tool = Tool(
                         "later (false). Use true when you want a real security barrier the user can pass on their own " +
                         "with the correct PIN (requires set_pin to have been called first). Use false when you want to " +
                         "personally gatekeep access — e.g. you locked an app to stop the user doing something, and you " +
-                        "want them to return to OrangeChat and ask you to unlock it. " +
+                        "want them to return to WatermelonChat and ask you to unlock it. " +
                         "In false mode, the lock screen shows only the app icon and your message — no PIN pad, no buttons " +
                         "the user can tap to unlock themselves. Exit buttons always let them leave the locked app."
                     )
@@ -164,16 +167,15 @@ fun createAppLockTool(context: Context): Tool = Tool(
                             Intent(context, AppLockAccessibilityPromptActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
-                        var waitedMs = 0
-                        val timeoutMs = 120_000 // 2分钟
-                        while (!AccessibilityServiceHandle.isEnabledInSettings(context) && waitedMs < timeoutMs) {
-                            delay(1000)
-                            waitedMs += 1000
+                        val enabled = withTimeoutOrNull(120_000L) {
+                            AccessibilityServiceHandle.observe(context).first { it != AccessibilityStatus.DISABLED }
                         }
-                        if (!AccessibilityServiceHandle.isEnabledInSettings(context)) {
+                        if (enabled == null) {
                             return@Tool listOf(UIMessagePart.Text(buildJsonObject {
                                 put("success", false)
                                 put("error", "accessibility_not_enabled")
+                                put("rule_saved", false)
+                                put("interception_ready", false)
                                 put("message", "用户在2分钟内未开启无障碍权限，锁机未生效")
                             }.toString()))
                         }
@@ -207,6 +209,8 @@ fun createAppLockTool(context: Context): Tool = Tool(
                                 listOf(UIMessagePart.Text(buildJsonObject {
                                     put("success", true)
                                     put("action", "lock_app")
+                                    put("rule_saved", true)
+                                    putReadiness(context)
                                     put("package_name", resolved.packageName)
                                     put("app_name", resolved.appName)
                                 }.toString()))
@@ -269,6 +273,7 @@ fun createAppLockTool(context: Context): Tool = Tool(
                         }
                     }
                     listOf(UIMessagePart.Text(buildJsonObject {
+                        putReadiness(context)
                         put("success", true); put("count", locked.size); put("locked_apps", arr)
                     }.toString()))
                 }
@@ -277,6 +282,8 @@ fun createAppLockTool(context: Context): Tool = Tool(
                     put("success", false); put("error", "unknown action: $action")
                 }.toString()))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "app_lock tool failed", e)
             listOf(UIMessagePart.Text(buildJsonObject {
@@ -285,3 +292,10 @@ fun createAppLockTool(context: Context): Tool = Tool(
         }
     }
 )
+
+private fun kotlinx.serialization.json.JsonObjectBuilder.putReadiness(context: Context) {
+    val status = AccessibilityServiceHandle.status(context)
+    put("accessibility_status", status.name)
+    put("interception_ready", status == AccessibilityStatus.CONNECTED)
+    if (status != AccessibilityStatus.CONNECTED) put("recovery", status.hint)
+}

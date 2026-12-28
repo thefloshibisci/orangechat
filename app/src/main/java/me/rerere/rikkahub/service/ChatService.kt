@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -71,6 +71,7 @@ import me.rerere.rikkahub.data.ai.tools.LocalMomentsChatSelectionStore
 import me.rerere.rikkahub.data.files.SkillManager
 import me.rerere.rikkahub.plugin.loader.PluginLoader
 import me.rerere.rikkahub.plugin.provider.PluginToolProvider
+import me.rerere.rikkahub.plugin.provider.TurnImageScope
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
 import me.rerere.rikkahub.data.ai.transformers.ExtraInfoInjectionCollector
@@ -111,6 +112,8 @@ import kotlin.uuid.Uuid
 import me.rerere.rikkahub.data.ai.UsageRecorder
 
 private const val TAG = "ChatService"
+private const val WARM_SESSION_IDLE_TIMEOUT_MS = 60_000L
+private const val MAX_IDLE_CACHED_SESSIONS = 6
 
 /**
  * R2-3: the tool context must describe the model that will actually run this turn, not the
@@ -194,6 +197,7 @@ class ChatService(
     private val extraInfoInjectionCollector: ExtraInfoInjectionCollector,
     private val sereinHookRepository: me.rerere.rikkahub.data.serein.SereinHookRepository,
     private val usageRecorder: UsageRecorder,
+    private val imageHubDao: me.rerere.rikkahub.data.db.dao.ImageHubDAO? = null,
 ) {
     // workspace 系统提示注入 (依赖 workspaceRepository, 故在类内构造)
     private val workspaceReminderTransformer = WorkspaceReminderTransformer(workspaceRepository)
@@ -201,6 +205,7 @@ class ChatService(
 
     // 统一会话管理
     private val sessions = ConcurrentHashMap<Uuid, ConversationSession>()
+    private val sessionAccessCounter = java.util.concurrent.atomic.AtomicLong(0L)
     // R2-4: LocalMoments read budget is scoped to the user turn (conversation + newest user
     // message), not to one buildAvailableTools call, so an approval-resume rebuild reuses it.
     // Owned here (one registry per service/process) rather than a global singleton.
@@ -262,6 +267,7 @@ class ChatService(
         conversationRepo = conversationRepo,
         liveSessions = { sessions.values.toList() },
         saveConversationLocked = ::saveConversationLocked,
+        imageHubDao = imageHubDao,
     )
     private val messageMutations = ChatMessageMutations(
         settingsStore = settingsStore,
@@ -318,14 +324,17 @@ class ChatService(
             getConversationFlow = ::getConversationFlow,
             updateConversation = ::updateConversation,
             checkInvalidMessages = ::checkInvalidMessages,
-            buildAvailableTools = { settings, assistant, cid, conversation, anchorId ->
+            buildAvailableTools = { settings, assistant, cid, conversation, anchorId, turnImageScope, suppressAppWebSearch ->
                 buildAvailableTools(
                     settings = settings,
                     assistant = assistant,
                     conversationId = cid,
                     conversation = conversation,
                     allowAppUsage = true,
+                    allowImageGeneration = true,
                     momentsTurnAnchorUserId = anchorId,
+                    turnImageScope = turnImageScope,
+                    suppressAppWebSearch = suppressAppWebSearch,
                 )
             },
             applyMessageMutationLocked = ::applyMessageMutationLocked,
@@ -555,7 +564,7 @@ class ChatService(
     internal suspend fun interactionConversationExists(id: Uuid) = conversationRepo.existsConversationById(id)
 
     internal fun getOrCreateSession(conversationId: Uuid): ConversationSession {
-        return sessions.computeIfAbsent(conversationId) { id ->
+        val session = sessions.computeIfAbsent(conversationId) { id ->
             val settings = settingsStore.settingsFlow.value
             ConversationSession(
                 id = id,
@@ -564,6 +573,7 @@ class ChatService(
                     assistantId = settings.getCurrentAssistant().id
                 ).copy(messageNodesLoaded = false),
                 scope = appScope,
+                idleTimeoutMs = WARM_SESSION_IDLE_TIMEOUT_MS,
                 onGenerationIdle = { processMessageQueue(it) },
                 onIdle = { removeSession(it) }
             ).also {
@@ -588,6 +598,22 @@ class ChatService(
                 Log.i(TAG, "createSession: $id (total: ${sessions.size + 1})")
             }
         }
+        session.touch(sessionAccessCounter.incrementAndGet())
+        if (sessions.size > MAX_IDLE_CACHED_SESSIONS) {
+            evictExcessIdleSessions(excludeId = conversationId)
+        }
+        return session
+    }
+
+    internal fun evictExcessIdleSessions(excludeId: Uuid? = null) {
+        val idleSessions = sessions.values.filter { !it.isInUse && !it.isDeleted }
+        if (idleSessions.size <= MAX_IDLE_CACHED_SESSIONS) return
+        val excessCount = idleSessions.size - MAX_IDLE_CACHED_SESSIONS
+        val candidates = idleSessions
+            .filter { it.id != excludeId }
+            .sortedBy { it.lastAccessed }
+            .take(excessCount)
+        candidates.forEach { removeSession(it.id) }
     }
 
     private fun removeSession(conversationId: Uuid) {
@@ -610,7 +636,12 @@ class ChatService(
     }
 
     fun removeConversationReference(conversationId: Uuid) {
-        sessions[conversationId]?.release()
+        val session = sessions[conversationId] ?: return
+        session.touch(sessionAccessCounter.incrementAndGet())
+        session.release()
+        if (sessions.size > MAX_IDLE_CACHED_SESSIONS) {
+            evictExcessIdleSessions(excludeId = conversationId)
+        }
     }
 
     private fun launchWithConversationReference(
@@ -1153,6 +1184,8 @@ class ChatService(
         allowImageGeneration: Boolean = false,
         headless: Boolean = false,
         momentsTurnAnchorUserId: Uuid? = null,
+        turnImageScope: TurnImageScope? = null,
+        suppressAppWebSearch: Boolean = false,
     ): List<Tool> = toolBuilder.buildAvailableTools(
         settings = settings,
         assistant = assistant,
@@ -1162,6 +1195,8 @@ class ChatService(
         allowImageGeneration = allowImageGeneration,
         headless = headless,
         momentsTurnAnchorUserId = momentsTurnAnchorUserId,
+        turnImageScope = turnImageScope,
+        suppressAppWebSearch = suppressAppWebSearch,
     )
 
     // ---- 检查无效消息 ----
@@ -1566,6 +1601,11 @@ class ChatService(
         conversationId: Uuid,
         message: UIMessage,
     ) = messageMutations.deleteMessage(conversationId, message)
+
+    suspend fun deleteToolCallsFromNodes(
+        conversationId: Uuid,
+        nodeIds: Set<Uuid>,
+    ): ToolCallDeleteResult = messageMutations.deleteToolCallsFromNodes(conversationId, nodeIds)
 
     fun clearTranslationField(conversationId: Uuid, messageId: Uuid) =
         auxiliaryCoordinator.clearTranslationField(conversationId, messageId)

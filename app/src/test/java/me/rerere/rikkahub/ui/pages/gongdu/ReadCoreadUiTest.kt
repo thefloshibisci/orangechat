@@ -72,7 +72,9 @@ class ReadCoreadUiTest {
         compose.onNodeWithTag("read-paragraph-0").performTouchInput { longClick(percentOffset(.8f, .4f)) }
         compose.waitForIdle()
         assertEquals(bookmark, progress)
-        assertEquals(bookmark.offset, selected?.start)
+        val word = checkNotNull(selected)
+        assertTrue(word.start >= bookmark.offset && word.start < word.end)
+        assertTrue(word.end <= checkNotNull(viewport).fragments.first().end)
         compose.onNodeWithTag("read-paragraph-0").performTouchInput { click(center) }
         assertEquals(1, controls)
         compose.onNodeWithTag("read-turn-stage").performTouchInput { swipeLeft() }
@@ -96,6 +98,20 @@ class ReadCoreadUiTest {
         assertEquals(1, controls)
     }
 
+    @Test fun threeCoversAndLongTitlesKeepProgressAlignedAndImportVisible() {
+        val entries = listOf("短篇", "非常非常长的书名".repeat(6), "散文集").mapIndexed { index, title ->
+            book.entry().copy(id = index.toString().padStart(64, '0'), title = title)
+        }
+        compose.setContent { Theme { ReadShelf(entries, false, Modifier.fillMaxSize(), {}, {}, {}) } }
+        val covers = entries.map { compose.onNodeWithTag("read-book-${it.id}").getUnclippedBoundsInRoot() }
+        assertEquals(1, covers.map { it.top }.distinct().size)
+        val labels = compose.onAllNodesWithText("第 1 / 1 章")
+        labels.assertCountEquals(3)
+        assertEquals(1, (0..2).map { labels[it].getUnclippedBoundsInRoot().top }.distinct().size)
+        compose.onNodeWithContentDescription("导入一本书").assertIsDisplayed()
+        screenshot("shelf-three")
+    }
+
     @Test fun shelfUsesCoversWithRealProgressAndSettingsExposeEssentialControls() {
         val entries = (0..8).map { index -> book.entry().copy(id = index.toString().padStart(64, '0'),
             title = listOf("雨停以后", "窗边的书", "慢慢读")[index % 3], chapterCount = 8, progress = ReadProgress(index % 8)) }
@@ -116,6 +132,10 @@ class ReadCoreadUiTest {
             ReadConsent(false, true) {}
         } } } }
         compose.onNodeWithTag("read-turn-options").assertExists()
+        val paper = compose.onNodeWithTag("read-capsule-日间", true).getUnclippedBoundsInRoot()
+        val turn = compose.onNodeWithTag("read-capsule-滑动", true).getUnclippedBoundsInRoot()
+        val effect = compose.onNodeWithText("翻页效果").getUnclippedBoundsInRoot()
+        assertTrue(turn.top - paper.bottom <= effect.top - turn.bottom)
         compose.onNodeWithContentDescription("阅读行距").assertDoesNotExist()
         compose.onNodeWithContentDescription("显示阅读尺").assertDoesNotExist()
         compose.onNodeWithText("更多排版").performClick()
@@ -151,6 +171,9 @@ class ReadCoreadUiTest {
         } } }
         compose.onAllNodesWithText("1 时 0 分").onFirst().assertExists()
         val plot = compose.onNodeWithContentDescription("近12周阅读时间分布", substring = true)
+        val chart = plot.getUnclippedBoundsInRoot()
+        val view = compose.onNodeWithTag("read-statistics").getUnclippedBoundsInRoot()
+        assertTrue(chart.bottom <= view.bottom)
         plot.performScrollTo()
         val center = compose.onNodeWithTag("read-statistics").fetchSemanticsNode().boundsInRoot.center.x
         assertEquals(center, plot.fetchSemanticsNode().boundsInRoot.center.x, 1f)

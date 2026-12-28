@@ -1,5 +1,5 @@
-﻿/*
- * 橘瓣 OrangeChat
+/*
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -21,17 +21,23 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
-import me.rerere.rikkahub.ui.components.ui.toComposeColor
+import me.rerere.rikkahub.theme.orange.OrangeThemeManager
+import me.rerere.rikkahub.theme.orange.OrangeThemeUiState
 import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
 import me.rerere.rikkahub.ui.hooks.rememberColorMode
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
+import org.koin.core.context.GlobalContext
 
 private val ExtendLightColors = lightExtendColors()
 private val ExtendDarkColors = darkExtendColors()
@@ -39,17 +45,15 @@ val LocalExtendColors = compositionLocalOf { ExtendLightColors }
 
 val LocalDarkMode = compositionLocalOf { false }
 val LocalMaterialMode = compositionLocalOf { DisplayMaterialMode.FLAT }
-val LocalPopupSurfaceOpacity = compositionLocalOf { 90f }
+val LocalPopupSurfaceOpacity = compositionLocalOf { 95f }
 
 @Composable
 @ReadOnlyComposable
 fun popupContainerColor(baseContainerColor: Color): Color {
-    val popupAlpha =
-        (LocalPopupSurfaceOpacity.current / 100f).coerceIn(0.6f, 1f)
+    val popupAlpha = LocalResolvedAppearance.current?.opacity?.popupSurfaceAlpha
+        ?: (LocalPopupSurfaceOpacity.current / 100f).coerceIn(0.6f, 1f)
     return baseContainerColor.copy(alpha = popupAlpha)
 }
-
-private val AMOLED_DARK_BACKGROUND = Color(0xFF000000)
 
 @Serializable
 enum class ColorMode {
@@ -63,129 +67,99 @@ fun RikkahubTheme(
     content: @Composable () -> Unit
 ) {
     val settings by rememberUserSettingsState()
-
     val colorMode by rememberColorMode()
+    val isSystemDark = isSystemInDarkTheme()
+    val amoledDarkMode by rememberAmoledDarkMode()
+    val isScrollCaptureInProgress = LocalScrollCaptureInProgress.current
+
+    // WatermelonChat 原生主题系统 v2：Koin 未启动时（如长图导出/独立预览）按未启用处理。
+    val orangeThemeManager: OrangeThemeManager? = remember {
+        val koin = GlobalContext.getOrNull()
+        if (koin == null) {
+            null
+        } else {
+            runCatching { koin.getOrNull<OrangeThemeManager>(OrangeThemeManager::class) }.getOrNull()
+        }
+    }
+    val fallbackOrangeState = remember { MutableStateFlow(OrangeThemeUiState()) }
+    val orangeThemeState by (orangeThemeManager?.state ?: fallbackOrangeState)
+        .collectAsStateWithLifecycle()
+    val activeOrangeTheme = orangeThemeState.activeSpec
+
     val darkTheme = when (colorMode) {
-        ColorMode.SYSTEM -> isSystemInDarkTheme()
+        ColorMode.SYSTEM -> isSystemDark
         ColorMode.LIGHT -> false
         ColorMode.DARK -> true
     }
-    val amoledDarkMode by rememberAmoledDarkMode()
+    val dynamicColorScheme = rememberDynamicWallpaperColorScheme(
+        enabled = settings.dynamicColor,
+        darkTheme = darkTheme,
+        settings = settings,
+    )
 
-    val selectedTheme = findThemeById(settings.themeId, settings.customThemes)
-        ?: findPresetTheme(settings.themeId)
-    val packageTokens = settings.customThemes.firstOrNull { it.id == settings.themeId }
-        ?.packageTokens.takeUnless { settings.dynamicColor }
-
-    val colorScheme = when {
-        settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        else -> {
-            selectedTheme.getColorScheme(dark = darkTheme)
-        }
-    }
-    val colorSchemeConverted = remember(darkTheme, amoledDarkMode, colorScheme) {
-        if (darkTheme && amoledDarkMode) {
-            colorScheme.copy(
-                background = AMOLED_DARK_BACKGROUND,
-                surface = AMOLED_DARK_BACKGROUND,
-            )
-        } else {
-            colorScheme
-        }
-    }
-    val extendColors = if (darkTheme) ExtendDarkColors else ExtendLightColors
-
-    // 显式颜色覆盖只解析一次，主题包扩展 surface 也要遵守同样的优先级。
-    val explicitPrimaryColor = settings.displaySetting.primaryColor?.toComposeColor()
-    val explicitGlobalTextColor = settings.displaySetting.globalTextColor?.toComposeColor()
-
-    // 颜色自定义覆盖
-    val finalColorScheme = remember(
-        colorSchemeConverted,
-        explicitPrimaryColor,
-        explicitGlobalTextColor,
-        settings.displaySetting.interfaceSurfaceOpacity,
-        settings.themeId,
+    val appearance = remember(
+        settings,
+        colorMode,
+        isSystemDark,
+        amoledDarkMode,
+        activeOrangeTheme,
+        dynamicColorScheme,
+        isScrollCaptureInProgress,
     ) {
-        var scheme = colorSchemeConverted
-        explicitPrimaryColor?.let { primaryColor ->
-            val luminance = 0.299f * primaryColor.red + 0.587f * primaryColor.green + 0.114f * primaryColor.blue
-            val onPrimary = if (luminance > 0.5f) Color.Black else Color.White
-            scheme = scheme.copy(
-                primary = primaryColor,
-                onPrimary = onPrimary,
-            )
-        }
-        explicitGlobalTextColor?.let { textColor ->
-            scheme = scheme.copy(
-                onBackground = textColor,
-                onSurface = textColor,
-                onSurfaceVariant = textColor,
-            )
-        }
-        val interfaceSurfaceAlpha =
-            (settings.displaySetting.interfaceSurfaceOpacity / 100f).coerceIn(0f, 0.95f)
-        // 直接覆盖容器 token 的 alpha，保留 RGB，避免与主题或组件已有 alpha 相乘。
-        // background 保持不透明，使聊天页外层 Surface 能完整隔离导航根部的设置背景。
-        scheme = scheme.copy(
-            surface = scheme.surface.copy(alpha = interfaceSurfaceAlpha),
-            surfaceBright = scheme.surfaceBright.copy(alpha = interfaceSurfaceAlpha),
-            surfaceDim = scheme.surfaceDim.copy(alpha = interfaceSurfaceAlpha),
-            surfaceContainerLowest = scheme.surfaceContainerLowest.copy(alpha = interfaceSurfaceAlpha),
-            surfaceContainerLow = scheme.surfaceContainerLow.copy(alpha = interfaceSurfaceAlpha),
-            surfaceContainer = scheme.surfaceContainer.copy(alpha = interfaceSurfaceAlpha),
-            surfaceContainerHigh = scheme.surfaceContainerHigh.copy(alpha = interfaceSurfaceAlpha),
-            surfaceContainerHighest = scheme.surfaceContainerHighest.copy(alpha = interfaceSurfaceAlpha),
-            surfaceVariant = scheme.surfaceVariant.copy(alpha = interfaceSurfaceAlpha),
+        resolveAppearance(
+            settings = settings,
+            colorMode = colorMode,
+            isSystemDark = isSystemDark,
+            amoledDarkMode = amoledDarkMode,
+            activeOrangeTheme = activeOrangeTheme,
+            dynamicColorScheme = dynamicColorScheme,
+            sdkInt = Build.VERSION.SDK_INT,
+            scrollCaptureInProgress = isScrollCaptureInProgress,
         )
-        scheme
     }
+    val extendColors = if (appearance.darkTheme) ExtendDarkColors else ExtendLightColors
 
-    // 包主题额外 surface 角色：仅在实际由包配色驱动时存在，动态色/预设主题保持 null。
-    // 全局文字色优先于 mutedText，避免用户显式文字覆盖被包覆盖。
-    val packageSurfaceTokens = remember(packageTokens, darkTheme, explicitGlobalTextColor) {
-        runCatching {
-            packageTokens?.toPackageSurfaceTokens(
-                darkMode = darkTheme,
-                mutedTextOverride = explicitGlobalTextColor,
-            )
-        }.getOrNull()
-    }
-
-    val resolvedMaterialMode = when (settings.displaySetting.materialMode) {
-        DisplayMaterialMode.FOLLOW_THEME -> {
-            if (settings.themeId == "liquid_glass") DisplayMaterialMode.GLASS else DisplayMaterialMode.FLAT
-        }
-        else -> settings.displaySetting.materialMode
-    }
-
-    // 更新状态栏图标颜色
     val view = LocalView.current
+    val orangeBarsApplied = remember { mutableStateOf(false) }
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightStatusBars = appearance.statusBarLightIcons
+                isAppearanceLightNavigationBars = appearance.navigationBarLightIcons
+            }
+            @Suppress("DEPRECATION")
+            run {
+                val statusBarColorArgb = appearance.statusBarColorArgb
+                val navigationBarColorArgb = appearance.navigationBarColorArgb
+                if (statusBarColorArgb != null && navigationBarColorArgb != null) {
+                    window.statusBarColor = statusBarColorArgb
+                    window.navigationBarColor = navigationBarColorArgb
+                    orangeBarsApplied.value = true
+                } else if (orangeBarsApplied.value) {
+                    window.statusBarColor = android.graphics.Color.TRANSPARENT
+                    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    orangeBarsApplied.value = false
+                }
             }
         }
     }
 
     CompositionLocalProvider(
-        LocalDarkMode provides darkTheme,
-        LocalMaterialMode provides resolvedMaterialMode,
-        LocalPopupSurfaceOpacity provides settings.displaySetting.popupSurfaceOpacity,
-        LocalPackageSurfaceTokens provides packageSurfaceTokens,
+        LocalResolvedAppearance provides appearance,
+        LocalDarkMode provides appearance.darkTheme,
+        LocalMaterialMode provides appearance.materialMode,
+        LocalPopupSurfaceOpacity provides appearance.opacity.popupSurfaceAlpha * 100f,
+        LocalPackageSurfaceTokens provides appearance.packageSurfaceTokens,
         LocalExtendColors provides extendColors,
+        LocalOrangeThemeSpec provides appearance.activeOrangeSpec,
+        LocalOrangeModeTokens provides appearance.activeOrangeMode,
         LocalOverscrollFactory provides null
     ) {
         MaterialExpressiveTheme(
-            colorScheme = finalColorScheme,
-            typography = Typography,
-            shapes = packageTokens?.toShapes() ?: androidx.compose.material3.Shapes(),
+            colorScheme = appearance.colorScheme,
+            typography = appearance.typography,
+            shapes = appearance.shapes,
             content = content,
             motionScheme = MotionScheme.expressive()
         )

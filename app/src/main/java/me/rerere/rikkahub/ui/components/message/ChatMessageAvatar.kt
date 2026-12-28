@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -44,8 +45,47 @@ import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.utils.toLocalString
 import java.io.File
 
+internal const val AVATAR_FRAME_PREVIEW_SIZE_DP = 80f
+
+internal fun computeScaledAvatarFrameOffsetDp(
+    offset: Float,
+    avatarSizeDp: Float,
+): Float = if (offset.isFinite() && avatarSizeDp.isFinite() && avatarSizeDp > 0f) {
+    offset * (avatarSizeDp / AVATAR_FRAME_PREVIEW_SIZE_DP)
+} else {
+    0f
+}
+
+internal fun avatarFrameVerticalClearance(
+    framePath: String,
+    scale: Float,
+    offsetY: Float,
+    baseSize: Float,
+): Pair<Dp, Dp> {
+    if (framePath.isBlank()) return 0.dp to 0.dp
+    val safeScale = scale.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
+    val halfOverflow = (baseSize * (safeScale - 1f) / 2f).coerceAtLeast(0f)
+    val scaledY = computeScaledAvatarFrameOffsetDp(offsetY, baseSize)
+    val extraTop = ((halfOverflow - scaledY).coerceIn(0f, 22f) * 0.7f).dp
+    val extraBottom = ((halfOverflow + scaledY + 3f).coerceIn(0f, 22f) * 0.7f).dp
+    return extraTop to extraBottom
+}
+
+internal fun avatarFrameHorizontalClearance(
+    framePath: String,
+    scale: Float,
+    offsetX: Float,
+    baseSize: Float,
+): Dp {
+    if (framePath.isBlank()) return 0.dp
+    val safeScale = scale.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
+    val halfOverflow = (baseSize * (safeScale - 1f) / 2f).coerceAtLeast(0f)
+    val scaledX = kotlin.math.abs(computeScaledAvatarFrameOffsetDp(offsetX, baseSize))
+    return ((halfOverflow + scaledX).coerceIn(0f, 16f) * 0.7f).dp
+}
+
 @Composable
-private fun AvatarFrameOverlay(
+internal fun AvatarFrameOverlay(
     framePath: String,
     offsetX: Float,
     offsetY: Float,
@@ -60,12 +100,15 @@ private fun AvatarFrameOverlay(
                 .crossfade(false)
                 .build()
         }
+        val safeScale = scale.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
+        val scaledX = computeScaledAvatarFrameOffsetDp(offsetX, baseSize)
+        val scaledY = computeScaledAvatarFrameOffsetDp(offsetY, baseSize)
         AsyncImage(
             model = request,
             contentDescription = "Avatar Frame",
             modifier = Modifier
-                .size((baseSize * scale).dp)
-                .offset(x = offsetX.dp, y = offsetY.dp),
+                .offset(x = scaledX.dp, y = scaledY.dp)
+                .size((baseSize * safeScale).dp),
             contentScale = ContentScale.Fit,
             alpha = 1f,
         )
@@ -119,8 +162,14 @@ fun ChatMessageUserAvatar(
 ) {
     val settings = LocalSettings.current
     if (message.role == MessageRole.USER && !message.parts.isEmptyUIMessage() && settings.displaySetting.showUserAvatar) {
+        val (extraTop, extraBottom) = avatarFrameVerticalClearance(
+            framePath = settings.displaySetting.userAvatarFramePath,
+            scale = settings.displaySetting.userAvatarFrameScale,
+            offsetY = settings.displaySetting.userAvatarFrameOffsetY,
+            baseSize = 36f,
+        )
         Row(
-            modifier = modifier.padding(vertical = 8.dp),
+            modifier = modifier.padding(top = extraTop, bottom = extraBottom),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -143,7 +192,7 @@ fun ChatMessageUserAvatar(
                     )
                 }
             }
-            Box(modifier = interactionModifier, contentAlignment = Alignment.Center) {
+            Box(modifier = interactionModifier.size(36.dp), contentAlignment = Alignment.Center) {
                 UIAvatar(
                     name = nickname,
                     modifier = Modifier.size(36.dp),
@@ -151,13 +200,15 @@ fun ChatMessageUserAvatar(
                     interactive = false,
                     loading = false,
                 )
-                AvatarFrameOverlay(
-                    framePath = settings.displaySetting.userAvatarFramePath,
-                    offsetX = settings.displaySetting.userAvatarFrameOffsetX,
-                    offsetY = settings.displaySetting.userAvatarFrameOffsetY,
-                    scale = settings.displaySetting.userAvatarFrameScale,
-                    baseSize = 36f,
-                )
+                Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
+                    AvatarFrameOverlay(
+                        framePath = settings.displaySetting.userAvatarFramePath,
+                        offsetX = settings.displaySetting.userAvatarFrameOffsetX,
+                        offsetY = settings.displaySetting.userAvatarFrameOffsetY,
+                        scale = settings.displaySetting.userAvatarFrameScale,
+                        baseSize = 36f,
+                    )
+                }
             }
         }
     }
@@ -176,14 +227,24 @@ fun ChatMessageAssistantAvatar(
     val showIcon = settings.displaySetting.showModelIcon
     val useAssistantAvatar = assistant?.useAssistantAvatar == true
     if (message.role == MessageRole.ASSISTANT && (model != null || useAssistantAvatar)) {
+        val (extraTop, extraBottom) = if (showIcon) {
+            avatarFrameVerticalClearance(
+                framePath = settings.displaySetting.aiAvatarFramePath,
+                scale = settings.displaySetting.aiAvatarFrameScale,
+                offsetY = settings.displaySetting.aiAvatarFrameOffsetY,
+                baseSize = 32f,
+            )
+        } else {
+            0.dp to 0.dp
+        }
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = modifier
+            modifier = modifier.padding(top = extraTop, bottom = extraBottom),
         ) {
             if (useAssistantAvatar) {
                 if (showIcon) {
-                    Box(modifier = interactionModifier, contentAlignment = Alignment.Center) {
+                    Box(modifier = interactionModifier.size(32.dp), contentAlignment = Alignment.Center) {
                         UIAvatar(
                             name = assistant.name,
                             modifier = Modifier.size(32.dp),
@@ -191,13 +252,15 @@ fun ChatMessageAssistantAvatar(
                             interactive = false,
                             loading = loading,
                         )
-                        AvatarFrameOverlay(
-                            framePath = settings.displaySetting.aiAvatarFramePath,
-                            offsetX = settings.displaySetting.aiAvatarFrameOffsetX,
-                            offsetY = settings.displaySetting.aiAvatarFrameOffsetY,
-                            scale = settings.displaySetting.aiAvatarFrameScale,
-                            baseSize = 32f,
-                        )
+                        Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
+                            AvatarFrameOverlay(
+                                framePath = settings.displaySetting.aiAvatarFramePath,
+                                offsetX = settings.displaySetting.aiAvatarFrameOffsetX,
+                                offsetY = settings.displaySetting.aiAvatarFrameOffsetY,
+                                scale = settings.displaySetting.aiAvatarFrameScale,
+                                baseSize = 32f,
+                            )
+                        }
                     }
                 }
                 Column(
@@ -212,8 +275,8 @@ fun ChatMessageAssistantAvatar(
                         if (settings.displaySetting.showDateBelowName) {
                             Text(
                                 text = message.createdAt.toJavaLocalDateTime().toLocalString(),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = LocalContentColor.current.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LocalContentColor.current.copy(alpha = 0.6f),
                                 maxLines = 1,
                             )
                         }
@@ -221,19 +284,21 @@ fun ChatMessageAssistantAvatar(
                 }
             } else if (model != null) {
                 if (showIcon) {
-                    Box(modifier = interactionModifier, contentAlignment = Alignment.Center) {
+                    Box(modifier = interactionModifier.size(32.dp), contentAlignment = Alignment.Center) {
                         AutoAIIcon(
                             name = model.modelId,
                             modifier = Modifier.size(32.dp),
                             loading = loading
                         )
-                        AvatarFrameOverlay(
-                            framePath = settings.displaySetting.aiAvatarFramePath,
-                            offsetX = settings.displaySetting.aiAvatarFrameOffsetX,
-                            offsetY = settings.displaySetting.aiAvatarFrameOffsetY,
-                            scale = settings.displaySetting.aiAvatarFrameScale,
-                            baseSize = 32f,
-                        )
+                        Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
+                            AvatarFrameOverlay(
+                                framePath = settings.displaySetting.aiAvatarFramePath,
+                                offsetX = settings.displaySetting.aiAvatarFrameOffsetX,
+                                offsetY = settings.displaySetting.aiAvatarFrameOffsetY,
+                                scale = settings.displaySetting.aiAvatarFrameScale,
+                                baseSize = 32f,
+                            )
+                        }
                     }
                 }
                 Column(
@@ -248,7 +313,8 @@ fun ChatMessageAssistantAvatar(
                             Text(
                                 text = message.createdAt.toJavaLocalDateTime().toLocalString(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = LocalContentColor.current.copy(alpha = 0.8f)
+                                color = LocalContentColor.current.copy(alpha = 0.6f),
+                                maxLines = 1,
                             )
                         }
                     }

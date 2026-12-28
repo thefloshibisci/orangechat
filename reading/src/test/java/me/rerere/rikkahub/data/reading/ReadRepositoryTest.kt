@@ -116,21 +116,58 @@ class ReadRepositoryTest {
         assertArrayEquals(originalBytes, bookFile(context, book.id).readBytes())
     }
 
-    @Test fun consentRequiresOpenBookAndCannotBeTransferredByStaleSwitches() = fixture { repo, _ ->
-        assertFailure { repo.authorize("chat-a", "assistant-a", true) }
-        repo.importParsed(book)
-        repo.openBook(book.id, "chat-a")
+    @Test fun consentBindsPerAssistantWithoutRequiringOpenBookAndIsolatesOtherAssistants() = fixture { repo, _ ->
+        // Authorization can be toggled even before opening any book.
         repo.authorize("chat-a", "assistant-a", true)
+        assertTrue(repo.isStudyAuthorized("chat-a", "assistant-a"))
+        assertTrue(repo.isStudyAuthorized("chat-b", "assistant-a"))
+        assertFalse(repo.isStudyAuthorized("chat-b", "assistant-b"))
+
+        repo.importParsed(book)
+        repo.openBook(book.id, "chat-a", "assistant-a")
+        assertTrue(repo.isAuthorized("chat-a", "assistant-a"))
+        assertTrue(repo.isAuthorized("chat-b", "assistant-a"))
+        assertFalse(repo.isAuthorized("chat-b", "assistant-b"))
+        // Revoking another assistant never clears assistant-a.
         repo.authorize("chat-b", "assistant-b", false)
         assertTrue(repo.isAuthorized("chat-a", "assistant-a"))
-        assertFalse(repo.isAuthorized("chat-b", "assistant-a"))
-        assertFailure { repo.authorize("chat-b", "assistant-b", true) }
-        repo.openBook(book.id, "chat-b")
-        assertFalse(repo.isAuthorized("chat-a", "assistant-a"))
+
+        // Opening in another chat for assistant-b stays unauthorized until assistant-b is granted.
+        repo.openBook(book.id, "chat-b", "assistant-b")
         assertFalse(repo.isAuthorized("chat-b", "assistant-b"))
         repo.authorize("chat-b", "assistant-b", true)
-        repo.authorize("chat-a", "assistant-a", false)
         assertTrue(repo.isAuthorized("chat-b", "assistant-b"))
+        repo.authorize("chat-a", "assistant-a", false)
+        assertFalse(repo.isStudyAuthorized("chat-a", "assistant-a"))
+        assertTrue(repo.isAuthorized("chat-b", "assistant-b"))
+    }
+
+    @Test fun consentFollowsAssistantAcrossBooksAndChatsUntilExplicitlyRevoked() = fixture { repo, _ ->
+        val other = book.copy(id = "b".repeat(64))
+        repo.importParsed(book)
+        repo.importParsed(other)
+        repo.openBook(book.id, "chat", "ai")
+        repo.authorize("chat", "ai", true)
+        repo.openBook(other.id, "chat", "ai")
+        assertEquals(other.id, repo.authorizedSnapshot("chat", "ai")!!.book.id)
+        assertFalse(repo.session.value.active)
+        repo.openBook(book.id, "chat", "ai")
+        assertTrue(repo.isAuthorized("chat", "ai"))
+        repo.authorize("chat", "ai", false)
+        repo.openBook(other.id, "chat", "ai")
+        assertFalse(repo.session.value.authorized)
+        repo.authorize("chat", "ai", true)
+        repo.openBook(book.id, "chat", "other")
+        assertFalse(repo.session.value.authorized)
+        repo.authorize("chat", "other", true)
+        // Same assistant in a different chat retains consent automatically.
+        repo.openBook(other.id, "different", "other")
+        assertTrue(repo.session.value.authorized)
+        // Closing a book ends live session without erasing the assistant's consent.
+        repo.closeBook("different")
+        assertTrue(repo.isStudyAuthorized("different", "other"))
+        repo.openBook(other.id, "different", "other")
+        assertTrue(repo.session.value.authorized)
     }
 
     @Test fun snapshotsFilterOtherChatsOtherAssistantsAndUnreadAnnotations() = fixture { repo, _ ->
@@ -277,6 +314,143 @@ class ReadRepositoryTest {
         // A deliberate previous-chapter action can still move backwards.
         repo.updateProgress(book.id, 0, 0, "chat-a")
         assertEquals(ReadProgress(0, 0), repo.progress.value)
+    }
+
+
+    @Test fun studyPersistsPerAssistantAcrossChatsAndCloseKeepsAssistantConsent() = fixture { repo, context ->
+        repo.importParsed(book)
+        repo.authorizeStudy("chat", "ai", true)
+        assertEquals(1L, repo.studyAuthVersion.value)
+        assertFalse(repo.studyAllowReadAhead("chat", "ai"))
+        assertFalse(repo.isAuthorized("chat", "ai"))
+        assertTrue(repo.isStudyAuthorized("other", "ai"))
+        assertEquals(1, repo.assistantListBooks("chat", "ai").getValue("books").jsonArray.size)
+        assertEquals(1, repo.assistantListBooks("other", "ai").getValue("books").jsonArray.size)
+        assertSuspendFailure { repo.assistantListBooks("chat", "other-ai") }
+        repo.setStudyAllowReadAhead("chat", "ai", true)
+        assertEquals(2L, repo.studyAuthVersion.value)
+        val restarted = ReadRepository(context)
+        try {
+            assertTrue(restarted.isStudyAuthorized("chat", "ai"))
+            assertTrue(restarted.isStudyAuthorized("other", "ai"))
+            restarted.openBook(book.id, "chat", "ai")
+            assertTrue(restarted.session.value.allowReadAhead)
+            restarted.authorize("chat", "ai", false)
+            assertFalse(restarted.isStudyAuthorized("chat", "ai"))
+            assertFalse(restarted.isStudyAuthorized("other", "ai"))
+            restarted.authorize("chat", "ai", true)
+            restarted.closeBook("chat")
+            assertTrue(restarted.isStudyAuthorized("chat", "ai"))
+            assertTrue(restarted.isStudyAuthorized("other", "ai"))
+            assertEquals(1, restarted.assistantListBooks("chat", "ai").getValue("books").jsonArray.size)
+            assertEquals(book.id, restarted.library.value.single().id)
+        } finally { restarted.close() }
+    }
+
+    @Test fun companionReadsAnotherBookAcrossChaptersWithoutMovingTheReader() = fixture { repo, context ->
+        val other = book.copy(id = "b".repeat(64), title = "另一本")
+        repo.importParsed(book)
+        repo.importParsed(other)
+        repo.openBook(book.id, "chat", "ai")
+        repo.updateProgress(book.id, 0, 1)
+        repo.authorize("chat", "ai", true)
+        repo.assistantOpenBook(other.id, "chat", "ai")
+        val initialToc = repo.assistantToc(null, "chat", "ai")
+        assertEquals(listOf("0: 第一章"), initialToc.getValue("chapters").jsonArray.map { it.jsonPrimitive.content })
+        assertSuspendFailure { repo.assistantReadSection(null, 1, 0, 1, 0, false, "chat", "ai") }
+        repo.setStudyAllowReadAhead("chat", "ai", true)
+        val fullToc = repo.assistantToc(null, "chat", "ai")
+        assertEquals(listOf("0: 第一章", "1: 第二章"), fullToc.getValue("chapters").jsonArray.map { it.jsonPrimitive.content })
+        assertNull(fullToc["textIsData"])
+        assertNull(fullToc["truncated"])
+        repo.assistantReadSection(null, 0, 0, 1, 0, false, "chat", "ai")
+        val second = repo.assistantReadSection(null, null, null, 1, 0, true, "chat", "ai")
+        assertTrue(second.toString().contains("她翻开下一页"))
+        val restarted = ReadRepository(context)
+        try {
+            val third = restarted.assistantReadSection(null, null, null, 1, 0, true, "chat", "ai")
+            assertTrue(third.toString().contains("尚未读到"))
+            val mark = ReadProgress(1, 0, other.chapters[1].paragraphs.first().length)
+            assertEquals(mark, restarted.assistantBookmark(other.id, "chat", "ai"))
+            assertNull(restarted.assistantBookmark(other.id, "chat", "other"))
+            val journal = restarted.addCompanionJournal("chat", "ai", "读到这里")
+            assertEquals(other.id, journal.bookId)
+            assertEquals(mark.offset, journal.start)
+            assertEquals(1, journal.chapter)
+            assertEquals(3, restarted.readingRecords(other.id).count { it.kind == "assistant_reading" })
+            val note = restarted.addCompanionAnnotation("chat", "ai", 1, 0, "这里", "记住这句")
+            assertEquals(other.id, note.bookId)
+            restarted.setStudyAllowReadAhead("chat", "ai", false)
+            assertSuspendFailure { restarted.assistantAnnotationThread(note.id, null, "chat", "ai") }
+            assertSuspendFailure { restarted.reply(note.id, "不能越界", "chat", "ai") }
+        } finally { restarted.close() }
+        assertEquals(book, repo.currentBook.value)
+        assertEquals(ReadProgress(0, 1), repo.progress.value)
+        assertEquals(ReadProgress(), repo.library.value.single { it.id == other.id }.progress)
+    }
+
+    @Test fun partialParagraphResumesOnlyAsFarAsTheHumanBookmark() = fixture { repo, _ ->
+        repo.importParsed(book)
+        repo.openBook(book.id, "chat")
+        repo.authorize("chat", "ai", true)
+        repo.updateProgress(book.id, 0, 0, offset = 2)
+        repo.assistantReadSection(null, null, null, 1, 0, false, "chat", "ai")
+        assertEquals(ReadProgress(0, 0, 2), repo.assistantBookmark(book.id, "chat", "ai"))
+        val stopped = repo.assistantReadSection(null, null, null, 1, 0, true, "chat", "ai")
+        assertTrue(stopped.getValue("paragraphs").jsonArray.isEmpty())
+        repo.updateProgress(book.id, 0, 0, offset = 4)
+        val page = repo.assistantReadSection(null, null, null, 1, 0, true, "chat", "ai")
+        val row = page.getValue("paragraphs").jsonArray.single().jsonPrimitive.content
+        assertEquals("[0] 落在", row)
+    }
+
+    @Test fun onlyHumanThoughtsWithoutAssistantRepliesArePending() = fixture { repo, _ ->
+        assertEquals("assistant", json.decodeFromString<ReadReply>("""{"text":"旧回应","assistantId":"ai"}""").author)
+        repo.importParsed(book)
+        repo.openBook(book.id, "chat")
+        repo.updateProgress(book.id, 0, 1)
+        repo.authorizeStudy("chat", "ai", true)
+        repo.addAnnotation(book.id, "chat", "ai", 0, 0, 0, 2, "")
+        repo.addCompanionAnnotation("chat", "ai", 0, 0, "月光", "喜欢这里")
+        val note = repo.addAnnotation(book.id, "chat", "ai", 0, 0, 2, 4, "想分享")
+        assertSuspendFailure { repo.addHumanReply(note.id, "越界", "other", "ai") }
+        assertSuspendFailure { repo.addHumanReply(note.id, " ", "chat", "ai") }
+        val updated = repo.addHumanReply(note.id, "  补一句  ", "chat", "ai")
+        assertEquals("human", updated.replies.single().author)
+        assertEquals("补一句", updated.replies.single().text)
+        fun pending() = readPendingPage(repo.authorizedSnapshot("chat", "ai")!!, "chat", "ai", 0, 10)
+        assertEquals(1L, pending().getValue("total").jsonPrimitive.long)
+        repo.reply(note.id, "我看到了", "chat", "ai")
+        assertEquals(0L, pending().getValue("total").jsonPrimitive.long)
+        val thread = repo.assistantAnnotationThread(note.id, null, "chat", "ai")
+        assertEquals(2, thread.getValue("replies").jsonArray.size)
+        assertEquals(3L, repo.assistantListAnnotations(null, "chat", "ai", 0, 10).getValue("total").jsonPrimitive.long)
+    }
+
+    @Test fun duplicateHighlightsAreDeduplicatedMergedAndBatchDeleted() = fixture { repo, _ ->
+        repo.importParsed(book)
+        repo.openBook(book.id, "chat", "ai")
+        val first = repo.addAnnotation(book.id, "chat", "ai", 0, 0, 0, 2, "")
+        val duplicate = repo.addAnnotation(book.id, "chat", "ai", 0, 0, 0, 2, "")
+        assertEquals(first.id, duplicate.id)
+        assertEquals(1, repo.annotations.value.size)
+
+        // Overlapping pure highlight merges instead of duplicating
+        val merged = repo.addAnnotation(book.id, "chat", "ai", 0, 0, 1, 4, "")
+        assertEquals(first.id, merged.id)
+        assertEquals(0, merged.start)
+        assertEquals(4, merged.end)
+        assertEquals(1, repo.annotations.value.size)
+
+        // Adding a thought on the exact same range upgrades the highlight in place
+        val upgraded = repo.addAnnotation(book.id, "chat", "ai", 0, 0, 0, 4, "批注")
+        assertEquals(first.id, upgraded.id)
+        assertEquals("批注", upgraded.note)
+        assertEquals(1, repo.annotations.value.size)
+
+        // Batch delete removes the highlight cleanly
+        repo.deleteAnnotations(setOf(upgraded.id), "chat")
+        assertTrue(repo.annotations.value.isEmpty())
     }
 
     private fun fixture(block: suspend (ReadRepository, ReadingContext) -> Unit) = runBlocking<Unit> {

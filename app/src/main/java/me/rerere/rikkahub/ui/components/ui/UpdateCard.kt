@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat. Derived from RikkaHub, GNU AGPL v3.
+ * 西瓜瓣 WatermelonChat. Derived from RikkaHub, GNU AGPL v3.
  */
 package me.rerere.rikkahub.ui.components.ui
 

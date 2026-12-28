@@ -273,6 +273,32 @@ class GenerationToolApprovalTest {
         }
     }
 
+    @Test
+    fun `exact tool name takes precedence over another tool legacyNames`() = runBlocking {
+        val executed = mutableListOf<String>()
+        val exact = Tool(name = "shared_name", description = "") {
+            executed += "exact"
+            listOf(UIMessagePart.Text("exact"))
+        }
+        val legacyOwner = Tool(
+            name = "new_name",
+            description = "",
+            legacyNames = setOf("shared_name"),
+        ) {
+            executed += "legacy"
+            listOf(UIMessagePart.Text("legacy"))
+        }
+        val definitions = listOf(legacyOwner, exact)
+        val results = executeGenerationToolBatch(
+            prepare(listOf(call("id-1", "shared_name")), definitions),
+            definitions,
+            Json,
+        )
+
+        assertEquals(listOf("exact"), executed)
+        assertEquals("exact", output(results.single()))
+    }
+
     private fun prepare(calls: List<UIMessagePart.Tool>, definitions: List<Tool>) =
         prepareGenerationToolApproval(calls, definitions, autoApproveAllTools = false, forceConfirmToolCalls = false)
 

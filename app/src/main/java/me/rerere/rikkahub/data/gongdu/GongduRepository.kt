@@ -20,6 +20,7 @@ data class GongduConfiguration(val endpoint: String = "", val token: String = ""
 interface GongduTransport {
     suspend fun connect(config: McpServerConfig): McpStatus
     suspend fun call(serverId: Uuid, name: String, args: JsonObject, timeoutSeconds: Int): List<UIMessagePart>
+    suspend fun isConnected(config: McpServerConfig): Boolean = false
 }
 
 private class ManagerGongduTransport(private val mcp: McpManager) : GongduTransport {
@@ -29,11 +30,25 @@ private class ManagerGongduTransport(private val mcp: McpManager) : GongduTransp
     }
     override suspend fun call(serverId: Uuid, name: String, args: JsonObject, timeoutSeconds: Int) =
         mcp.callTool(serverId, name, args, timeoutSeconds = timeoutSeconds, failOnError = true)
+    override suspend fun isConnected(config: McpServerConfig): Boolean =
+        runCatching { mcp.getStatus(config).first() == McpStatus.Connected }.getOrDefault(false)
 }
 
 class GongduRepository(private val store: SettingsStore, private val transport: GongduTransport, scope: AppScope) {
     constructor(store: SettingsStore, mcp: McpManager, scope: AppScope) : this(store, ManagerGongduTransport(mcp), scope)
-    private val lock = Mutex()
+    private val connectLock = Mutex()
+    private val inboxLock = Mutex()
+    private val cacheLock = Any()
+    private data class CachedNote(val note: GongduNote, val fetchedAtMs: Long)
+    private val noteCache = object : LinkedHashMap<String, CachedNote>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedNote>?): Boolean = size > 24
+    }
+    private val mutableCachedFeeds = MutableStateFlow<List<GongduFeed>>(emptyList())
+    private val mutableCachedSearchResults = MutableStateFlow<List<GongduFeed>>(emptyList())
+    private val mutableCachedSearchKeyword = MutableStateFlow("")
+    val cachedFeeds: StateFlow<List<GongduFeed>> = mutableCachedFeeds.asStateFlow()
+    val cachedSearchResults: StateFlow<List<GongduFeed>> = mutableCachedSearchResults.asStateFlow()
+    val cachedSearchKeyword: StateFlow<String> = mutableCachedSearchKeyword.asStateFlow()
     val setting = store.settingsFlow.map { it.gongdu }.distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, store.settingsFlow.value.gongdu)
     val configuration = store.settingsFlow.map { settings ->
@@ -44,7 +59,19 @@ class GongduRepository(private val store: SettingsStore, private val transport: 
     val status = MutableStateFlow("尚未连接")
     val connected = MutableStateFlow(false)
 
-    suspend fun saveConfiguration(endpoint: String, token: String) = lock.withLock {
+    suspend fun syncConnectionState() {
+        val settings = store.settingsFlow.value
+        val server = settings.mcpServers.find { it.id == settings.gongdu.serverId } ?: return
+        if (transport.isConnected(server)) {
+            connected.value = true
+            val count = server.commonOptions.tools.count { it.enable }
+            if (status.value == "尚未连接") {
+                status.value = if (count > 0) "服务已连接，发现 $count 个工具" else "服务已连接"
+            }
+        }
+    }
+
+    suspend fun saveConfiguration(endpoint: String, token: String) = connectLock.withLock {
         val url = validateEndpoint(endpoint)
         require(!token.contains('\n') && !token.contains('\r')) { "访问令牌格式不正确" }
         val old = store.settingsFlowRaw.first()
@@ -63,6 +90,10 @@ class GongduRepository(private val store: SettingsStore, private val transport: 
                 current.gongdu.inbox else GongduInbox()),
         ) }
         connected.value = false
+        synchronized(cacheLock) { noteCache.clear() }
+        mutableCachedFeeds.value = emptyList()
+        mutableCachedSearchResults.value = emptyList()
+        mutableCachedSearchKeyword.value = ""
         status.value = "配置已保存，请连接服务"
     }
 
@@ -80,7 +111,24 @@ class GongduRepository(private val store: SettingsStore, private val transport: 
         store.update { it.copy(gongdu = it.gongdu.copy(targetConversationId = conversationId, doorbellAssistantId = assistantId, doorbellEnabled = enabled)) }
     }
 
-    suspend fun connect() = lock.withLock {
+    suspend fun setMuteLikesAndFavorites(enabled: Boolean) {
+        store.update { current ->
+            val inbox = current.gongdu.inbox
+            val nextInbox = if (enabled) {
+                inbox.copy(
+                    events = inbox.events.map { event ->
+                        if (!event.acknowledged && isLikeOrFavoriteEvent(event)) event.copy(acknowledged = true)
+                        else event
+                    },
+                )
+            } else {
+                inbox
+            }
+            current.copy(gongdu = current.gongdu.copy(muteLikesAndFavorites = enabled, inbox = nextInbox))
+        }
+    }
+
+    suspend fun connect() = connectLock.withLock {
         connected.value = false
         status.value = "正在连接…"
         val server = server()
@@ -124,29 +172,70 @@ class GongduRepository(private val store: SettingsStore, private val transport: 
     suspend fun loginStatus(): String = call("check_login_status").filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
     suspend fun loginQrCode(): String = call("get_login_qrcode").filterIsInstance<UIMessagePart.Image>().firstOrNull()?.url
         ?: error("服务没有返回登录二维码；若已登录，请直接检查登录状态")
-    suspend fun feeds() = GongduCodec.feeds(data("list_feeds"))
-    suspend fun search(keyword: String): List<GongduFeed> {
-        require(keyword.isNotBlank()) { "请输入搜索内容" }
-        return GongduCodec.feeds(data("search_feeds", buildJsonObject { put("keyword", keyword.trim().take(200)) }))
+    suspend fun feeds(): List<GongduFeed> {
+        val loaded = GongduCodec.feeds(data("list_feeds"))
+        mutableCachedFeeds.value = loaded
+        return loaded
     }
-    suspend fun detail(feed: GongduFeed): GongduNote {
+    suspend fun search(keyword: String): List<GongduFeed> {
+        val trimmed = keyword.trim()
+        require(trimmed.isNotEmpty()) { "请输入搜索内容" }
+        val loaded = GongduCodec.feeds(data("search_feeds", buildJsonObject { put("keyword", trimmed.take(200)) }))
+        mutableCachedSearchKeyword.value = trimmed
+        mutableCachedSearchResults.value = loaded
+        return loaded
+    }
+    suspend fun detail(feed: GongduFeed, forceRefresh: Boolean = false): GongduNote {
         require(feed.id.isNotBlank() && feed.token.isNotBlank()) { "笔记访问凭据已缺失，请重新搜索或刷新列表" }
-        return GongduCodec.note(data("get_feed_detail", buildJsonObject { put("feed_id", feed.id); put("xsec_token", feed.token) }), feed)
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            synchronized(cacheLock) {
+                noteCache[feed.id]?.takeIf { now - it.fetchedAtMs < NOTE_CACHE_TTL_MS }?.note
+            }?.let { return it }
+        }
+        val loaded = GongduCodec.note(
+            data("get_feed_detail", buildJsonObject { put("feed_id", feed.id); put("xsec_token", feed.token) }),
+            feed,
+        )
+        synchronized(cacheLock) { noteCache[feed.id] = CachedNote(loaded, now) }
+        return loaded
     }
 
-    suspend fun refreshInbox(): GongduInbox = lock.withLock {
+    suspend fun refreshInbox(includeLikesWhenMuted: Boolean = true): GongduInbox = inboxLock.withLock {
         if ("list_notifications" !in toolNames()) {
             store.update { it.copy(gongdu = it.gongdu.copy(inbox = it.gongdu.inbox.copy(supported = false))) }
             return@withLock store.settingsFlowRaw.first().gongdu.inbox
         }
-        val incoming = mutableListOf<GongduEvent>()
-        for (tab in listOf("mentions", "likes", "connections")) {
-            val events = GongduCodec.events(data("list_notifications", buildJsonObject { put("tab", tab); put("limit", 50) }), tab)
-            incoming += events.map { it.copy(id = "$tab:${it.id}") }
+        val muteLikes = store.settingsFlowRaw.first().gongdu.muteLikesAndFavorites
+        val tabs = if (muteLikes && !includeLikesWhenMuted) {
+            listOf("mentions", "connections")
+        } else {
+            listOf("mentions", "likes", "connections")
         }
-        store.update { current -> current.copy(gongdu = current.gongdu.copy(inbox = GongduCodec.mergeInbox(
-            current.gongdu.inbox, incoming, System.currentTimeMillis(),
-        ))) }
+        // Fetch notification tabs concurrently so refresh latency drops ~3x.
+        val incoming = coroutineScope {
+            tabs.map { tab ->
+                async {
+                    val events = GongduCodec.events(
+                        data("list_notifications", buildJsonObject { put("tab", tab); put("limit", 50) }),
+                        tab,
+                    )
+                    events.map { it.copy(id = "$tab:${it.id}") }
+                }
+            }.awaitAll().flatten()
+        }
+        store.update { current ->
+            current.copy(
+                gongdu = current.gongdu.copy(
+                    inbox = GongduCodec.mergeInbox(
+                        old = current.gongdu.inbox,
+                        incoming = incoming,
+                        now = System.currentTimeMillis(),
+                        muteLikesAndFavorites = current.gongdu.muteLikesAndFavorites,
+                    ),
+                ),
+            )
+        }
         store.settingsFlowRaw.first().gongdu.inbox
     }
 
@@ -175,7 +264,47 @@ class GongduRepository(private val store: SettingsStore, private val transport: 
         ))) }
     }
 
+    suspend fun acknowledgeEvents(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        store.update { current ->
+            current.copy(gongdu = current.gongdu.copy(inbox = current.gongdu.inbox.copy(
+                events = current.gongdu.inbox.events.map { if (it.id in ids) it.copy(acknowledged = true) else it },
+            )))
+        }
+    }
+
+    suspend fun acknowledgeAllPending() {
+        store.update { current ->
+            current.copy(gongdu = current.gongdu.copy(inbox = current.gongdu.inbox.copy(
+                events = current.gongdu.inbox.events.map { if (!it.acknowledged) it.copy(acknowledged = true) else it },
+            )))
+        }
+    }
+
+    suspend fun acknowledgeLikesAndFavorites() {
+        store.update { current ->
+            current.copy(gongdu = current.gongdu.copy(inbox = current.gongdu.inbox.copy(
+                events = current.gongdu.inbox.events.map {
+                    if (!it.acknowledged && isLikeOrFavoriteEvent(it)) it.copy(acknowledged = true) else it
+                },
+            )))
+        }
+    }
+
+    suspend fun deleteEvents(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        store.update { current ->
+            val inbox = current.gongdu.inbox
+            val nextDismissed = (inbox.dismissedIds + ids).distinct().takeLast(1024)
+            current.copy(gongdu = current.gongdu.copy(inbox = inbox.copy(
+                events = inbox.events.filterNot { it.id in ids },
+                dismissedIds = nextDismissed,
+            )))
+        }
+    }
+
     companion object {
+        private const val NOTE_CACHE_TTL_MS = 5 * 60_000L
         val PUBLIC_ACTIONS = setOf("publish_content", "publish_with_video", "post_comment_to_feed", "reply_comment_in_feed",
             "reply_notification", "like_feed", "favorite_feed", "like_notification", "follow_user", "follow_back")
         fun initialApproval(managedServer: Uuid?, server: Uuid, name: String): Boolean = managedServer == server && name in PUBLIC_ACTIONS

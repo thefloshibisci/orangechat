@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -37,8 +37,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
         filter: LocalPostFilter,
         request: LocalPageRequest,
         searchText: String? = null,
-    ): LocalPostPageDto {
-        val db = database.readable()
+    ): LocalPostPageDto = database.read { db ->
         val limit = request.limit.coerceIn(1, LocalDataApi.MAX_PAGE_SIZE)
         val bodyChars = request.bodyChars.coerceIn(0, LocalDataApi.MAX_BODY_BUDGET_CHARS)
         val where = mutableListOf("p.deleted_at IS NULL")
@@ -124,7 +123,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
                 truncated = truncated || bodyTruncated
                 val mapped = mapPost(
                     cursor = cursor,
-                    database = database,
+                    db = db,
                     viewer = viewer,
                     body = shown,
                     bodyTruncated = bodyTruncated,
@@ -141,7 +140,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
         }
         val items = rows
         val last = items.lastOrNull()
-        return LocalPostPageDto(
+        LocalPostPageDto(
             items = items,
             nextCursor = if (hasMore && last != null) {
                 LocalDataCursorCodec.encode(last.createdAt, last.id)
@@ -168,8 +167,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
         includeMedia: Boolean,
         includeChatSnapshot: Boolean,
         commentOrder: LocalCommentOrder = LocalCommentOrder.OLDEST,
-    ): LocalPostDetailDto {
-        val db = database.readable()
+    ): LocalPostDetailDto = database.read { db ->
         val (post, fullBodyLength) = readPost(db, viewer, postId)
             ?: throw LocalDataException(LocalDataErrorCode.NOT_FOUND, "Post does not exist")
         val allowed = bodyChars.coerceIn(0, LocalDataApi.MAX_BODY_BUDGET_CHARS)
@@ -198,7 +196,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
                 order = commentOrder,
             )
         }
-        return LocalPostDetailDto(post = mapped, comments = comments)
+        LocalPostDetailDto(post = mapped, comments = comments)
     }
 
     fun listComments(
@@ -207,20 +205,19 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
         cursor: String?,
         limit: Int,
         order: LocalCommentOrder = LocalCommentOrder.OLDEST,
-    ): LocalCommentPageDto {
-        val db = database.readable()
+    ): LocalCommentPageDto = database.read { db ->
         requireVisible(viewer, postId)
-        return listCommentsInternal(db, postId, cursor, limit, order)
+        listCommentsInternal(db, postId, cursor, limit, order)
     }
 
-    fun getAuthorSnapshot(kind: AuthorKind, id: String): LocalAuthorSnapshotDto? {
-        database.readable().rawQuery(
+    fun getAuthorSnapshot(kind: AuthorKind, id: String): LocalAuthorSnapshotDto? = database.read { db ->
+        db.rawQuery(
             "SELECT author_kind, author_id, name, avatar, captured_at FROM author_snapshots " +
                 "WHERE author_kind = ? AND author_id = ? LIMIT 1",
             arrayOf(kind.wire(), id),
         ).use { cursor ->
-            if (!cursor.moveToFirst()) return null
-            return LocalAuthorSnapshotDto(
+            if (!cursor.moveToFirst()) return@read null
+            LocalAuthorSnapshotDto(
                 kind = authorKindFromWire(cursor.text("author_kind")),
                 id = cursor.text("author_id"),
                 name = cursor.text("name"),
@@ -230,19 +227,18 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
         }
     }
 
-    fun mediaMetadata(resourceId: String): LocalMediaDto? {
-        database.readable().rawQuery(
+    fun mediaMetadata(resourceId: String): LocalMediaDto? = database.read { db ->
+        db.rawQuery(
             "SELECT resource_id, mime, byte_size, width, height FROM media_assets WHERE resource_id = ? LIMIT 1",
             arrayOf(resourceId),
         ).use { cursor ->
-            if (!cursor.moveToFirst()) return null
-            return mediaDto(cursor)
+            if (!cursor.moveToFirst()) return@read null
+            mediaDto(cursor)
         }
     }
 
-    fun referencedMediaIds(): Set<String> {
+    fun referencedMediaIds(): Set<String> = database.read { db ->
         val result = linkedSetOf<String>()
-        val db = database.readable()
         db.rawQuery(
             """
             SELECT resource_id FROM post_media
@@ -272,7 +268,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
                     ?.let { result += it.allMediaReferences() }
             }
         }
-        return result
+        result
     }
 
     /**
@@ -281,99 +277,100 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
      */
     fun canAccessMedia(viewer: LocalDataActor, resourceId: String): Boolean {
         if (!LocalDataValidation.isSafeMediaId(resourceId)) return false
-        if (mediaMetadata(resourceId) == null) return false
-        if (viewer is LocalDataActor.User) return true
-        val assistant = viewer as LocalDataActor.Assistant
-        val db = database.readable()
-        val (clause, clauseArgs) = viewerPredicate(viewer)
-        db.rawQuery(
-            """
-            SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id
-            WHERE pm.resource_id = ? AND p.deleted_at IS NULL AND $clause LIMIT 1
-            """.trimIndent(),
-            (listOf(resourceId) + clauseArgs).toTypedArray(),
-        ).use { cursor ->
-            if (cursor.moveToFirst()) return true
-        }
-        db.rawQuery(
-            "SELECT chat_snapshot_json FROM posts p WHERE p.deleted_at IS NULL " +
-                "AND p.chat_snapshot_json IS NOT NULL AND $clause",
-            clauseArgs.toTypedArray(),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
-                        ?.referencesMedia(resourceId) == true
-                ) {
-                    return true
+        return database.read { db ->
+            if (mediaMetadata(resourceId) == null) return@read false
+            if (viewer is LocalDataActor.User) return@read true
+            val assistant = viewer as LocalDataActor.Assistant
+            val (clause, clauseArgs) = viewerPredicate(viewer)
+            db.rawQuery(
+                """
+                SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id
+                WHERE pm.resource_id = ? AND p.deleted_at IS NULL AND $clause LIMIT 1
+                """.trimIndent(),
+                (listOf(resourceId) + clauseArgs).toTypedArray(),
+            ).use { cursor ->
+                if (cursor.moveToFirst()) return@read true
+            }
+            db.rawQuery(
+                "SELECT chat_snapshot_json FROM posts p WHERE p.deleted_at IS NULL " +
+                    "AND p.chat_snapshot_json IS NOT NULL AND $clause",
+                clauseArgs.toTypedArray(),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
+                            ?.referencesMedia(resourceId) == true
+                    ) {
+                        return@read true
+                    }
                 }
             }
-        }
-        db.rawQuery(
-            "SELECT chat_snapshot_json FROM drafts WHERE author_kind = ? AND author_id = ? " +
-                "AND chat_snapshot_json IS NOT NULL",
-            arrayOf(AuthorKind.ASSISTANT.wire(), assistant.id),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
-                        ?.referencesMedia(resourceId) == true
-                ) {
-                    return true
+            db.rawQuery(
+                "SELECT chat_snapshot_json FROM drafts WHERE author_kind = ? AND author_id = ? " +
+                    "AND chat_snapshot_json IS NOT NULL",
+                arrayOf(AuthorKind.ASSISTANT.wire(), assistant.id),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
+                            ?.referencesMedia(resourceId) == true
+                    ) {
+                        return@read true
+                    }
                 }
             }
-        }
-        db.rawQuery(
-            "SELECT 1 FROM draft_media dm JOIN drafts d ON d.id = dm.draft_id " +
-                "WHERE dm.resource_id = ? AND d.author_kind = ? AND d.author_id = ? LIMIT 1",
-            arrayOf(resourceId, AuthorKind.ASSISTANT.wire(), assistant.id),
-        ).use { cursor ->
-            return cursor.moveToFirst()
+            db.rawQuery(
+                "SELECT 1 FROM draft_media dm JOIN drafts d ON d.id = dm.draft_id " +
+                    "WHERE dm.resource_id = ? AND d.author_kind = ? AND d.author_id = ? LIMIT 1",
+                arrayOf(resourceId, AuthorKind.ASSISTANT.wire(), assistant.id),
+            ).use { cursor ->
+                cursor.moveToFirst()
+            }
         }
     }
 
     fun isMediaReferenced(resourceId: String): Boolean {
         if (!LocalDataValidation.isSafeMediaId(resourceId)) return false
-        val db = database.readable()
-        db.rawQuery(
-            """
-            SELECT 1 FROM post_media WHERE resource_id = ?
-              AND post_id IN (SELECT id FROM posts WHERE deleted_at IS NULL)
-            UNION ALL
-            SELECT 1 FROM draft_media WHERE resource_id = ?
-            LIMIT 1
-            """.trimIndent(),
-            arrayOf(resourceId, resourceId),
-        ).use { cursor ->
-            if (cursor.moveToFirst()) return true
-        }
-        db.rawQuery(
-            "SELECT chat_snapshot_json FROM posts WHERE deleted_at IS NULL AND chat_snapshot_json IS NOT NULL",
-            emptyArray(),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
-                        ?.referencesMedia(resourceId) == true
-                ) {
-                    return true
+        return database.read { db ->
+            db.rawQuery(
+                """
+                SELECT 1 FROM post_media WHERE resource_id = ?
+                  AND post_id IN (SELECT id FROM posts WHERE deleted_at IS NULL)
+                UNION ALL
+                SELECT 1 FROM draft_media WHERE resource_id = ?
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(resourceId, resourceId),
+            ).use { cursor ->
+                if (cursor.moveToFirst()) return@read true
+            }
+            db.rawQuery(
+                "SELECT chat_snapshot_json FROM posts WHERE deleted_at IS NULL AND chat_snapshot_json IS NOT NULL",
+                emptyArray(),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
+                            ?.referencesMedia(resourceId) == true
+                    ) {
+                        return@read true
+                    }
                 }
             }
-        }
-        db.rawQuery(
-            "SELECT chat_snapshot_json FROM drafts WHERE chat_snapshot_json IS NOT NULL",
-            emptyArray(),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
-                        ?.referencesMedia(resourceId) == true
-                ) {
-                    return true
+            db.rawQuery(
+                "SELECT chat_snapshot_json FROM drafts WHERE chat_snapshot_json IS NOT NULL",
+                emptyArray(),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (LocalDataChatSnapshots.decode(cursor.text("chat_snapshot_json"))
+                            ?.referencesMedia(resourceId) == true
+                    ) {
+                        return@read true
+                    }
                 }
             }
+            false
         }
-        return false
     }
 
-    fun exportSnapshot(): LocalDataBackupPayload {
-        val db = database.readable()
+    fun exportSnapshot(): LocalDataBackupPayload = database.read { db ->
         val authors = mutableListOf<LocalBackupAuthor>()
         db.rawQuery(
             "SELECT author_kind, author_id, name, avatar, captured_at FROM author_snapshots",
@@ -519,7 +516,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
             }
         }
 
-        return LocalDataBackupPayload(
+        LocalDataBackupPayload(
             authors = authors,
             posts = posts,
             comments = comments,
@@ -613,7 +610,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
         return result
     }
 
-    fun commentCount(postId: String): Int = commentCount(database.readable(), postId)
+    fun commentCount(postId: String): Int = database.read { db -> commentCount(db, postId) }
 
     private fun commentCount(db: SQLiteDatabase, postId: String): Int {
         db.rawQuery(
@@ -652,7 +649,7 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
             val fullBody = cursor.text("body")
             val post = mapPost(
                 cursor = cursor,
-                database = database,
+                db = db,
                 viewer = viewer,
                 body = fullBody,
                 bodyTruncated = false,
@@ -664,40 +661,44 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
     }
 
     fun requireVisible(viewer: LocalDataActor, postId: String) {
-        if (readPost(database.readable(), viewer, postId) == null) {
-            throw LocalDataException(LocalDataErrorCode.NOT_FOUND, "Post does not exist")
+        database.read { db ->
+            if (readPost(db, viewer, postId) == null) {
+                throw LocalDataException(LocalDataErrorCode.NOT_FOUND, "Post does not exist")
+            }
         }
     }
 
     /** Used for the write result after an ACL check already happened in the write path. */
     fun readPostForResult(postId: String): LocalPostDto? {
         if (!LocalDataValidation.isSafeRecordId(postId)) return null
-        database.readable().rawQuery(
-            """
-            SELECT p.*,
-              (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count,
-              (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
-              0 AS liked_by_me
-            FROM posts p WHERE p.id = ? AND p.deleted_at IS NULL LIMIT 1
-            """.trimIndent(),
-            arrayOf(postId),
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) return null
-            return mapPost(
-                cursor = cursor,
-                database = database,
-                viewer = LocalDataActor.User,
-                body = cursor.text("body"),
-                bodyTruncated = false,
-                previewLimit = 0,
-                includeChatSnapshot = true,
-            )
+        return database.read { db ->
+            db.rawQuery(
+                """
+                SELECT p.*,
+                  (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count,
+                  (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
+                  0 AS liked_by_me
+                FROM posts p WHERE p.id = ? AND p.deleted_at IS NULL LIMIT 1
+                """.trimIndent(),
+                arrayOf(postId),
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return@read null
+                mapPost(
+                    cursor = cursor,
+                    db = db,
+                    viewer = LocalDataActor.User,
+                    body = cursor.text("body"),
+                    bodyTruncated = false,
+                    previewLimit = 0,
+                    includeChatSnapshot = true,
+                )
+            }
         }
     }
 
     private fun mapPost(
         cursor: Cursor,
-        database: LocalDataDatabase,
+        db: SQLiteDatabase,
         viewer: LocalDataActor,
         body: String,
         bodyTruncated: Boolean,
@@ -718,18 +719,18 @@ internal class LocalDataReadStore(private val database: LocalDataDatabase) {
             bodyTruncated = bodyTruncated,
             visibility = visibilityFromWire(cursor.text("visibility")),
             selectedAssistantIds = if (viewer is LocalDataActor.User) {
-                selectedAssistantIds(database.readable(), id)
+                selectedAssistantIds(db, id)
             } else {
                 emptyList()
             },
-            media = mediaForPost(database.readable(), id),
+            media = mediaForPost(db, id),
             chatSnapshot = if (includeChatSnapshot) snapshot else null,
             createdAt = cursor.long("created_at"),
             updatedAt = cursor.long("updated_at"),
             commentCount = cursor.int("comment_count"),
             likeCount = cursor.int("like_count"),
             likedByMe = cursor.int("liked_by_me") != 0,
-            previewComments = commentsPreview(database.readable(), id, 0, previewLimit),
+            previewComments = commentsPreview(db, id, 0, previewLimit),
         )
     }
 

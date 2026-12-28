@@ -1,11 +1,12 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
 
 package me.rerere.rikkahub
 
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -59,15 +60,10 @@ import me.rerere.rikkahub.ui.pages.security.SecurityAuditPage
 import me.rerere.rikkahub.ui.pages.setting.SecuritySettingPage
 import me.rerere.rikkahub.ui.pages.setting.SettingAboutPage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayCodeInteractionPage
-import me.rerere.rikkahub.ui.pages.setting.SettingDisplayColorPage
-import me.rerere.rikkahub.ui.pages.setting.SettingDisplayGeneralPage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayIllustrationPage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayMessagePage
-import me.rerere.rikkahub.ui.pages.setting.SettingDisplayNotificationPage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayPage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayThemePage
-import me.rerere.rikkahub.ui.pages.setting.SettingDisplayTransparencyPage
-import me.rerere.rikkahub.ui.pages.setting.SettingDonatePage
 import me.rerere.rikkahub.ui.pages.setting.SettingExtraInjectionPage
 import me.rerere.rikkahub.ui.pages.setting.SettingFilesPage
 import me.rerere.rikkahub.ui.pages.setting.SettingMcpPage
@@ -79,8 +75,8 @@ import me.rerere.rikkahub.ui.pages.setting.SettingProviderPage
 import me.rerere.rikkahub.ui.pages.setting.SettingSearchDetailPage
 import me.rerere.rikkahub.ui.pages.setting.SettingSearchPage
 import me.rerere.rikkahub.ui.pages.setting.SettingSpeechPage
+import me.rerere.rikkahub.ui.pages.setting.SettingVideoPage
 import me.rerere.rikkahub.ui.pages.setting.SettingSystemToolsPage
-import me.rerere.rikkahub.ui.pages.setting.SettingThemePage
 import me.rerere.rikkahub.ui.pages.setting.SettingWebPage
 import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerPage
 import me.rerere.rikkahub.ui.pages.stats.StatsPage
@@ -109,8 +105,8 @@ internal fun EntryProviderScope<NavKey>.registerAppNavEntries(
 
 private fun EntryProviderScope<NavKey>.registerChatAndAssistantEntries() {
     entry<Screen.Chat>(
-        metadata = NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
-                + NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
+        metadata = NavDisplay.transitionSpec { fadeIn(tween(140)) togetherWith fadeOut(tween(110)) }
+                + NavDisplay.popTransitionSpec { fadeIn(tween(140)) togetherWith fadeOut(tween(110)) }
     ) { key ->
         ChatPage(
             id = Uuid.parse(key.id),
@@ -198,8 +194,9 @@ private fun EntryProviderScope<NavKey>.registerSettingsEntries() {
         SettingDisplayPage()
     }
 
+    // Legacy sub-routes stay mapped to the 4 consolidated display pages for safe state restoration.
     entry<Screen.SettingTheme> {
-        SettingThemePage()
+        SettingDisplayThemePage()
     }
 
     entry<Screen.SettingDisplayTheme> {
@@ -207,11 +204,11 @@ private fun EntryProviderScope<NavKey>.registerSettingsEntries() {
     }
 
     entry<Screen.SettingDisplayColor> {
-        SettingDisplayColorPage()
+        SettingDisplayIllustrationPage()
     }
 
     entry<Screen.SettingDisplayTransparency> {
-        SettingDisplayTransparencyPage()
+        SettingDisplayThemePage()
     }
 
     entry<Screen.SettingDisplayIllustration> {
@@ -227,11 +224,11 @@ private fun EntryProviderScope<NavKey>.registerSettingsEntries() {
     }
 
     entry<Screen.SettingDisplayGeneral> {
-        SettingDisplayGeneralPage()
+        SettingDisplayCodeInteractionPage()
     }
 
     entry<Screen.SettingDisplayNotification> {
-        SettingDisplayNotificationPage()
+        SettingDisplayCodeInteractionPage()
     }
 
     entry<Screen.SettingProvider> {
@@ -264,12 +261,12 @@ private fun EntryProviderScope<NavKey>.registerSettingsEntries() {
         SettingSpeechPage()
     }
 
-    entry<Screen.SettingMcp> {
-        SettingMcpPage()
+    entry<Screen.SettingVideo> {
+        SettingVideoPage()
     }
 
-    entry<Screen.SettingDonate> {
-        SettingDonatePage()
+    entry<Screen.SettingMcp> {
+        SettingMcpPage()
     }
 
     entry<Screen.SettingFiles> {
@@ -441,6 +438,7 @@ private fun EntryProviderScope<NavKey>.registerPluginCallAndMiniAppEntries(
             )
             return@entry
         }
+        val nav = LocalNavController.current
         val pluginManager = koinInject<PluginManager>()
         PluginWebViewPage(
             pluginId = key.pluginId,
@@ -448,6 +446,9 @@ private fun EntryProviderScope<NavKey>.registerPluginCallAndMiniAppEntries(
             pluginManager = pluginManager,
             conversationId = key.conversationId,
             onNavigateBack = { backStack.removeLastOrNull() },
+            onNavigateToPluginWebView = { targetPluginId, targetEntryPath ->
+                nav.navigate(Screen.PluginWebView(targetPluginId, targetEntryPath))
+            },
         )
     }
 

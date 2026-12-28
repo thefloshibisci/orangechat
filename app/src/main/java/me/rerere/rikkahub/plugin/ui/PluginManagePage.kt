@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -796,5 +796,8 @@ private fun describePluginPermission(permission: String): String =
         "provider_credentials" -> "读取模型 API Key (provider_credentials)"
         "overlay" -> "系统悬浮窗与番茄钟 (overlay)"
         "disable_native_selection" -> "自定义 WebView 文本选区 (disable_native_selection)"
+        "imagehub.read" -> "读取图片工作台已共享图片 (imagehub.read)"
+        "imagehub.publish" -> "将本插件图片发布到图片工作台 (imagehub.publish)"
+        "imagehub.import" -> "接收图片工作台单项交付的图片 (imagehub.import)"
         else -> permission
     }

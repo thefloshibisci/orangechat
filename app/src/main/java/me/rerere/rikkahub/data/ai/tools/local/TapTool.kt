@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,7 +24,7 @@ private const val DEFAULT_LONG_PRESS_MS = 600L
 
 private fun coordOrError(jsonObj: kotlinx.serialization.json.JsonElement, key: String): Double? {
     val v = jsonObj.jsonObject[key]?.jsonPrimitive?.doubleOrNull
-    return if (v != null && v.isFinite() && v >= 0.0) v else null
+    return if (v != null && v.isFinite()) v else null
 }
 
 fun tapTool(
@@ -54,8 +54,6 @@ fun tapTool(
     },
     execute = { input ->
         AgentTurnTracker.recordAutomationAction()
-        // Wake screen so gestures land on a visible surface, not a dark screen.
-        me.rerere.rikkahub.service.RikkaAccessibilityService.instance?.let { wakeScreenIfNeeded(it) }
         val x = coordOrError(input, "x")
         val y = coordOrError(input, "y")
         if (x == null || y == null) {
@@ -68,6 +66,8 @@ fun tapTool(
             )
         }
         val payload = AccessibilityServiceHandle.withService { svc ->
+            svc.displayBounds().coordinateError(x to y)?.let { return@withService it }
+            wakeScreenIfNeeded(svc)?.let { return@withService it }
             val path = svc.buildTapPath(x.toFloat(), y.toFloat())
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0L, 50L))
@@ -121,7 +121,6 @@ fun longPressTool(
     },
     execute = { input ->
         AgentTurnTracker.recordAutomationAction()
-        me.rerere.rikkahub.service.RikkaAccessibilityService.instance?.let { wakeScreenIfNeeded(it) }
         val x = coordOrError(input, "x")
         val y = coordOrError(input, "y")
         if (x == null || y == null) {
@@ -134,7 +133,7 @@ fun longPressTool(
             )
         }
         val durationRaw = input.jsonObject["duration_ms"]?.jsonPrimitive?.longOrNull
-            ?: DEFAULT_LONG_PRESS_MS
+            ?: if ("duration_ms" in input.jsonObject) -1L else DEFAULT_LONG_PRESS_MS
         if (durationRaw < 100L || durationRaw > 5000L) {
             return@Tool listOf(
                 UIMessagePart.Text(
@@ -145,6 +144,8 @@ fun longPressTool(
             )
         }
         val payload = AccessibilityServiceHandle.withService { svc ->
+            svc.displayBounds().coordinateError(x to y)?.let { return@withService it }
+            wakeScreenIfNeeded(svc)?.let { return@withService it }
             val path = svc.buildTapPath(x.toFloat(), y.toFloat())
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0L, durationRaw))

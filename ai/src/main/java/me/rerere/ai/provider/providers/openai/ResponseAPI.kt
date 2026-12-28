@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -249,15 +249,18 @@ class ResponseAPI(
 
             // reasoning
             if (params.model.abilities.contains(ModelAbility.REASONING)) {
-                val level = params.reasoningLevel
-                put("reasoning", buildJsonObject {
-                    if (capabilities.supportsReasoningSummary) {
-                        put("summary", "auto")
-                    }
-                    if (level != ReasoningLevel.AUTO) {
-                        put("effort", level.effort)
-                    }
-                })
+                val effort = resolveResponseReasoningEffort(params)
+                val includeSummary = capabilities.supportsReasoningSummary && effort != "none"
+                if (includeSummary || effort != null) {
+                    put("reasoning", buildJsonObject {
+                        if (includeSummary) {
+                            put("summary", "auto")
+                        }
+                        if (effort != null) {
+                            put("effort", effort)
+                        }
+                    })
+                }
                 if (capabilities.supportEncryptedContent) {
                     put("include", buildJsonArray {
                         add("reasoning.encrypted_content")

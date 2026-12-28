@@ -28,8 +28,12 @@ class GongduDoorbell(
                     coroutineScope {
                         // Window changes only reroute the durable inbox, never initiate another network poll.
                         launch {
+                            val sinceLast = System.currentTimeMillis() - repo.setting.value.inbox.refreshedAt
+                            if (sinceLast in 0 until 30_000L) {
+                                delay(30_000L - sinceLast)
+                            }
                             while (isActive) {
-                                try { repo.refreshInbox() }
+                                try { repo.refreshInbox(includeLikesWhenMuted = false) }
                                 catch (cancelled: CancellationException) { throw cancelled }
                                 catch (_: Exception) { /* The last inbox is still deliverable. */ }
                                 delay(60_000)
@@ -39,6 +43,10 @@ class GongduDoorbell(
                             .collect { (target, g) ->
                                 if (target == null || !g.doorbellEnabled || g.serverId == null) return@collect
                                 for (event in g.inbox.events.filterNot { it.acknowledged }) {
+                                    if (g.muteLikesAndFavorites && isLikeOrFavoriteEvent(event)) {
+                                        repo.acknowledge(event.id, g.serverId)
+                                        continue
+                                    }
                                     try { deliver(target, event) }
                                     catch (cancelled: CancellationException) {
                                         currentCoroutineContext().ensureActive() // queue item withdrawn vs observer stopped
@@ -54,6 +62,10 @@ class GongduDoorbell(
         val live = settings.settingsFlowRaw.first()
         val g = live.gongdu
         val event = g.inbox.events.find { it.id == candidate.id && !it.acknowledged } ?: return
+        if (g.muteLikesAndFavorites && isLikeOrFavoriteEvent(event)) {
+            repo.acknowledge(event.id, g.serverId)
+            return
+        }
         val marker = marker(event.id)
         // Older versions had no explicit reservation; that version only delivered to the configured chat.
         val prior = event.deliveryTarget ?: g.targetConversationId

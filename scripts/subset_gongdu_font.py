@@ -36,7 +36,7 @@ def main():
     subsetter.subset(font)
 
     # Rename the modified subset; preserve upstream copyright and licensing records.
-    names = {1: "Gongdu Book", 2: "Regular", 3: "OrangeChat:GongduBook-Regular:1.0",
+    names = {1: "Gongdu Book", 2: "Regular", 3: "WatermelonChat:GongduBook-Regular:1.0",
              4: "Gongdu Book Regular", 6: "GongduBook-Regular", 16: "Gongdu Book", 17: "Regular"}
     for name_id, value in names.items():
         font["name"].removeNames(nameID=name_id)

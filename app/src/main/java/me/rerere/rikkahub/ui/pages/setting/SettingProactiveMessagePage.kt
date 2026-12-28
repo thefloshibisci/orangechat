@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,7 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Slider
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -265,27 +265,27 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
                         },
                     )
                     if (settings.proactiveMessageSetting.enabled) {
-                        var nextTime by remember { mutableStateOf(ProactiveMessageService.getNextTriggerTime(context)) }
-                        LaunchedEffect(settings.proactiveMessageSetting) {
-                            // The trigger timestamp may be written by the service just after
-                            // this page opens. Poll quickly during that handoff, then settle
-                            // into a low-frequency refresh while the page remains visible.
-                            var attempts = 0
-                            while (nextTime == null && attempts < 12) {
-                                nextTime = ProactiveMessageService.getNextTriggerTime(context)
-                                attempts++
-                                if (nextTime == null) {
-                                    kotlinx.coroutines.delay(500L)
-                                }
-                            }
-                            while (true) {
-                                kotlinx.coroutines.delay(10_000L)
-                                nextTime = ProactiveMessageService.getNextTriggerTime(context)
-                            }
-                        }
                         item(
                             headlineContent = { Text("下次触发时间") },
                             supportingContent = {
+                                var nextTime by remember { mutableStateOf(ProactiveMessageService.getNextTriggerTime(context)) }
+                                LaunchedEffect(settings.proactiveMessageSetting) {
+                                    // The trigger timestamp may be written by the service just after
+                                    // this page opens. Poll quickly during that handoff, then settle
+                                    // into a low-frequency refresh while the page remains visible.
+                                    var attempts = 0
+                                    while (nextTime == null && attempts < 12) {
+                                        nextTime = ProactiveMessageService.getNextTriggerTime(context)
+                                        attempts++
+                                        if (nextTime == null) {
+                                            kotlinx.coroutines.delay(500L)
+                                        }
+                                    }
+                                    while (true) {
+                                        kotlinx.coroutines.delay(10_000L)
+                                        nextTime = ProactiveMessageService.getNextTriggerTime(context)
+                                    }
+                                }
                                 val currentTime = System.currentTimeMillis()
                                 val triggerTime = nextTime
                                 if (triggerTime != null && triggerTime > currentTime) {

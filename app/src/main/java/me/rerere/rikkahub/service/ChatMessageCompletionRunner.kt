@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -27,7 +27,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.Tool
+import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.ModelAbility
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
 import me.rerere.ai.ui.UIMessagePart
@@ -71,6 +73,7 @@ import me.rerere.rikkahub.data.serein.SereinHookRepository
 import me.rerere.rikkahub.data.serein.SereinRecallTransformer
 import me.rerere.rikkahub.data.serein.isSereinCompletedReply
 import me.rerere.rikkahub.data.serein.sereinSuccessfulRequestStatus
+import me.rerere.rikkahub.data.serein.sereinCompletedReply
 import me.rerere.rikkahub.data.service.ProactiveActivity
 import me.rerere.rikkahub.data.service.ProactiveActivityStore
 import me.rerere.rikkahub.data.service.ProactiveActivityTransformer
@@ -78,8 +81,10 @@ import me.rerere.rikkahub.data.video.VideoFrameRequestScope
 import me.rerere.rikkahub.diagnostics.TaskWatchdog
 import me.rerere.rikkahub.plugin.loader.PluginLoader
 import me.rerere.rikkahub.plugin.provider.PluginToolProvider
+import me.rerere.rikkahub.plugin.provider.TurnImageScope
 import me.rerere.rikkahub.ui.pages.voice.VoiceCallStatus
 import org.koin.core.context.GlobalContext
+import java.io.File
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -118,6 +123,8 @@ internal class ChatMessageCompletionRunner(
         conversationId: Uuid,
         conversation: Conversation,
         momentsTurnAnchorUserId: Uuid?,
+        turnImageScope: TurnImageScope?,
+        suppressAppWebSearch: Boolean,
     ) -> List<Tool>,
     private val applyMessageMutationLocked: (Uuid, ConversationMessageMutation) -> Unit,
     private val saveConversationLocked: suspend (Uuid, Conversation) -> Unit,
@@ -186,7 +193,9 @@ internal class ChatMessageCompletionRunner(
         var completedGenerationReplyId: Uuid? = null
         val hookObservedAt = System.currentTimeMillis()
         val hookReceipt = "orangechat:${Uuid.random()}"
-        suspend fun reportHook(status: String, delivered: List<String> = emptyList()) {
+        var hookHistory = emptyList<UIMessage>()
+        suspend fun reportHook(status: String, delivered: List<String> = emptyList(),
+            companionDelivered: List<String> = emptyList(), reply: UIMessage? = null) {
             val user = hookUser ?: return
             if (!hookParticipating || !hookIsCurrent()) return
             try {
@@ -200,6 +209,10 @@ internal class ChatMessageCompletionRunner(
                     status,
                     hookElapsedMs,
                     hookObservedAt,
+                    reply = reply,
+                    history = hookHistory,
+                    companionDelivered = companionDelivered,
+                    isCurrent = ::hookIsCurrent,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -208,13 +221,21 @@ internal class ChatMessageCompletionRunner(
             }
         }
 
-        val generationResult = runCatching {
+        val effectiveProvider = model.findProvider(settings.providers)
+        val builtInSearchActive = BuiltInTools.Search in model.tools &&
+            (effectiveProvider is ProviderSetting.Google || effectiveProvider is ProviderSetting.OpenAI)
+
+        var turnImageScope: TurnImageScope? = null
+        var generationSucceeded = false
+        val generationResult = try {
+        runCatching {
             // reset suggestions
             updateConversation(conversationId, initialConversation.copy(chatSuggestions = emptyList()))
 
             // memory tool
             if (!model.abilities.contains(ModelAbility.TOOL)) {
-                if (settings.enableWebSearch || mcpManager.getAllAvailableTools(assistant).isNotEmpty()) {
+                val needsAppWebSearch = settings.enableWebSearch && !builtInSearchActive
+                if (needsAppWebSearch || mcpManager.getAllAvailableTools(assistant).isNotEmpty()) {
                     addError(
                         IllegalStateException(context.getString(R.string.tools_warning)),
                         conversationId,
@@ -252,7 +273,13 @@ internal class ChatMessageCompletionRunner(
                                 messagesForGeneration.lastOrNull()?.role == MessageRole.USER,
                                 ::hookIsCurrent,
                                 retryFailed = retryFailedRecall,
-                            ).also { hookRecall = it }
+                            ).also { result ->
+                                hookRecall = result
+                                if (result?.evaluationRequired == true && hookConfig.companionEvaluation) {
+                                    val index = messagesForGeneration.indexOfLast { it.id == latestUserMessage.id }
+                                    if (index > 0) hookHistory = messagesForGeneration.subList(0, index).takeLast(16)
+                                }
+                            }
                         } finally {
                             hookElapsedMs = (System.nanoTime() - started) / 1_000_000
                         }
@@ -318,6 +345,36 @@ internal class ChatMessageCompletionRunner(
 
             // start generating
             diagnosticTrace?.stage("building generation tools and context")
+            val activeTurnImageScope = if (enableTools) {
+                val logicalTurnAnchor = TurnImageScope.computeLogicalTurnAnchor(messagesForGeneration)
+                val isResumingApprovedTools = messageRange == null &&
+                    messagesForGeneration.lastOrNull()?.let { last ->
+                        last.role == MessageRole.ASSISTANT && last.getTools().any { it.canResumeExecution }
+                    } == true
+                val allowedRoots = listOf(File(context.filesDir, "images"), File(context.filesDir, "upload"))
+                val resolvedScope = if (isResumingApprovedTools) {
+                    session.takePausedTurnImageScope(logicalTurnAnchor)?.also {
+                        it.refreshBaseMessages(messagesForGeneration)
+                    } ?: TurnImageScope.create(
+                        conversationId = conversationId.toString(),
+                        messages = messagesForGeneration,
+                        allowedRoots = allowedRoots,
+                        branchAnchorId = logicalTurnAnchor,
+                    )
+                } else {
+                    session.clearPausedTurnImageScope()
+                    TurnImageScope.create(
+                        conversationId = conversationId.toString(),
+                        messages = messagesForGeneration,
+                        allowedRoots = allowedRoots,
+                        branchAnchorId = logicalTurnAnchor,
+                    )
+                }
+                resolvedScope.also { turnImageScope = it }
+            } else {
+                session.clearPausedTurnImageScope()
+                null
+            }
             val availableTools = if (enableTools) {
                 buildAvailableTools(
                     settings,
@@ -325,6 +382,8 @@ internal class ChatMessageCompletionRunner(
                     conversationId,
                     conversation,
                     latestUserMessage?.id,
+                    activeTurnImageScope,
+                    builtInSearchActive,
                 )
             } else {
                 emptyList()
@@ -490,7 +549,23 @@ internal class ChatMessageCompletionRunner(
                     }
                 }
             }
-        }.onFailure {
+            generationSucceeded = true
+        }
+        } finally {
+            val waitingForApproval = generationSucceeded &&
+                messageRange == null &&
+                session.state.value.messagesForGeneration().lastOrNull()?.let { last ->
+                    last.role == MessageRole.ASSISTANT && last.getTools().any { it.isPending }
+                } == true
+            val scopeToHandle = turnImageScope
+            if (waitingForApproval && scopeToHandle != null) {
+                session.parkTurnImageScope(scopeToHandle)
+            } else {
+                scopeToHandle?.close()
+                session.clearPausedTurnImageScope()
+            }
+        }
+        generationResult.onFailure {
             withContext(NonCancellable) { reportHook(if (it is CancellationException) "interrupted" else "failed") }
             // 取消 Live Update 通知
             cancelLiveUpdateNotification(conversationId)
@@ -630,16 +705,16 @@ internal class ChatMessageCompletionRunner(
         hookConfig: SereinHookConfig,
         completedGenerationReplyId: Uuid?,
         hookTransformer: SereinRecallTransformer?,
-        reportHook: suspend (String, List<String>) -> Unit,
+        reportHook: suspend (String, List<String>, List<String>, UIMessage?) -> Unit,
         activityUserId: String?,
         activityStore: ProactiveActivityStore,
         activityTransformer: ProactiveActivityTransformer?,
     ) {
-        val completedReply = finalConversation.currentMessages.lastOrNull()
-        if (hookParticipating && hookIsCurrent() && completedReply != null) {
+        if (hookParticipating && hookIsCurrent()) {
             try {
+                val completedReply = finalConversation.sereinCompletedReply(completedGenerationReplyId)
                 val status = sereinSuccessfulRequestStatus(completedGenerationReplyId, completedReply)
-                if (status == "completed") {
+                if (completedReply != null) {
                     sereinHookRepository.acknowledge(
                         hookConfig,
                         conversationId.toString(),
@@ -647,11 +722,15 @@ internal class ChatMessageCompletionRunner(
                         hookTransformer?.deliveredIds.orEmpty(),
                     )
                 }
-                val valid = completedReply.isSereinCompletedReply()
+                val valid = completedReply?.isSereinCompletedReply() == true
                 // Completion is an observed model event; ACK/upload eligibility remains stricter.
+                val memoryDelivered = if (status == "completed" && valid) hookTransformer?.deliveredIds.orEmpty() else emptyList()
+                val companionDelivered = if (status == "completed" && valid) hookTransformer?.deliveredCompanionIds.orEmpty() else emptyList()
                 reportHook(
                     status,
-                    if (status == "completed" && valid) hookTransformer?.deliveredIds.orEmpty() else emptyList(),
+                    memoryDelivered,
+                    companionDelivered,
+                    completedReply,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -659,6 +738,7 @@ internal class ChatMessageCompletionRunner(
                 Log.w(COMPLETION_TAG, "Could not record Serein recall delivery")
             }
         }
+        val completedReply = finalConversation.currentMessages.lastOrNull()
         if (activityUserId != null &&
             completedReply?.role == MessageRole.ASSISTANT &&
             completedReply.finishedAt != null &&

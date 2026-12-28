@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,7 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.theme.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Switch
@@ -343,7 +343,10 @@ private fun ModelAudioInputSetting(
 
 @Composable
 internal fun AddModelButton(
-    models: List<Model>,
+    library: ModelLibraryState,
+    showLibrary: Boolean,
+    onShowLibrary: (Boolean) -> Unit,
+    onRetry: () -> Unit,
     selectedModels: List<Model>,
     expanded: Boolean,
     onAddModel: (Model) -> Unit,
@@ -359,7 +362,10 @@ internal fun AddModelButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ModelPicker(
-            models = models,
+            library = library,
+            showModal = showLibrary,
+            onShowModal = onShowLibrary,
+            onRetry = onRetry,
             useProviderMetadata = parentProvider is ProviderSetting.Codex,
             selectedModels = selectedModels,
             onModelSelected = { model ->
@@ -432,7 +438,7 @@ internal fun AddModelButton(
                 AnimatedVisibility(expanded) {
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        stringResource(R.string.setting_provider_page_add_new_model),
+                        "手动添加",
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }

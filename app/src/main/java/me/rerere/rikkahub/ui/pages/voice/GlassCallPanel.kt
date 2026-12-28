@@ -19,13 +19,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,28 +33,25 @@ import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import me.rerere.rikkahub.ui.components.ui.optionalHazeEffect
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.CallIncoming01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Mic01
 import me.rerere.hugeicons.stroke.MicOff01
 import me.rerere.hugeicons.stroke.VolumeHigh
-import androidx.compose.ui.res.vectorResource
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.message.ReferenceGlass
 import me.rerere.rikkahub.ui.components.message.interactionColors
-import me.rerere.rikkahub.ui.components.message.themeMascot
 import me.rerere.rikkahub.ui.components.message.interactionIconColorFilter
+import me.rerere.rikkahub.ui.components.message.themeMascot
 
-/** Original 315 x 530 glass phone card; controls retain the app's actual call capabilities. */
 @Composable
 internal fun GlassCallPanel(
     theme: String, name: String, status: String, duration: String, subtitle: String,
     incoming: Boolean = false, muted: Boolean = false, canControl: Boolean = true,
     speakerOn: Boolean = false, speaking: Boolean = false,
     error: String? = null,
-    /** 一次性提示（会淡出）。识别出错等"已自动恢复"的消息；与持久 [error] 分开。 */
     notice: String? = null, noticeSeq: Long = 0,
     waveform: List<Float> = emptyList(), onCollapse: (() -> Unit)? = null,
     onPrimary: () -> Unit, onSpeaker: () -> Unit = {}, onEnd: () -> Unit,
@@ -67,9 +64,9 @@ internal fun GlassCallPanel(
         ReferenceGlass(theme, Modifier.widthIn(max = 315.dp).fillMaxWidth().heightIn(min = 530.dp), radius = 38.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (onCollapse != null) TextButton(onClick = onCollapse, modifier = Modifier.size(36.dp), contentPadding = PaddingValues(0.dp)) { Text("↙", color = colors.ink) }
+                    if (onCollapse != null) TextButton(onClick = onCollapse, modifier = Modifier.size(36.dp), contentPadding = PaddingValues(0.dp)) { Text("\u2199", color = colors.ink) }
                     else Spacer(Modifier.size(20.dp))
-                    Text(if (incoming) "语音来电" else "语音通话", Modifier.background(Color.White.copy(alpha = .65f), CircleShape)
+                    Text(if (incoming) "\u8BED\u97F3\u6765\u7535" else "\u8BED\u97F3\u901A\u8BDD", Modifier.background(Color.White.copy(alpha = .65f), CircleShape)
                         .border(1.dp, Color.White, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.size(if (onCollapse != null) 36.dp else 20.dp))
                 }
@@ -86,7 +83,7 @@ internal fun GlassCallPanel(
                         Image(painterResource(themeMascot(theme)), null, Modifier.size(54.dp), colorFilter = interactionIconColorFilter(themeMascot(theme), colors.accent))
                     }
                 }
-                Text(name.ifBlank { "AI 助手" }, Modifier.padding(top = 8.dp), fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                Text(name.ifBlank { "AI \u52A9\u624B" }, Modifier.padding(top = 8.dp), fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
                 Text(status, Modifier.padding(top = 6.dp), color = colors.ink.copy(alpha = .7f), fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
                 if (!incoming) Text(duration, Modifier.padding(top = 10.dp).background(Color.White.copy(alpha = .55f), CircleShape)
                     .border(1.dp, Color.White, CircleShape).padding(horizontal = 18.dp, vertical = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -107,13 +104,13 @@ internal fun GlassCallPanel(
                     .border(1.dp, Color.White.copy(alpha = .8f), RoundedCornerShape(28.dp)).padding(vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly) {
                     if (incoming) {
-                        GlassCallButton(theme, HugeIcons.Cancel01, "拒接", Color(0xFFFFA6BE), canControl, onEnd)
-                        GlassCallButton(theme, HugeIcons.CallIncoming01, "接听", Color(0xFF8EE0C3), canControl, onPrimary)
+                        GlassCallButton(theme, HugeIcons.Cancel01, "\u62D2\u63A5", Color(0xFFFFA6BE), canControl, onEnd)
+                        GlassCallButton(theme, HugeIcons.CallIncoming01, "\u63A5\u542C", Color(0xFF8EE0C3), canControl, onPrimary)
                     } else {
-                        GlassCallButton(theme, if (muted) HugeIcons.MicOff01 else HugeIcons.Mic01, if (muted) "取消静音" else "静音", colors.accent.copy(alpha = .28f), canControl, onPrimary)
+                        GlassCallButton(theme, if (muted) HugeIcons.MicOff01 else HugeIcons.Mic01, if (muted) "\u53D6\u6D88\u9759\u97F3" else "\u9759\u97F3", colors.accent.copy(alpha = .28f), canControl, onPrimary)
                         GlassCallButton(theme, if (speakerOn) HugeIcons.VolumeHigh else ImageVector.vectorResource(R.drawable.interaction_phone),
-                            if (speakerOn) "扬声器" else "听筒", colors.accent.copy(alpha = .48f), true, onSpeaker)
-                        GlassCallButton(theme, HugeIcons.Cancel01, "挂断", Color(0xFFFFA6BE), true, onEnd)
+                            if (speakerOn) "\u626C\u58F0\u5668" else "\u542C\u7B52", colors.accent.copy(alpha = .48f), true, onSpeaker)
+                        GlassCallButton(theme, HugeIcons.Cancel01, "\u6302\u65AD", Color(0xFFFFA6BE), true, onEnd)
                     }
                 }
             }
@@ -121,12 +118,6 @@ internal fun GlassCallPanel(
     }
 }
 
-/**
- * 一条会淡入/驻留/淡出的一次性提示。
- *
- * 计时器以 (text, seq) 为键：同一句提示再发一次也要重新淡入。淡出期间保持最后一次文本，
- * 不闪成空。供视频通话面板与语音通话面板复用，时间参数两处一致。
- */
 @Composable
 internal fun TransientCallNotice(text: String?, seq: Long) {
     var visible by remember { mutableStateOf(false) }
@@ -139,7 +130,6 @@ internal fun TransientCallNotice(text: String?, seq: Long) {
             visible = true
             kotlinx.coroutines.delay(2500)
             visible = false
-            // 等 fadeOut 走完再清掉文本，避免退出动画期间文字先消失。
             kotlinx.coroutines.delay(650)
             if (!visible) shown = null
         }
@@ -151,13 +141,9 @@ internal fun TransientCallNotice(text: String?, seq: Long) {
     ) {
         Text(
             shown.orEmpty(),
-            Modifier
-                .padding(top = 8.dp)
-                .background(Color.White.copy(alpha = .7f), RoundedCornerShape(12.dp))
+            Modifier.padding(top = 8.dp).background(Color.White.copy(alpha = .7f), RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp, vertical = 5.dp),
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = LocalContentColor.current.copy(alpha = .85f),
+            fontSize = 12.sp, lineHeight = 16.sp, color = LocalContentColor.current.copy(alpha = .85f),
             textAlign = TextAlign.Center,
         )
     }
@@ -177,11 +163,11 @@ private fun GlassCallButton(theme: String, icon: ImageVector, label: String, tin
     }
 }
 
-
 @Composable
-internal fun FloatingCallPill(theme: String, name: String = "对方", incoming: Boolean = false,
+internal fun FloatingCallPill(theme: String, name: String = "\u5BF9\u65B9", incoming: Boolean = false,
     busy: Boolean = false, onAccept: () -> Unit = {}, onOpen: () -> Unit, onEnd: () -> Unit,
     glass: HazeState? = null,
+    inDeck: Boolean = false,
 ) {
     val start by me.rerere.rikkahub.service.VoiceCallService.startedAtMillis.collectAsState()
     val callState by me.rerere.rikkahub.service.VoiceCallService.activeUiState.collectAsState()
@@ -194,14 +180,24 @@ internal fun FloatingCallPill(theme: String, name: String = "对方", incoming: 
         }
     }
     val colors = interactionColors(theme)
-    val backdropBlur = if (glass == null) Modifier else Modifier.hazeEffect(
+    val backdropBlur = Modifier.optionalHazeEffect(
         state = glass,
-        style = HazeStyle(backgroundColor = Color.Transparent, tint = HazeTint(Color.Transparent),
-            fallbackTint = HazeTint(Color.Transparent), blurRadius = 5.dp, noiseFactor = 0f),
+        style = HazeStyle(
+            backgroundColor = Color.Transparent,
+            tint = HazeTint(Color.Transparent),
+            fallbackTint = HazeTint(Color.Transparent),
+            blurRadius = 5.dp,
+            noiseFactor = 0f,
+        ),
     )
     val context = androidx.compose.ui.platform.LocalContext.current
-    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-        ReferenceGlass(theme, Modifier.widthIn(max = 380.dp).fillMaxWidth().testTag("floating-call-pill"),
+    val outerModifier = if (inDeck) {
+        Modifier.widthIn(max = 380.dp).fillMaxWidth().height(48.dp)
+    } else {
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp)
+    }
+    Box(outerModifier, contentAlignment = Alignment.Center) {
+        ReferenceGlass(theme, Modifier.widthIn(max = 380.dp).fillMaxWidth().height(48.dp).testTag("floating-call-pill"),
             radius = 32.dp, onClick = onOpen, backdropBlur = backdropBlur) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -214,16 +210,16 @@ internal fun FloatingCallPill(theme: String, name: String = "对方", incoming: 
                         .border(1.dp, Color.White, CircleShape))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (incoming) name.ifBlank { "对方" } + " · 等待接通" else "${name.ifBlank { "对方" }} · ${when (callState.status) {
-                        VoiceCallStatus.Listening -> if (videoCall) "视频通话中" else "正在聆听"
-                        VoiceCallStatus.Processing -> "正在思考"
-                        VoiceCallStatus.Speaking -> "正在说话"
-                        VoiceCallStatus.Error -> "通话异常"
-                        else -> "通话中"
+                    Text(if (incoming) name.ifBlank { "\u5BF9\u65B9" } + " \u00B7 \u7B49\u5F85\u63A5\u901A" else "${name.ifBlank { "\u5BF9\u65B9" }} \u00B7 ${when (callState.status) {
+                        me.rerere.rikkahub.ui.pages.voice.VoiceCallStatus.Listening -> if (videoCall) "\u89C6\u9891\u901A\u8BDD\u4E2D" else "\u6B63\u5728\u8046\u542C"
+                        me.rerere.rikkahub.ui.pages.voice.VoiceCallStatus.Processing -> "\u6B63\u5728\u601D\u8003"
+                        me.rerere.rikkahub.ui.pages.voice.VoiceCallStatus.Speaking -> "\u6B63\u5728\u8BF4\u8BDD"
+                        me.rerere.rikkahub.ui.pages.voice.VoiceCallStatus.Error -> "\u901A\u8BDD\u5F02\u5E38"
+                        else -> "\u901A\u8BDD\u4E2D"
                     }}  %02d:%02d".format(seconds / 60, seconds % 60),
                         fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = colors.ink, maxLines = 1)
-                    Text(if (incoming) "点击查看来电" else if (videoCall) "点击返回视频通话"
-                        else if (callState.isMuted) "麦克风已静音" else "点击返回通话", fontSize = 9.sp,
+                    Text(if (incoming) "\u70B9\u51FB\u67E5\u770B\u6765\u7535" else if (videoCall) "\u70B9\u51FB\u8FD4\u56DE\u89C6\u9891\u901A\u8BDD"
+                        else if (callState.isMuted) "\u9EA6\u514B\u98CE\u5DF2\u9759\u97F3" else "\u70B9\u51FB\u8FD4\u56DE\u901A\u8BDD", fontSize = 9.sp,
                         lineHeight = 12.sp, color = colors.ink.copy(alpha = .72f), maxLines = 1)
                 }
                 if (!incoming) Row(Modifier.width(30.dp).height(22.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,20 +228,16 @@ internal fun FloatingCallPill(theme: String, name: String = "对方", incoming: 
                         Box(Modifier.width(3.dp).height((4 + amplitude * 14).dp).background(colors.ink.copy(alpha = .7f), CircleShape))
                     }
                 }
-                // 视频通话里麦克风是"录一段"的开关，由视频页自己持有，这里不再渲染静音钮。
-                if (!incoming && !videoCall) IconButton(onClick = { me.rerere.rikkahub.service.VoiceCallService.toggleMute(context) },
-                    modifier = Modifier.size(30.dp)) {
-                    Icon(if (callState.isMuted) HugeIcons.MicOff01 else HugeIcons.Mic01, if (callState.isMuted) "取消静音" else "静音",
-                        tint = colors.ink, modifier = Modifier.size(17.dp))
+                if (!incoming && !videoCall) IconButton(onClick = { me.rerere.rikkahub.service.VoiceCallService.toggleMute(context) }, modifier = Modifier.size(30.dp)) {
+                    Icon(if (callState.isMuted) HugeIcons.MicOff01 else HugeIcons.Mic01, if (callState.isMuted) "\u53D6\u6D88\u9759\u97F3" else "\u9759\u97F3", tint = colors.ink, modifier = Modifier.size(17.dp))
                 }
                 if (incoming) IconButton(onClick = onAccept, enabled = !busy, modifier = Modifier.size(30.dp)) {
-                    Box(Modifier.size(30.dp).background(Color(0xFF8EE0C3).copy(alpha = .7f), CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Icon(HugeIcons.CallIncoming01, "接听", tint = colors.ink, modifier = Modifier.size(17.dp))
+                    Box(Modifier.size(30.dp).background(Color(0xFF8EE0C3).copy(alpha = .7f), CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(HugeIcons.CallIncoming01, "\u63A5\u542C", tint = colors.ink, modifier = Modifier.size(17.dp))
                     }
                 }
                 IconButton(onClick = onEnd, enabled = !busy, modifier = Modifier.size(30.dp)) {
-                    Icon(HugeIcons.Cancel01, "挂断", tint = colors.ink, modifier = Modifier.size(17.dp))
+                    Icon(HugeIcons.Cancel01, "\u6302\u65AD", tint = colors.ink, modifier = Modifier.size(17.dp))
                 }
             }
         }

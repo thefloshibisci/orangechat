@@ -30,7 +30,7 @@ fun listenTools(context: ToolInvocationContext): List<Tool> {
         name = "music_tool",
         description = "共度一起听。action 可用 now_playing、search(query)、lyrics(song_id，可省略为当前歌曲；offset为起始行，按next_offset继续)、queue、" +
             "share(song_id,message,lines)、play_now、play_next、queue_add。歌曲ID须来自本轮搜索或当前队列。" +
-            "message为点歌留言，分享的lines只是最多8句选词，空列表不代表原曲无歌词。仅当前聊天显式授权时可用。" +
+            "message为点歌留言/赠语，分享的lines为想递给对方的歌词行（不限句数），空列表不代表原曲无歌词。仅当前助手已授权时可用。" +
             "play_now在已播放时切歌，停止时准备歌曲等待用户点播放。声音仅在用户设备播放，你获得的是歌词和进度。",
         parameters = { InputSchema.Obj(buildJsonObject {
             put("action", buildJsonObject {
@@ -44,7 +44,7 @@ fun listenTools(context: ToolInvocationContext): List<Tool> {
             }
             put("offset", buildJsonObject { put("type", "integer"); put("minimum", 0) })
             put("lines", buildJsonObject {
-                put("type", "array"); put("maxItems", 8)
+                put("type", "array")
                 put("items", buildJsonObject { put("type", "string") })
             })
         }, required = listOf("action")) },
@@ -69,10 +69,12 @@ fun listenTools(context: ToolInvocationContext): List<Tool> {
                         buildJsonObject { put("songs", buildJsonArray { songs.forEach { add(songJson(it)) } }) }.toString()
                     }
                     "queue" -> buildJsonObject {
-                        check(repository.state.value.conversationId == conversationId) { "当前聊天还没有播放队列" }
-                        put("currentIndex", repository.state.value.currentIndex)
+                        val liveState = repository.state.value
+                        val matches = liveState.conversationId == conversationId || liveState.ownerAssistantId == assistantId
+                        check(matches && liveState.queue.isNotEmpty()) { "当前还没有播放队列" }
+                        put("currentIndex", liveState.currentIndex)
                         put("songs", buildJsonArray {
-                            repository.state.value.queue.take(100).forEach { item ->
+                            liveState.queue.take(100).forEach { item ->
                                 add(buildJsonObject {
                                     put("song", songJson(item.song)); put("origin", item.origin); put("message", item.message)
                                 })
@@ -80,8 +82,11 @@ fun listenTools(context: ToolInvocationContext): List<Tool> {
                         })
                     }.toString()
                     "lyrics" -> {
+                        val liveState = repository.state.value
                         val id = string("song_id").ifBlank {
-                            repository.state.value.takeIf { it.conversationId == conversationId }?.current?.song?.id.orEmpty()
+                            liveState.takeIf {
+                                it.conversationId == conversationId || it.ownerAssistantId == assistantId
+                            }?.current?.song?.id.orEmpty()
                         }
                         require(id.matches(Regex("[0-9]{1,32}"))) { "需要有效的song_id" }
                         val offset = input["offset"]?.let { it.jsonPrimitive.intOrNull ?: error("offset 须为非负整数") } ?: 0
@@ -92,11 +97,12 @@ fun listenTools(context: ToolInvocationContext): List<Tool> {
                     }
                     "share", "play_now", "play_next", "queue_add" -> {
                         val id = string("song_id")
-                        val song = catalog[id] ?: repository.state.value.takeIf { it.conversationId == conversationId }
-                            ?.queue?.firstOrNull { it.song.id == id }?.song
+                        val song = catalog[id] ?: repository.state.value.takeIf {
+                            it.conversationId == conversationId || it.ownerAssistantId == assistantId
+                        }?.queue?.firstOrNull { it.song.id == id }?.song
                             ?: error("请先搜索歌曲并使用真实返回的ID")
                         val message = string("message").take(1000)
-                        val selected = (input["lines"] as? JsonArray).orEmpty().take(8).map { it.jsonPrimitive.content.take(300) }
+                        val selected = (input["lines"] as? JsonArray).orEmpty().take(200).map { it.jsonPrimitive.content.take(300) }
                         if (selected.isNotEmpty()) {
                             val actualLyrics = repository.lyrics(song.id).flatMap { listOf(it.text, it.translation) }.toSet()
                             require(selected.all { it.isNotBlank() && it in actualLyrics }) { "分享的歌词须来自该歌曲的真实歌词" }

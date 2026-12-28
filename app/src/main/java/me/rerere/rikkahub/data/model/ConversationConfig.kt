@@ -16,9 +16,10 @@ import kotlin.uuid.Uuid
 @Serializable
 /**
  * Per-conversation request overrides.
- * Local tools are intentionally not stored here: they always follow the assistant settings,
- * so toggling a local tool takes effect in existing conversations immediately (same as upstream).
- * Old rows that still contain a `localTools` key are read fine because JsonInstant ignores unknown keys.
+ * Assistant capability switches — `localTools`, MCP server selection, skills, mode injections,
+ * lorebooks and workspace — follow the live assistant settings and are intentionally not stored
+ * here, so toggling them takes effect in existing conversations immediately (same as upstream).
+ * Old rows that still contain these keys are read fine because JsonInstant ignores unknown keys.
  */
 data class ConversationConfig(
     val enableWebSearch: Boolean = false,
@@ -35,11 +36,8 @@ data class ConversationConfig(
     val streamOutput: Boolean = true,
     val customHeaders: List<CustomHeader> = emptyList(),
     val customBodies: List<CustomBody> = emptyList(),
-    val mcpServers: Set<Uuid> = emptySet(),
-    val enabledSkills: Set<String> = emptySet(),
+    /** Legacy field kept only for JSON compatibility; workspace permissions always follow live assistant settings. */
     val workspaceId: Uuid? = null,
-    val modeInjectionIds: Set<Uuid> = emptySet(),
-    val lorebookIds: Set<Uuid> = emptySet(),
 ) {
     fun withAssistant(value: Assistant): ConversationConfig = copy(
         chatModelId = value.chatModelId,
@@ -53,11 +51,6 @@ data class ConversationConfig(
         streamOutput = value.streamOutput,
         customHeaders = value.customHeaders,
         customBodies = value.customBodies,
-        mcpServers = value.mcpServers,
-        enabledSkills = value.enabledSkills,
-        workspaceId = value.workspaceId,
-        modeInjectionIds = value.modeInjectionIds,
-        lorebookIds = value.lorebookIds,
     )
 
     /** Merge only edited controls so stale UI snapshots cannot revert a different control. */
@@ -73,11 +66,6 @@ data class ConversationConfig(
         streamOutput = if (previous.streamOutput != desired.streamOutput) desired.streamOutput else streamOutput,
         customHeaders = if (previous.customHeaders != desired.customHeaders) desired.customHeaders else customHeaders,
         customBodies = if (previous.customBodies != desired.customBodies) desired.customBodies else customBodies,
-        mcpServers = if (previous.mcpServers != desired.mcpServers) desired.mcpServers else mcpServers,
-        enabledSkills = if (previous.enabledSkills != desired.enabledSkills) desired.enabledSkills else enabledSkills,
-        workspaceId = if (previous.workspaceId != desired.workspaceId) desired.workspaceId else workspaceId,
-        modeInjectionIds = if (previous.modeInjectionIds != desired.modeInjectionIds) desired.modeInjectionIds else modeInjectionIds,
-        lorebookIds = if (previous.lorebookIds != desired.lorebookIds) desired.lorebookIds else lorebookIds,
     )
 }
 
@@ -94,11 +82,6 @@ fun Assistant.withConversation(config: ConversationConfig?): Assistant = config?
         streamOutput = it.streamOutput,
         customHeaders = it.customHeaders,
         customBodies = it.customBodies,
-        mcpServers = it.mcpServers,
-        enabledSkills = it.enabledSkills,
-        // Workspace permissions always follow live assistant settings, not this request snapshot.
-        modeInjectionIds = it.modeInjectionIds,
-        lorebookIds = it.lorebookIds,
     )
 } ?: this
 

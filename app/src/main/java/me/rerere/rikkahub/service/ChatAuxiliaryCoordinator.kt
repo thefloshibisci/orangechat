@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -110,7 +110,9 @@ internal class ChatAuxiliaryCoordinator(
                     ),
                     params = TextGenerationParams(
                         model = model,
-                        reasoningLevel = ReasoningLevel.OFF,
+                        reasoningLevel = ReasoningLevel.AUTO,
+                        customHeaders = model.customHeaders,
+                        customBody = model.customBodies,
                     ),
                 )
 
@@ -162,7 +164,9 @@ internal class ChatAuxiliaryCoordinator(
                     ),
                     params = TextGenerationParams(
                         model = model,
-                        reasoningLevel = ReasoningLevel.OFF,
+                        reasoningLevel = ReasoningLevel.AUTO,
+                        customHeaders = model.customHeaders,
+                        customBody = model.customBodies,
                     ),
                 )
                 val suggestions = result.choices[0].message?.toText()?.split("\n")
@@ -386,7 +390,7 @@ internal class ChatAuxiliaryCoordinator(
                         temperature = assistant.temperature ?: 0.8f,
                         topP = assistant.topP,
                         maxTokens = assistant.maxTokens,
-                        reasoningLevel = ReasoningLevel.OFF,
+                        reasoningLevel = ReasoningLevel.AUTO,
                         customHeaders = buildList {
                             addAll(assistant.customHeaders)
                             addAll(model.customHeaders)

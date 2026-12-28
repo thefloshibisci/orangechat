@@ -61,8 +61,24 @@ fun normalizeCustomChatReactionPresets(values: List<String>): List<String> =
         .take(MAX_CUSTOM_CHAT_REACTION_PRESETS)
         .toList()
 
-fun effectiveChatReactionPresets(customPresets: List<String>): List<String> =
-    (CHAT_REACTION_KAOMOJI + normalizeCustomChatReactionPresets(customPresets)).distinct()
+fun normalizeReactionUsageCounts(counts: Map<String, Int>): Map<String, Int> =
+    counts.entries
+        .asSequence()
+        .filter { (key, value) -> key.isNotBlank() && key.length <= MAX_CHAT_REACTION_PRESET_LENGTH && value > 0 }
+        .sortedByDescending { it.value }
+        .take(MAX_CUSTOM_CHAT_REACTION_PRESETS + CHAT_REACTION_KAOMOJI.size + 24)
+        .associate { it.key to it.value }
+
+fun effectiveChatReactionPresets(
+    customPresets: List<String>,
+    usageCounts: Map<String, Int> = emptyMap(),
+): List<String> {
+    val base = (CHAT_REACTION_KAOMOJI + normalizeCustomChatReactionPresets(customPresets)).distinct()
+    if (usageCounts.isEmpty()) return base
+    return base.withIndex()
+        .sortedWith(compareByDescending<IndexedValue<String>> { usageCounts[it.value] ?: 0 }.thenBy { it.index })
+        .map { it.value }
+}
 
 internal fun isSupportedChatReaction(
     reaction: String,

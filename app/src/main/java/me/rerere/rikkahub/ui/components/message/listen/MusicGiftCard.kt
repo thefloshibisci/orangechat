@@ -66,7 +66,6 @@ internal fun MusicGiftCard(
     enabled: Boolean,
     busy: Boolean,
 ) {
-    var allLyrics by remember(lines, expanded) { mutableStateOf(false) }
     val shape = RoundedCornerShape(22.dp)
     val ink = if (dark) Color(0xFFF7F3F2) else Color(0xFF312B32)
     val muted = if (dark) Color(0xFFD5CED2) else Color(0xFF6F626C)
@@ -74,6 +73,7 @@ internal fun MusicGiftCard(
         else lerp(palette.accent, Color(0xFF352633), .45f)
     val base = if (dark) Color(0xEE302F38) else Color(0xF5FFF9F6)
     val paper = if (dark) Color.White.copy(alpha = .055f) else palette.recordTint.copy(alpha = .10f)
+    val dividerColor = if (dark) Color.White.copy(alpha = .10f) else palette.accent.copy(alpha = .16f)
 
     Column(
         modifier.widthIn(max = 340.dp).fillMaxWidth().clip(shape).background(base)
@@ -111,62 +111,82 @@ internal fun MusicGiftCard(
             }
         }
         if (lines.isNotEmpty()) {
-            // One piece of tinted paper, with stable margins whether it is folded or open.
+            // One piece of tinted paper: folded shows note (or first lyric line if no note);
+            // a single tap expands ALL shared lyrics in full with no nested scroll trap.
             Box(Modifier.fillMaxWidth().background(paper)) {
                 if (!expanded) {
+                    val hasMessage = message.isNotBlank()
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("card-expand")
-                        .clickable(role = Role.Button, onClickLabel = "展开所选歌词", onClick = onToggle)
-                        .padding(start = 16.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+                        .clickable(role = Role.Button, onClickLabel = "展开分享歌词", onClick = onToggle)
+                        .padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         LyricQuote(accent)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(lines.first(), color = ink, fontFamily = FontFamily.Serif, fontSize = 13.sp,
-                                lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (message.isNotBlank()) Text(message, color = muted, fontSize = 12.sp,
-                                lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (hasMessage) message else lines.first(),
+                            modifier = Modifier.weight(1f),
+                            color = ink,
+                            fontFamily = if (hasMessage) FontFamily.Default else FontFamily.Serif,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.width(8.dp))
                         LyricFoldMark(lines.size, false, accent)
                     }
                 } else {
-                    Column(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp),
-                            verticalAlignment = Alignment.Top) {
-                            Box(Modifier.padding(top = 12.dp)) { LyricQuote(accent) }
-                            val lyricScroll = rememberScrollState()
-                            val visible = if (allLyrics) lines else lines.take(3)
-                            Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 11.dp)
-                                .heightIn(max = 152.dp).verticalScroll(lyricScroll),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                visible.forEachIndexed { index, line ->
-                                    Text(line, color = if (index == 0) ink else muted,
-                                        fontFamily = FontFamily.Serif, fontSize = 13.sp,
-                                        lineHeight = 19.sp)
-                                }
-                                if (message.isNotBlank()) Text(message, Modifier.padding(top = 6.dp),
-                                    color = muted, fontSize = 12.sp, lineHeight = 18.sp)
-                            }
-                            Box(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("card-expand")
-                                .clickable(role = Role.Button, onClickLabel = "收起歌词", onClick = onToggle)
-                                .padding(end = 4.dp), contentAlignment = Alignment.CenterEnd) {
+                    Column(
+                        Modifier.fillMaxWidth().testTag("card-expand")
+                            .clickable(role = Role.Button, onClickLabel = "收起歌词", onClick = onToggle)
+                            .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (message.isNotBlank()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                Text(
+                                    text = message,
+                                    modifier = Modifier.weight(1f),
+                                    color = muted,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 LyricFoldMark(lines.size, true, accent)
                             }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
                         }
-                        if (lines.size > 3 && !allLyrics) {
-                            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("all-lyrics")
-                                .clickable(role = Role.Button) { allLyrics = true }.padding(start = 16.dp + quoteColumnWidth),
-                                contentAlignment = Alignment.CenterStart) {
-                                Text("查看全部 ${lines.size} 句", color = accent, fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                            Box(Modifier.padding(top = 2.dp)) { LyricQuote(accent) }
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                lines.forEachIndexed { index, line ->
+                                    Text(
+                                        text = line,
+                                        color = if (index == 0) ink else ink.copy(alpha = .82f),
+                                        fontFamily = FontFamily.Serif,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 20.sp,
+                                    )
+                                }
+                            }
+                            if (message.isBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                LyricFoldMark(lines.size, true, accent)
                             }
                         }
                     }
                 }
             }
         } else if (message.isNotBlank()) {
-            Text(message, Modifier.fillMaxWidth().background(paper).padding(horizontal = 16.dp, vertical = 10.dp)
-                .heightIn(max = 152.dp).verticalScroll(rememberScrollState()),
-                color = ink, fontSize = 13.sp, lineHeight = 19.sp)
+            Text(
+                text = message,
+                modifier = Modifier.fillMaxWidth().background(paper).padding(horizontal = 16.dp, vertical = 10.dp),
+                color = ink,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
         }
     }
 }

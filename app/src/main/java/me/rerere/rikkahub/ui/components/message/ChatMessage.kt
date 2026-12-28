@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -29,7 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.theme.ModalBottomSheet
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +82,7 @@ fun ChatMessage(
     onRegenerate: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
+    onDeleteToolCalls: (() -> Unit)? = null,
     onDelete: () -> Unit,
     onUpdate: (MessageNode) -> Unit,
     isFavorite: Boolean = false,
@@ -205,12 +206,14 @@ fun ChatMessage(
     val quoteSelection = onQuote?.let { callback ->
         { text: String -> callback(quotedBubbleSelection(quoteAuthor, text)) }
     }
+    // OrangeChatTheme v2：用户没显式选字体时，用主题主字体；显式 SERIF/MONOSPACE/CUSTOM 仍优先。
+    val orangeMainFont = me.rerere.rikkahub.ui.theme.LocalOrangeThemeSpec.current?.typography?.mainFamily
     val textStyle = LocalTextStyle.current.copy(
         fontSize = LocalTextStyle.current.fontSize * settings.fontSizeRatio,
         color = settings.chatTextColor?.let { it.toComposeColor() } ?: Color.Unspecified,
         lineHeight = LocalTextStyle.current.lineHeight * settings.fontSizeRatio,
         fontFamily = when (settings.chatFontFamily) {
-            ChatFontFamily.DEFAULT -> FontFamily.Default
+            ChatFontFamily.DEFAULT -> orangeMainFont ?: FontFamily.Default
             ChatFontFamily.SERIF -> FontFamily.Serif
             ChatFontFamily.MONOSPACE -> FontFamily.Monospace
             ChatFontFamily.CUSTOM -> {
@@ -218,7 +221,7 @@ fun ChatMessage(
                 if (fontPath.isNotBlank() && java.io.File(fontPath).exists()) {
                     FontFamily(Font(java.io.File(fontPath)))
                 } else {
-                    FontFamily.Default
+                    orangeMainFont ?: FontFamily.Default
                 }
             }
         }
@@ -226,6 +229,8 @@ fun ChatMessage(
     var showActionsSheet by remember { mutableStateOf(false) }
     var showProcessSheet by remember(message.id) { mutableStateOf(false) }
     var showReactionPicker by remember(message.id) { mutableStateOf(false) }
+    var reactionTargetSegment by remember(message.id) { mutableStateOf<String?>(null) }
+    var longPressedSegment by remember(message.id) { mutableStateOf<String?>(null) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     val navController = LocalNavController.current
     val context = LocalContext.current
@@ -268,6 +273,7 @@ fun ChatMessage(
                 (it is UIMessagePart.Text && it.text.isNotBlank())
                     || it is UIMessagePart.Image || it is UIMessagePart.Audio
                     || it is UIMessagePart.VoiceMessage || it is UIMessagePart.Video || it is UIMessagePart.Document
+                    || (it is UIMessagePart.Tool && (it.singleDisplayedToolImage() != null || it.displayedChart() != null))
             }) {
                 ChatBubbleRow(
                     enabled = true,
@@ -312,9 +318,14 @@ fun ChatMessage(
                 reactionPresets = reactionPresets,
                 onReact = onReact,
                 bubbleAvatar = { ChatBubbleAvatar(message.role == MessageRole.USER, model, assistant, avatarGesture) },
-                onBubbleLongClick = quoteSelection?.let { quote -> { quote(message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }.ifBlank { "[附件消息]" }) } },
+                onBubbleLongClick = {
+                    val fallbackText = message.parts.filterIsInstance<UIMessagePart.Text>()
+                        .joinToString("\n") { it.text }.ifBlank { "[附件消息]" }
+                    longPressedSegment = fallbackText
+                },
                 onBubbleDoubleClick = { showActionsSheet = true },
                 onBubbleQuote = quoteSelection,
+                onBubbleSegmentLongClick = { segment -> longPressedSegment = segment },
                 timestamp = timestamp,
             )
  
@@ -371,6 +382,28 @@ fun ChatMessage(
             ProvideTextStyle(textStyle) { ChatMessageNerdLine(message = message) }
         }
     }
+    longPressedSegment?.let { segment ->
+        SegmentLongPressActionSheet(
+            segment = segment,
+            readOnly = readOnly,
+            reactionPresets = reactionPresets,
+            onCopy = null,
+            onQuote = quoteSelection,
+            onEdit = if (!readOnly) onEdit else null,
+            onQuickReact = onReact,
+            onOpenReactionPicker = onReact?.let {
+                { target ->
+                    reactionTargetSegment = target
+                    showReactionPicker = true
+                }
+            },
+            onShare = onShare,
+            onDeleteToolCalls = if (!readOnly) onDeleteToolCalls else null,
+            onMoreActions = { showActionsSheet = true },
+            onDismissRequest = { longPressedSegment = null },
+        )
+    }
+
     if (showActionsSheet) {
         ChatMessageActionsSheet(
             readOnly = readOnly,
@@ -378,6 +411,7 @@ fun ChatMessage(
             onEdit = onEdit,
             onDelete = onDelete,
             onShare = onShare,
+            onDeleteToolCalls = onDeleteToolCalls,
             onFork = onFork,
             model = model,
             onSelectAndCopy = {
@@ -385,7 +419,7 @@ fun ChatMessage(
             },
             isFavorite = isFavorite,
             onToggleFavorite = onToggleFavorite,
-            onReact = onReact?.let { { showReactionPicker = true } },
+            onReact = onReact?.let { { reactionTargetSegment = null; showReactionPicker = true } },
             onMessageActions = {
                 if (everyday) {
                     Column {
@@ -427,15 +461,21 @@ fun ChatMessage(
     }
 
     if (showReactionPicker && onReact != null) {
-        MessageReactionPicker(
-            segments = reactionSegments(message, (assistant ?: Assistant()).let {
+        val targetSegments = reactionTargetSegment?.takeIf { it.isNotBlank() }?.let { listOf(it) }
+            ?: reactionSegments(message, (assistant ?: Assistant()).let {
                 if (everyday) it.copy(splitBubbleByLine = true, splitUserBubbleByLine = true) else it
-            }),
+            })
+        MessageReactionPicker(
+            segments = targetSegments,
             presets = reactionPresets,
-            onDismiss = { showReactionPicker = false },
+            onDismiss = {
+                showReactionPicker = false
+                reactionTargetSegment = null
+            },
             onSelect = { emoji, quote ->
                 onReact(emoji, quote)
                 showReactionPicker = false
+                reactionTargetSegment = null
             },
         )
     }

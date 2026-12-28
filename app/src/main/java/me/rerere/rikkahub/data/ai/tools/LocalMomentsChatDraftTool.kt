@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -1072,7 +1072,7 @@ private class LocalMomentsChatDraftMediaImporter(
                 readTimeout = LocalMomentsChatDraftLimits.IMAGE_DOWNLOAD_TIMEOUT_MS
                 instanceFollowRedirects = false
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OrangeChat-MomentsDraft/1.0")
+                setRequestProperty("User-Agent", "WatermelonChat-MomentsDraft/1.0")
             }
             try {
                 val code = connection.responseCode

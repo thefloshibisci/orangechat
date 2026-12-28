@@ -78,4 +78,30 @@ class ScreenTextCollectionTest {
         assertEquals("empty", collectScreenTextWithFallback({ " " }, { error("must not read") }).status)
         assertEquals(4000, collectScreenTextWithFallback({ "x".repeat(5000) }, { error("must not read") }).text!!.length)
     }
+
+    @Test fun checkedEmptyOcrKeepsRepeatedMessagesAndLatestText() = runBlocking {
+        val result = collectScreenTextWithFallback(
+            recognize = { " " },
+            visibleText = { "旧".repeat(5000) + "\n收到\n收到\n最新" },
+            allowEmptyFallback = true,
+        )
+        assertEquals("fallback:OCR_EMPTY", result.status)
+        val body = requireNotNull(result.text)
+        assertTrue(body.length <= 4000)
+        assertTrue(body.contains("前文已截断"))
+        assertTrue(body.endsWith("收到\n收到\n最新"))
+    }
+
+    @Test fun protectedCaptureCannotUseEvenAnOptedInFallback() = runBlocking {
+        var attempted = false
+        val result = collectExtraInfoResult(100) {
+            collectScreenTextWithFallback(
+                recognize = { throw ExtraInfoUnavailable(ExtraInfoIssue.SCREEN_PROTECTED) },
+                visibleText = { attempted = true; "secret" },
+                allowEmptyFallback = true,
+            )
+        }
+        assertFalse(attempted)
+        assertEquals("unavailable:SCREEN_PROTECTED", result.status)
+    }
 }

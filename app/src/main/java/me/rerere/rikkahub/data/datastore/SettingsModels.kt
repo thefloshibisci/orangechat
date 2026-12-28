@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -12,6 +12,7 @@ import kotlinx.serialization.Transient
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.ImageAspectRatio
+import me.rerere.ai.ui.ImageGenerationQuality
 import me.rerere.asr.ASRProviderSetting
 import me.rerere.rikkahub.data.ai.mcp.McpServerConfig
 import me.rerere.rikkahub.data.ai.prompts.DEFAULT_COMPRESS_PROMPT
@@ -45,9 +46,17 @@ data class Settings(
     val disclaimerAcceptedAt: Int = 0,
     val dynamicColor: Boolean = true,
     val themeId: String = PresetThemes[0].id,
+    /**
+     * 当前生效的 WatermelonChat 原生主题包（v2）id；null 表示未使用 v2 主题包。
+     *
+     * 与旧 [themeId] / [customThemes] 并存、互不影响：非 null 时由 `OrangeThemeManager`
+     * 的解析结果接管整套 v2 外观；清空后自动回到旧主题（预设/自定义/v1 声明式主题包）。
+     */
+    val orangeThemeId: String? = null,
     val customThemes: List<CustomTheme> = emptyList(),
     val developerMode: Boolean = false,
     val customReactionPresets: List<String> = emptyList(),
+    val reactionUsageCounts: Map<String, Int> = emptyMap(),
     val displaySetting: DisplaySetting = DisplaySetting(),
     val enableWebSearch: Boolean = false,
     val favoriteModels: List<Uuid> = emptyList(),
@@ -55,6 +64,8 @@ data class Settings(
     val titleModelId: Uuid = Uuid.random(),
     val imageGenerationModelId: Uuid = DEFAULT_IMAGE_GENERATION_MODEL_ID,
     val imageGenerationAspectRatio: ImageAspectRatio = ImageAspectRatio.SQUARE,
+    val imageGenerationQuality: ImageGenerationQuality = ImageGenerationQuality.AUTO,
+    val imageGenerationPersonaRefs: List<ImagePersonaReference> = emptyList(),
     val titlePrompt: String = DEFAULT_TITLE_PROMPT,
     val translateModeId: Uuid = Uuid.random(),
     val translatePrompt: String = DEFAULT_TRANSLATION_PROMPT,
@@ -92,7 +103,6 @@ data class Settings(
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val autoBackupConfig: AutoBackupConfig = AutoBackupConfig(),
     val launchCount: Int = 0,
-    val sponsorAlertDismissedAt: Int = 0,
     val systemToolsSetting: SystemToolsSetting = SystemToolsSetting(),
     val proactiveMessageSetting: ProactiveMessageSetting = ProactiveMessageSetting(),
     val keepAliveEnabled: Boolean = false,
@@ -106,6 +116,20 @@ data class Settings(
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储
         fun dummy() = Settings(init = true)
+    }
+}
+
+@Serializable
+data class ImagePersonaReference(
+    val roleKey: String,
+    val imagePaths: List<String> = emptyList(),
+    val appearanceNote: String = "",
+) {
+    companion object {
+        const val USER_ROLE_KEY = "user"
+        const val MAX_IMAGES_PER_ROLE = 3
+
+        fun assistantRoleKey(assistantId: Uuid): String = "assistant:$assistantId"
     }
 }
 
@@ -229,11 +253,13 @@ data class DisplaySetting(
     val chatBackgroundColor: Long? = null,
     val primaryColor: Long? = null,
     val inputFieldColor: Long? = null,
-    // 气泡背景图 & 圆角
+    // 气泡背景图 & 圆角 & 自定义装扮（九宫格图片 / CSS代码）
     val userBubbleImagePath: String = "",
     val assistantBubbleImagePath: String = "",
     val userBubbleFrame: BubbleFrameSetting = BubbleFrameSetting(),
     val assistantBubbleFrame: BubbleFrameSetting = BubbleFrameSetting(),
+    val userBubbleDecoration: BubbleDecorationSetting = BubbleDecorationSetting(),
+    val assistantBubbleDecoration: BubbleDecorationSetting = BubbleDecorationSetting(),
     val bubbleCornerRadius: Float = 16f,
     val bubbleImageOverlayEnabled: Boolean = false, // 关=纯图片, 开=图片+主题色遮罩
 )

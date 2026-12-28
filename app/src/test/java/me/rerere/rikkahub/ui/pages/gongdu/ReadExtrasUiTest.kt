@@ -75,6 +75,23 @@ class ReadExtrasUiTest {
         snapshot("read-extras-night-export")
     }
 
+    @Test fun journalActionsRemainReachableAfterTypingOnCompactScreen() {
+        val draft = mutableStateOf("")
+        val calls = mutableListOf<String>()
+        compose.setContent { MaterialTheme { ReadTheme(ReadSettings()) { Surface {
+            ReadExtrasContent("测试书", emptyList(), draft.value, false, true, null, false, Modifier.fillMaxSize(),
+                { draft.value = it }, {}, { calls.add("backup") }, { calls.add("restore") },
+                { calls.add("markdown") }, { calls.add("epub") })
+        } } } }
+        compose.onNodeWithTag("read-journal-input").performScrollTo().performTextInput("纸上的月亮")
+        compose.onNodeWithText("5 / 4000").performScrollTo().assertIsDisplayed()
+        for (title in listOf("保存阅读备份", "从备份恢复", "导出 Markdown", "导出批注 EPUB")) {
+            compose.onNodeWithTag("read-extras").performScrollToNode(hasText(title))
+            compose.onNodeWithText(title).assertIsEnabled().performClick()
+        }
+        assertEquals(listOf("backup", "restore", "markdown", "epub"), calls)
+    }
+
     @Test fun busyPanelCannotSaveOrLaunchAnotherExport() {
         compose.setContent { MaterialTheme { ReadTheme(ReadSettings()) { Surface {
             ReadExtrasContent("测试书", emptyList(), "这是一则草稿", true, true, null, false, Modifier.fillMaxSize(),

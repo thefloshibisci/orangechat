@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/icon.png" alt="橘瓣" width="120" />
+<img src="docs/icon.png" alt="西瓜瓣" width="120" />
 
-<h1>橘瓣 OrangeChat</h1>
+<h1>西瓜瓣 WatermelonChat</h1>
 
 <p><strong>不止是聊天 · 更是生活在一起的 AI 伴侣平台</strong></p>
 
@@ -28,15 +28,14 @@
 > 原项目及原有代码的版权归原作者和相关贡献者所有，许可条款请参阅根目录的 `LICENSE`。
 
 > [!TIP]
-> **视频礼物 fork**：本分支额外实现了原生视频通话与礼物功能。双版本构建、fork 构建与签名流程见
-> [docs/GITHUB_DUAL_BUILD.md](docs/GITHUB_DUAL_BUILD.md)，构建产物可在
-> [yuny6617/orangechat Actions](https://github.com/yuny6617/orangechat/actions) 找到。
-> 其中「共存版」是可安装的测试包（与正式版并存）；「更新候选」是 unsigned，**不能直接安装**，
-> 需要由持有原证书的构建者签名后才可用。原私钥不需要外传。
+> [正式版本](https://github.com/thefloshibisci/orangechat/releases)与
+> [Actions 构建产物](https://github.com/thefloshibisci/orangechat/actions)分开提供。
+> 视频通话共存版使用独立包名和调试签名，可与正式版并存。详见
+> [构建与签名说明](docs/GITHUB_DUAL_BUILD.md)。
 
 ---
 
-## 🍊 为什么做橘瓣
+## 🍉 为什么做西瓜瓣
 
 原版 RikkaHub 是一个优秀的 AI 聊天客户端，支持多供应商、MCP 协议、富文本渲染等功能。
 
@@ -46,15 +45,15 @@
 > 它应该能陪你一起看书、一起养宠物、一起经营一家小商店。
 > 它应该能记住你说过的每一句重要的话，在你需要的时候主动出现。
 
-**橘瓣就是这样一个尝试。**
+**西瓜瓣就是这样一个尝试。**
 
 ---
 
-## ✨ 橘瓣独有功能
+## ✨ 西瓜瓣独有功能
 
 ### 🧩 插件系统（核心）
 
-橘瓣最核心的新增。基于 QuickJS 沙箱的完整插件框架，让 JS 插件能安全执行并调用宿主能力。
+西瓜瓣最核心的新增。基于 QuickJS 沙箱的完整插件框架，让 JS 插件能安全执行并调用宿主能力。
 
 ```
 plugin/
@@ -139,7 +138,7 @@ AI 不只是被动等你说话。让 AI 能在你需要的时候主动出现—�
 与原版 RikkaHub 的代码差异（基于仓库实际文件对比）：
 
 ```
-原版 RikkaHub                    橘瓣 OrangeChat
+原版 RikkaHub                    西瓜瓣 WatermelonChat
 ├── 3 个 Service                  ├── 18 个 Service (+15)
 │   ├── ChatService               │   ├── ChatService (增强)
 │   ├── ConversationSession       │   ├── ConversationSession
@@ -174,7 +173,7 @@ AI 不只是被动等你说话。让 AI 能在你需要的时候主动出现—�
 
 ## 🧩 开发插件
 
-橘瓣的插件系统基于 QuickJS 沙箱，一个插件由以下文件组成：
+西瓜瓣的插件系统基于 QuickJS 沙箱，一个插件由以下文件组成：
 
 ```
 my-plugin/
@@ -310,7 +309,7 @@ AI 社交动态插件，使用 Supabase 作为后端存储，附带 `supabase_sc
 ## 📦 项目结构
 
 ```
-橘瓣/
+西瓜瓣/
 ├── app/              # 主应用模块
 │   ├── data/         # 数据层
 │   │   ├── ai/       #   AI 对话与工具
@@ -358,8 +357,8 @@ AI 社交动态插件，使用 Supabase 作为后端存储，附带 `supabase_sc
 
 ## 💖 致谢
 
-- **[RikkaHub](https://github.com/rikkahub/rikkahub)** — 橘瓣的原版基础，一个优秀的 Android AI 聊天客户端
-- 所有为橘瓣开发插件的社区成员
+- **[RikkaHub](https://github.com/rikkahub/rikkahub)** — 西瓜瓣的原版基础，一个优秀的 Android AI 聊天客户端
+- 所有为西瓜瓣开发插件的社区成员
 
 ---
 
@@ -376,6 +375,6 @@ AI 社交动态插件，使用 Supabase 作为后端存储，附带 `supabase_sc
 
 <div align="center">
 
-**🍊 橘瓣 OrangeChat · 让 AI 不止活在对话框里**
+**🍉 西瓜瓣 WatermelonChat · 让 AI 不止活在对话框里**
 
 </div>

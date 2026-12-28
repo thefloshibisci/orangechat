@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -92,19 +92,22 @@ class LocalDataMediaStore(
             throw invalid("Image resolution is too high")
         }
         val hash = sha256Hex(bytes)
-        database.readable().rawQuery(
-            "SELECT resource_id, mime, byte_size, width, height FROM media_assets WHERE sha256 = ? LIMIT 1",
-            arrayOf(hash),
-        ).use { cursor ->
-            if (cursor.moveToFirst()) {
-                val existingId = cursor.text("resource_id")
-                val existingFile = originalFile(existingId)
-                if (existingFile != null && !existingFile.exists()) {
-                    writeAtomically(existingFile, bytes)
+        database.read { db ->
+            db.rawQuery(
+                "SELECT resource_id, mime, byte_size, width, height FROM media_assets WHERE sha256 = ? LIMIT 1",
+                arrayOf(hash),
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val existingId = cursor.text("resource_id")
+                    val existingFile = originalFile(existingId)
+                    if (existingFile != null && !existingFile.exists()) {
+                        writeAtomically(existingFile, bytes)
+                    }
+                    return@read LocalImportedMedia(mediaDto(cursor), created = false)
                 }
-                return LocalImportedMedia(mediaDto(cursor), created = false)
+                null
             }
-        }
+        }?.let { return it }
 
         val resourceId = "ldm_" + UUID.randomUUID().toString().replace("-", "")
         val extension = EXTENSIONS.getValue(info.mime)
@@ -132,19 +135,22 @@ class LocalDataMediaStore(
             }
         } catch (error: SQLiteConstraintException) {
             target.delete()
-            database.readable().rawQuery(
-                "SELECT resource_id, mime, byte_size, width, height FROM media_assets WHERE sha256 = ? LIMIT 1",
-                arrayOf(hash),
-            ).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val existingId = cursor.text("resource_id")
-                    val existingFile = originalFile(existingId)
-                    if (existingFile != null && !existingFile.exists()) {
-                        writeAtomically(existingFile, bytes)
+            database.read { db ->
+                db.rawQuery(
+                    "SELECT resource_id, mime, byte_size, width, height FROM media_assets WHERE sha256 = ? LIMIT 1",
+                    arrayOf(hash),
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val existingId = cursor.text("resource_id")
+                        val existingFile = originalFile(existingId)
+                        if (existingFile != null && !existingFile.exists()) {
+                            writeAtomically(existingFile, bytes)
+                        }
+                        return@read LocalImportedMedia(mediaDto(cursor), created = false)
                     }
-                    return LocalImportedMedia(mediaDto(cursor), created = false)
+                    null
                 }
-            }
+            }?.let { return it }
             throw error
         } catch (error: Exception) {
             target.delete()
@@ -158,11 +164,13 @@ class LocalDataMediaStore(
 
     fun mediaMetadata(resourceId: String): LocalMediaDto? {
         if (!LocalDataValidation.isSafeMediaId(resourceId)) return null
-        database.readable().rawQuery(
-            "SELECT resource_id, mime, byte_size, width, height FROM media_assets WHERE resource_id = ? LIMIT 1",
-            arrayOf(resourceId),
-        ).use { cursor ->
-            return if (cursor.moveToFirst()) mediaDto(cursor) else null
+        return database.read { db ->
+            db.rawQuery(
+                "SELECT resource_id, mime, byte_size, width, height FROM media_assets WHERE resource_id = ? LIMIT 1",
+                arrayOf(resourceId),
+            ).use { cursor ->
+                if (cursor.moveToFirst()) mediaDto(cursor) else null
+            }
         }
     }
 
@@ -282,11 +290,13 @@ class LocalDataMediaStore(
 
     fun allMediaMetadata(): List<LocalMediaDto> {
         val result = mutableListOf<LocalMediaDto>()
-        database.readable().rawQuery(
-            "SELECT resource_id, mime, byte_size, width, height FROM media_assets ORDER BY created_at ASC",
-            emptyArray(),
-        ).use { cursor ->
-            while (cursor.moveToNext()) result += mediaDto(cursor)
+        database.read { db ->
+            db.rawQuery(
+                "SELECT resource_id, mime, byte_size, width, height FROM media_assets ORDER BY created_at ASC",
+                emptyArray(),
+            ).use { cursor ->
+                while (cursor.moveToNext()) result += mediaDto(cursor)
+            }
         }
         return result
     }
@@ -300,20 +310,22 @@ class LocalDataMediaStore(
 
     private fun mediaRow(resourceId: String): MediaRow? {
         if (!LocalDataValidation.isSafeMediaId(resourceId)) return null
-        database.readable().rawQuery(
-            "SELECT resource_id, mime, byte_size, width, height, file_name FROM media_assets " +
-                "WHERE resource_id = ? LIMIT 1",
-            arrayOf(resourceId),
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) return null
-            return MediaRow(
-                resourceId = cursor.text("resource_id"),
-                mime = cursor.text("mime"),
-                byteSize = cursor.long("byte_size"),
-                width = cursor.int("width"),
-                height = cursor.int("height"),
-                fileName = cursor.text("file_name"),
-            )
+        return database.read { db ->
+            db.rawQuery(
+                "SELECT resource_id, mime, byte_size, width, height, file_name FROM media_assets " +
+                    "WHERE resource_id = ? LIMIT 1",
+                arrayOf(resourceId),
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return@read null
+                MediaRow(
+                    resourceId = cursor.text("resource_id"),
+                    mime = cursor.text("mime"),
+                    byteSize = cursor.long("byte_size"),
+                    width = cursor.int("width"),
+                    height = cursor.int("height"),
+                    fileName = cursor.text("file_name"),
+                )
+            }
         }
     }
 

@@ -63,7 +63,7 @@ class OpenCodeAdapterTest {
                 customBody = listOf(CustomBody("custom", JsonPrimitive("keep"))))
             val adapted = adaptOpenCodeRequest(go, params)
             assertEquals(params.copy(customHeaders = adapted.params.customHeaders), adapted.params)
-            assertEquals(listOf("OrangeChat/1.0"), adapted.params.customHeaders.filter { it.name.equals("user-agent", true) }.map { it.value })
+            assertEquals(listOf("WatermelonChat/1.0"), adapted.params.customHeaders.filter { it.name.equals("user-agent", true) }.map { it.value })
             assertEquals("conversation-one", adapted.params.customHeaders.single { it.name == "x-opencode-session" }.value)
             assertEquals(go.id, adapted.provider.id)
             assertEquals("conversation-two", adaptOpenCodeRequest(go, params.copy(conversationId = "conversation-two"))
@@ -108,7 +108,7 @@ class OpenCodeAdapterTest {
         val request = requests.last()
         assertEquals("/inference/go/openai/v1/chat/completions", request.url.encodedPath)
         assertEquals("Bearer test-key", request.header("Authorization"))
-        assertEquals("OrangeChat/1.0", request.header("User-Agent"))
+        assertEquals("WatermelonChat/1.0", request.header("User-Agent"))
         assertEquals("chat-one", request.header("x-opencode-session"))
     }
 
@@ -133,7 +133,7 @@ class OpenCodeAdapterTest {
             val request = requests.last()
             assertEquals("/inference/go$suffix", request.url.encodedPath)
             assertEquals("chat-one", request.header("x-opencode-session"))
-            assertEquals("OrangeChat/1.0", request.header("User-Agent"))
+            assertEquals("WatermelonChat/1.0", request.header("User-Agent"))
             val authHeader = when {
                 suffix.contains("anthropic") -> "x-api-key"
                 suffix.contains("google") -> "x-goog-api-key"

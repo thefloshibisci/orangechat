@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -587,7 +587,8 @@ internal class VideoCallCoordinator(
             DanmakuLine(
                 id = "gift:${event.id}",
                 fromUser = false,
-                text = "${event.gift.emoji} ${VideoGiftCustomization.nameOf(names, event.gift)}",
+                text = VideoGiftCustomization.nameOf(names, event.gift),
+                gift = event.gift,
                 atMillis = event.atMillis,
             ),
         )

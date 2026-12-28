@@ -19,11 +19,13 @@ class ReadAccessTest {
 
     @Test fun chapterPaginationStopsAtCurrentParagraphAndDeniesFutureChapters() {
         val page = readChapterPage(snapshot, 1, 0, 1)
-        assertEquals("现在一", page["paragraphs"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+        assertEquals("[0] 现在一", page["paragraphs"]!!.jsonArray.single().jsonPrimitive.content)
         assertEquals(1, page["next_offset"]!!.jsonPrimitive.intOrNull)
+        assertNull(page["next_character_offset"])
+        assertNull(page["textIsData"])
         val last = readChapterPage(snapshot, 1, 1, 20)
-        assertEquals("现在二", last["paragraphs"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
-        assertEquals(JsonNull, last["next_offset"])
+        assertEquals("[1] 现在二", last["paragraphs"]!!.jsonArray.single().jsonPrimitive.content)
+        assertNull(last["next_offset"])
         assertFalse(last.toString().contains("未来"))
         assertTrue(runCatching { readChapterPage(snapshot, 2, 0, 10) }.isFailure)
         assertEquals(2, readChapterPage(snapshot, 0, 0, 10)["paragraphs"]!!.jsonArray.size)
@@ -45,8 +47,10 @@ class ReadAccessTest {
         repeat(30) {
             val page = readChapterPage(large, 0, 0, 20, characterOffset)
             assertTrue(page.toString().length < 14000)
-            restored.append(page["paragraphs"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
-            if (page["next_offset"] == JsonNull) {
+            val entry = page["paragraphs"]!!.jsonArray.single().jsonPrimitive.content
+            assertTrue(entry.startsWith("[0] "))
+            restored.append(entry.removePrefix("[0] "))
+            if (page["next_offset"] == null || page["next_offset"] == JsonNull) {
                 assertEquals(original, restored.toString())
                 return
             }

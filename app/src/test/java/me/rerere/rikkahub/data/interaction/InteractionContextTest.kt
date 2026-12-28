@@ -60,7 +60,7 @@ class InteractionContextTest {
         val enabled = model.copy(abilities = listOf(me.rerere.ai.provider.ModelAbility.TOOL))
         assertNull(paymentToolUnavailableReason(enabled))
         val search = enabled.copy(tools = setOf(me.rerere.ai.provider.BuiltInTools.Search))
-        assertTrue(paymentToolUnavailableReason(search, me.rerere.ai.provider.ProviderSetting.Google())!!.contains("内置"))
+        assertNull(paymentToolUnavailableReason(search, me.rerere.ai.provider.ProviderSetting.Google()))
         assertNull(paymentToolUnavailableReason(search, me.rerere.ai.provider.ProviderSetting.Google(useInteractionsApi = true)))
         assertNull(paymentToolUnavailableReason(model, me.rerere.ai.provider.ProviderSetting.Codex()))
     }

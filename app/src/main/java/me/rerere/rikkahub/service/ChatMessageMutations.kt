@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -199,6 +199,26 @@ internal class ChatMessageMutations(
         deleteMessage(conversationId, message.id, failIfMissing = false)
     }
 
+    suspend fun deleteToolCallsFromNodes(
+        conversationId: Uuid,
+        nodeIds: Set<Uuid>,
+    ): ToolCallDeleteResult {
+        if (nodeIds.isEmpty()) return ToolCallDeleteResult(0, 0)
+        val session = getOrCreateSession(conversationId)
+        return session.withStateLock {
+            check(!session.isGenerating) { "请先停止生成再删除工具调用记录" }
+            val currentConversation = session.state.value
+            val (updatedConversation, result) = buildConversationAfterDeleteToolCalls(
+                conversation = currentConversation,
+                nodeIds = nodeIds,
+            )
+            if (result.removedToolCallCount > 0) {
+                saveConversationLocked(conversationId, updatedConversation)
+            }
+            result
+        }
+    }
+
     private fun UIMessagePart.copyWithForkedFileUrl(): UIMessagePart {
         fun copyLocalFileIfNeeded(url: String): String {
             if (!url.startsWith("file:")) return url
@@ -246,4 +266,62 @@ internal fun buildConversationAfterMessageDelete(
     }
 
     return conversation.copy(messageNodes = updatedNodes)
+}
+
+data class ToolCallDeleteResult(
+    val affectedMessageCount: Int,
+    val removedToolCallCount: Int,
+)
+
+internal fun buildConversationAfterDeleteToolCalls(
+    conversation: Conversation,
+    nodeIds: Set<Uuid>,
+): Pair<Conversation, ToolCallDeleteResult> {
+    if (nodeIds.isEmpty()) return conversation to ToolCallDeleteResult(0, 0)
+    val compressedIds = conversation.activeCompressedMessageNodeIds
+    var affectedMessages = 0
+    var removedToolCalls = 0
+
+    val updatedNodes = conversation.messageNodes.mapNotNull { node ->
+        if (node.id !in nodeIds || node.id in compressedIds) {
+            return@mapNotNull node
+        }
+        val activeIdx = node.selectIndex.coerceIn(0, node.messages.lastIndex)
+        val activeMsg = node.messages[activeIdx]
+        val toolCount = activeMsg.parts.count { it is UIMessagePart.Tool }
+        if (toolCount == 0) {
+            return@mapNotNull node
+        }
+        affectedMessages += 1
+        removedToolCalls += toolCount
+        val remainingParts = activeMsg.parts.filterNot { it is UIMessagePart.Tool }
+        val hasSpecialAnnotations = activeMsg.annotations.any {
+            it is me.rerere.ai.ui.UIMessageAnnotation.VideoCallGift ||
+                it is me.rerere.ai.ui.UIMessageAnnotation.ChatInteraction
+        }
+        if (remainingParts.isEmpty() && !hasSpecialAnnotations) {
+            val nextMessages = node.messages.filterIndexed { i, _ -> i != activeIdx }
+            if (nextMessages.isEmpty()) {
+                null
+            } else {
+                node.copy(
+                    messages = nextMessages,
+                    selectIndex = activeIdx.coerceAtMost(nextMessages.lastIndex),
+                )
+            }
+        } else {
+            val nextMessages = node.messages.mapIndexed { i, msg ->
+                if (i == activeIdx) msg.copy(parts = remainingParts) else msg
+            }
+            node.copy(messages = nextMessages)
+        }
+    }
+
+    if (removedToolCalls == 0) {
+        return conversation to ToolCallDeleteResult(0, 0)
+    }
+    return conversation.copy(messageNodes = updatedNodes) to ToolCallDeleteResult(
+        affectedMessageCount = affectedMessages,
+        removedToolCallCount = removedToolCalls,
+    )
 }

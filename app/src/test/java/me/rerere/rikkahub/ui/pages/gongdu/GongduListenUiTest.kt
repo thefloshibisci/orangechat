@@ -212,9 +212,9 @@ class GongduListenUiTest {
         } }
 
         compose.onNodeWithText("第二句测试歌词").performClick()
-        compose.onNodeWithText("已选 1 / 8").assertIsDisplayed()
+        compose.onNodeWithText("已选 1 句（不限句数）").assertIsDisplayed()
         compose.onNodeWithText("分享到当前聊天").performClick()
-        compose.onNodeWithText("已选 1 / 8").assertIsDisplayed()
+        compose.onNodeWithText("已选 1 句（不限句数）").assertIsDisplayed()
         assertEquals(listOf(listOf("第二句测试歌词")), attempts)
         compose.runOnIdle { accept = true }
         compose.onNodeWithText("分享到当前聊天").performClick()
@@ -222,7 +222,7 @@ class GongduListenUiTest {
         assertEquals(listOf(listOf("第二句测试歌词"), listOf("第二句测试歌词")), attempts)
 
         compose.runOnIdle { visible = true }
-        compose.onNodeWithText("已选 0 / 8").assertIsDisplayed()
+        compose.onNodeWithText("已选 0 句（不限句数）").assertIsDisplayed()
         compose.onNodeWithText("第一句测试歌词").performClick()
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("选几句，递给对方").assertDoesNotExist()

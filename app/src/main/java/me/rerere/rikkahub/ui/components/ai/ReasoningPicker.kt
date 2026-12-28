@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -105,9 +105,10 @@ fun ReasoningPicker(
         sliderValue = currentIndex.toFloat()
     }
 
-    ModalBottomSheet(
+    val previewLevel = levels[sliderValue.roundToInt().coerceIn(0, levelCount - 1)]
+
+    me.rerere.rikkahub.ui.components.ui.AppModalSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
             modifier = Modifier
@@ -140,11 +141,11 @@ fun ReasoningPicker(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val iconColor by animateColorAsState(
-                    if (reasoningLevel.isEnabled) MaterialTheme.colorScheme.primary
+                    if (previewLevel.isEnabled) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface
                 )
                 Icon(
-                    imageVector = when (reasoningLevel) {
+                    imageVector = when (previewLevel) {
                         ReasoningLevel.OFF -> HugeIcons.Idea
                         ReasoningLevel.AUTO -> HugeIcons.Idea01
                         ReasoningLevel.LOW -> ReasoningLow
@@ -157,8 +158,14 @@ fun ReasoningPicker(
                     tint = iconColor,
                 )
                 Text(
-                    text = reasoningLevel.label(),
+                    text = previewLevel.label(),
                     style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = previewLevel.description(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
 
@@ -203,7 +210,7 @@ fun ReasoningPicker(
                 )
 
                 ReasoningScale(
-                    selectedLevel = reasoningLevel,
+                    selectedLevel = previewLevel,
                     onSelect = { level ->
                         sliderValue = levels.indexOf(level).toFloat()
                         onUpdateReasoningLevel(level)
@@ -291,6 +298,16 @@ private fun ReasoningLevel.label(): String = when (this) {
     ReasoningLevel.MEDIUM -> stringResource(R.string.reasoning_medium)
     ReasoningLevel.HIGH -> stringResource(R.string.reasoning_heavy)
     ReasoningLevel.XHIGH -> stringResource(R.string.reasoning_xhigh)
+}
+
+@Composable
+private fun ReasoningLevel.description(): String = when (this) {
+    ReasoningLevel.OFF -> stringResource(R.string.reasoning_off_desc)
+    ReasoningLevel.AUTO -> stringResource(R.string.reasoning_auto_desc)
+    ReasoningLevel.LOW -> stringResource(R.string.reasoning_light_desc)
+    ReasoningLevel.MEDIUM -> stringResource(R.string.reasoning_medium_desc)
+    ReasoningLevel.HIGH -> stringResource(R.string.reasoning_heavy_desc)
+    ReasoningLevel.XHIGH -> stringResource(R.string.reasoning_xhigh_desc)
 }
 
 @Composable

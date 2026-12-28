@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -37,7 +37,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -83,6 +83,11 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.plugin.data.PluginDataStore
+import me.rerere.rikkahub.plugin.imagehub.ImageHubErrorCode
+import me.rerere.rikkahub.plugin.imagehub.ImageHubException
+import me.rerere.rikkahub.plugin.imagehub.ImageHubGrant
+import me.rerere.rikkahub.plugin.imagehub.ImageHubService
+import me.rerere.rikkahub.plugin.imagehub.ImageHubStorageMode
 import me.rerere.rikkahub.plugin.loader.PluginLoader
 import me.rerere.rikkahub.plugin.manager.PluginManager
 import me.rerere.rikkahub.plugin.repository.PluginRepository
@@ -105,6 +110,7 @@ fun PluginWebViewPage(
     pluginManager: PluginManager,
     onNavigateBack: () -> Unit,
     conversationId: String = "",
+    onNavigateToPluginWebView: (pluginId: String, entryPath: String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val pluginLoader = koinInject<PluginLoader>()
@@ -114,6 +120,8 @@ fun PluginWebViewPage(
     val usageRecorder = koinInject<UsageRecorder>()
     val chatService = koinInject<ChatService>()
     val filesManager = koinInject<FilesManager>()
+    val orangeThemeManager = koinInject<me.rerere.rikkahub.theme.orange.OrangeThemeManager>()
+    val imageHubService = koinInject<ImageHubService>()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pluginWebViewClient by remember { mutableStateOf<PluginWebViewClient?>(null) }
     var pendingImageCallback by remember { mutableStateOf<String?>(null) }
@@ -381,6 +389,259 @@ fun PluginWebViewPage(
             confirmButton = { TextButton(onClick = { toolConsent?.second?.invoke(true); toolConsent = null }) { Text("允许并记住") } },
             dismissButton = { TextButton(onClick = { toolConsent?.second?.invoke(false); toolConsent = null }) { Text("拒绝") } })
     }
+    var imageHubConsent by remember(pluginId, htmlEntryPath) {
+        mutableStateOf<Pair<ImageHubGrant, (Boolean) -> Unit>?>(null)
+    }
+    if (imageHubConsent != null) {
+        val (grant, callback) = imageHubConsent!!
+        val grantDesc = when (grant) {
+            ImageHubGrant.READ -> "读取图片工作台中你已显式共享的图片列表与原图。普通聊天图片不会被自动共享；可随时在插件详情页撤销授权。"
+            ImageHubGrant.PUBLISH -> "将此插件自己生成的图片发布到图片工作台（不会自动读取或扫描其他插件的私有数据）。"
+            ImageHubGrant.IMPORT -> "接收你主动从图片工作台或其他插件交付的图片到素材位，不自动授予全局读取权。"
+        }
+        AlertDialog(
+            onDismissRequest = { callback(false); imageHubConsent = null },
+            title = { Text("允许 ${pluginInfo?.manifest?.name.orEmpty()} 使用图片工作台？") },
+            text = { Text("${grant.permission}\n\n$grantDesc") },
+            confirmButton = {
+                TextButton(onClick = { callback(true); imageHubConsent = null }) { Text("允许并记住") }
+            },
+            dismissButton = {
+                TextButton(onClick = { callback(false); imageHubConsent = null }) { Text("拒绝") }
+            },
+        )
+    }
+    var imageHubHandoff by remember(pluginId, htmlEntryPath) { mutableStateOf<ImageHubHandoffRequest?>(null) }
+    var handoffSaveBytes by remember(pluginId, htmlEntryPath) { mutableStateOf<ByteArray?>(null) }
+    var handoffSaveCallback by remember(pluginId, htmlEntryPath) { mutableStateOf<((JSONObject) -> Unit)?>(null) }
+    val handoffSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/*")) { uri ->
+        val bytes = handoffSaveBytes
+        val cb = handoffSaveCallback
+        handoffSaveBytes = null
+        handoffSaveCallback = null
+        if (cb != null) {
+            if (uri == null || bytes == null) {
+                cb(JSONObject().put("ok", false).put("code", ImageHubErrorCode.CANCELLED.code).put("message", "已取消保存"))
+            } else {
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("无法写入文件")
+                        }.isSuccess
+                    }
+                    if (saved) {
+                        Toast.makeText(context, "已保存原图", Toast.LENGTH_SHORT).show()
+                        cb(JSONObject().put("ok", true).put("savedFallback", true))
+                    } else {
+                        Toast.makeText(context, "保存原图失败", Toast.LENGTH_SHORT).show()
+                        cb(JSONObject().put("ok", false).put("code", ImageHubErrorCode.DISK_FULL.code).put("message", "保存失败"))
+                    }
+                }
+            }
+        }
+    }
+    imageHubHandoff?.let { req ->
+        val compatibleTargets = remember(plugins, pluginId) {
+            plugins.filter {
+                it.isEnabled &&
+                    it.loadError == null &&
+                    it.manifest.id != pluginId &&
+                    ImageHubGrant.IMPORT.permission in it.manifest.permissions &&
+                    it.manifest.customPageWebView != null
+            }
+        }
+        val slotOptions = remember {
+            listOf(
+                "first_frame" to "首帧",
+                "last_frame" to "尾帧",
+                "reference" to "参考图",
+                "input" to "通用输入",
+            )
+        }
+        var selectedTargetId by remember(compatibleTargets) {
+            mutableStateOf(compatibleTargets.firstOrNull()?.manifest?.id)
+        }
+        var selectedSlot by remember(req) { mutableStateOf("first_frame") }
+        var selectedStorageMode by remember(req) { mutableStateOf(req.storageMode) }
+        var previewBitmap by remember(req) { mutableStateOf<ImageBitmap?>(null) }
+        var busy by remember(req) { mutableStateOf(false) }
+
+        LaunchedEffect(req) {
+            previewBitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = when {
+                        req.hubImageId != null -> imageHubService.thumbnailFile(req.hubImageId, maxEdge = 360)
+                        req.assetKey != null -> imageHubService.privateAssetThumbnailFile(pluginId, req.assetKey, maxEdge = 360)
+                        else -> null
+                    }
+                    file?.let { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }
+                }.getOrNull()
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!busy) {
+                    req.callback(JSONObject().put("ok", false).put("code", ImageHubErrorCode.CANCELLED.code).put("message", "已取消"))
+                    imageHubHandoff = null
+                }
+            },
+            title = { Text("用其他插件打开") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    previewBitmap?.let { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = "待交付图片预览",
+                            modifier = Modifier.size(160.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
+                    if (compatibleTargets.isEmpty()) {
+                        Text("当前没有已启用且支持接收图片（imagehub.import）的插件。不会自动启动其他插件，你可以先将原图保存到本地。")
+                    } else {
+                        Text("仅交付当前选中的这一张图片，不触发聊天或付费生成。")
+                        Text("选择目标插件", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                        compatibleTargets.forEach { target ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = selectedTargetId == target.manifest.id,
+                                    onClick = { selectedTargetId = target.manifest.id },
+                                    enabled = !busy,
+                                )
+                                Text(target.manifest.name)
+                            }
+                        }
+                        Text("选择目标素材位", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                        slotOptions.forEach { (slotId, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = selectedSlot == slotId,
+                                    onClick = { selectedSlot = slotId },
+                                    enabled = !busy,
+                                )
+                                Text(label)
+                            }
+                        }
+                        if (req.assetKey != null) {
+                            Text("共享方式", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = selectedStorageMode == ImageHubStorageMode.COPY,
+                                    onClick = { selectedStorageMode = ImageHubStorageMode.COPY },
+                                    enabled = !busy,
+                                )
+                                Text("独立副本（卸载源插件后仍保留）")
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = selectedStorageMode == ImageHubStorageMode.REF,
+                                    onClick = { selectedStorageMode = ImageHubStorageMode.REF },
+                                    enabled = !busy,
+                                )
+                                Text("跟随原图（不额外复制）")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (compatibleTargets.isEmpty()) {
+                    TextButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                val (bytes, mime) = withContext(Dispatchers.IO) {
+                                    when {
+                                        req.hubImageId != null -> {
+                                            val resolved = imageHubService.resolveOriginal(req.hubImageId)
+                                            resolved.bytes to resolved.mimeType
+                                        }
+                                        req.assetKey != null -> imageHubService.readPluginPrivateAssetBytes(pluginId, req.assetKey)
+                                        else -> throw ImageHubException(ImageHubErrorCode.NOT_FOUND_OR_DENIED)
+                                    }
+                                }
+                                val ext = when (mime) {
+                                    "image/jpeg" -> "jpg"
+                                    "image/webp" -> "webp"
+                                    else -> "png"
+                                }
+                                handoffSaveBytes = bytes
+                                handoffSaveCallback = req.callback
+                                imageHubHandoff = null
+                                handoffSaveLauncher.launch("imagehub_export.$ext")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: ImageHubException) {
+                                Toast.makeText(context, "无法读取原图：${e.errorCode.code}", Toast.LENGTH_LONG).show()
+                                req.callback(JSONObject().put("ok", false).put("code", e.errorCode.code).put("message", e.message ?: e.errorCode.code))
+                                imageHubHandoff = null
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }) { Text("保存原图") }
+                } else {
+                    TextButton(
+                        enabled = !busy && selectedTargetId != null,
+                        onClick = {
+                            val target = compatibleTargets.find { it.manifest.id == selectedTargetId } ?: return@TextButton
+                            val entry = target.manifest.customPageWebView?.entry ?: return@TextButton
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val (hubId, ticket) = withContext(Dispatchers.IO) {
+                                        val resolvedHubId = req.hubImageId ?: run {
+                                            val assetKey = requireNotNull(req.assetKey)
+                                            // Native user confirmation publishes only this selected asset without
+                                            // silently granting permanent background imagehub.publish permission.
+                                            imageHubService.publishFromPluginAssetByHost(
+                                                sourcePluginId = pluginId,
+                                                assetKey = assetKey,
+                                                storageMode = selectedStorageMode,
+                                            ).id
+                                        }
+                                        val issued = imageHubService.createTransferTicket(
+                                            hubImageId = resolvedHubId,
+                                            targetPluginId = target.manifest.id,
+                                            targetSlot = selectedSlot,
+                                            replacePending = true,
+                                        )
+                                        resolvedHubId to issued
+                                    }
+                                    req.callback(
+                                        JSONObject()
+                                            .put("ok", true)
+                                            .put("handedOff", true)
+                                            .put("hubImageId", hubId)
+                                            .put("targetPluginId", target.manifest.id)
+                                            .put("targetSlot", selectedSlot)
+                                            .put("ticketId", ticket.ticketId),
+                                    )
+                                    imageHubHandoff = null
+                                    onNavigateToPluginWebView(target.manifest.id, entry)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: ImageHubException) {
+                                    Toast.makeText(context, "交付失败：${e.errorCode.code}", Toast.LENGTH_LONG).show()
+                                    req.callback(JSONObject().put("ok", false).put("code", e.errorCode.code).put("message", e.message ?: e.errorCode.code))
+                                    imageHubHandoff = null
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    ) { Text("发送到插件") }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = {
+                    req.callback(JSONObject().put("ok", false).put("code", ImageHubErrorCode.CANCELLED.code).put("message", "已取消"))
+                    imageHubHandoff = null
+                }) { Text("取消") }
+            },
+        )
+    }
     val localConsentRequests = remember(pluginId, htmlEntryPath) { mutableStateListOf<(Boolean) -> Unit>() }
     fun resolveLocalConsent(approved: Boolean) {
         if (approved) localDataBridge?.approve()
@@ -390,6 +651,10 @@ fun PluginWebViewPage(
     }
     var localPickerCallback by remember { mutableStateOf<((List<Uri>?) -> Unit)?>(null) }
     var localBackupCallback by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    var themeZipCallback by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    val themeZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val callback = themeZipCallback; themeZipCallback = null; callback?.invoke(uri)
+    }
     val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)) { uris ->
         val callback = localPickerCallback
         localPickerCallback = null
@@ -838,8 +1103,28 @@ fun PluginWebViewPage(
                                         localBackupCallback = callback
                                         try {
                                             if (restore) localBackupRestore.launch(arrayOf("application/zip", "application/octet-stream"))
-                                            else localBackupExport.launch("orangechat-localdata-backup.zip")
+                                            else localBackupExport.launch("WatermelonChat-localdata-backup.zip")
                                         } catch (_: Exception) { localBackupCallback = null; callback(null) }
+                                    }
+                                },
+                                themeManager = orangeThemeManager,
+                                onThemePickZip = { callback ->
+                                    if (themeZipCallback != null) callback(null) else {
+                                        themeZipCallback = callback
+                                        try {
+                                            themeZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                                        } catch (_: Exception) { themeZipCallback = null; callback(null) }
+                                    }
+                                },
+                                imageHubService = imageHubService,
+                                onImageHubConsent = { grant, callback ->
+                                    if (imageHubConsent != null) callback(false) else imageHubConsent = grant to callback
+                                },
+                                onImageHubOpenWithPlugin = { request ->
+                                    if (imageHubHandoff != null) {
+                                        request.callback(JSONObject().put("ok", false).put("code", ImageHubErrorCode.CANCELLED.code).put("message", "已有进行中的图片交付弹窗"))
+                                    } else {
+                                        imageHubHandoff = request
                                     }
                                 },
                                 chatService = chatService,
@@ -1012,6 +1297,12 @@ fun PluginWebViewPage(
             localConsentRequests.clear()
             toolConsent?.second?.invoke(false)
             toolConsent = null
+            imageHubConsent?.second?.invoke(false)
+            imageHubConsent = null
+            imageHubHandoff?.callback?.invoke(JSONObject().put("ok", false).put("code", ImageHubErrorCode.CANCELLED.code).put("message", "页面已关闭"))
+            imageHubHandoff = null
+            handoffSaveBytes = null
+            handoffSaveCallback = null
             taskReview?.second?.invoke(false)
             taskReview = null
             taskSettings = null

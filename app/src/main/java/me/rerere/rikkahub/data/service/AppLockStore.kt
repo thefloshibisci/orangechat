@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -62,8 +62,19 @@ object AppLockStore {
         return if (obj.has(packageName)) obj.getString(packageName) else null
     }
 
-    fun getLockedPackages(context: Context): Set<String> =
-        prefs(context).getStringSet(KEY_LOCKED_PACKAGES, emptySet())?.toSet() ?: emptySet()
+    private var lastStored: Set<String>? = null
+    private var cachedPackages: Set<String> = emptySet()
+
+    @Synchronized
+    fun getLockedPackages(context: Context): Set<String> {
+        // Compare against preferences to notice clears/restores as well as our own writes.
+        val stored = prefs(context).getStringSet(KEY_LOCKED_PACKAGES, emptySet()).orEmpty()
+        if (stored !== lastStored) {
+            cachedPackages = java.util.Collections.unmodifiableSet(stored.toSet())
+            lastStored = stored
+        }
+        return cachedPackages
+    }
 
     fun isLocked(context: Context, packageName: String): Boolean =
         packageName in getLockedPackages(context)

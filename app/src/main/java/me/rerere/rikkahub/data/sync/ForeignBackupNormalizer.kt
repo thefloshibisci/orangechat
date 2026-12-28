@@ -72,7 +72,7 @@ internal fun normalizeForeignBackup(
                         )
                         check(extra == allowed) { "Unknown columns in foreign $name" }
                         // Preserve ALL original values, including unsupported fork-specific metadata.
-                        // These archive tables remain in full exports, but are not active OrangeChat state.
+                        // These archive tables remain in full exports, but are not active WatermelonChat state.
                         db.execSQL("CREATE TABLE `orangechat_import_v38_$name` AS SELECT * FROM `$name`")
                         val temporary = "orangechat_import_new_$name"
                         db.execSQL(ddl.replace("`$name`", "`$temporary`"))

@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -7,6 +7,7 @@
 package me.rerere.rikkahub.data.files
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
@@ -53,6 +54,8 @@ class FilesManager(
         private const val MAX_ZIP_SINGLE_FILE_BYTES = 20L * 1024 * 1024
         private const val MAX_ZIP_TOTAL_BYTES = 256L * 1024 * 1024
         private const val MAX_ZIP_UNKNOWN_TEXT_BYTES = 100_000
+        private const val MAX_PERSONA_REF_IMAGE_BYTES = 12 * 1024 * 1024
+        private val SUPPORTED_PERSONA_REF_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
     }
 
     private val managedFileMutex = Mutex()
@@ -65,18 +68,29 @@ class FilesManager(
             it.attachmentUrl() !in removedUrls && it.attachmentUrl() !in deletedUrls
         }
 
-    suspend fun validAttachments(
+    internal fun validAttachmentsWith(
         messages: List<UIMessage>,
+        validator: AttachmentValidator,
         forSending: Boolean = false,
-    ): List<UIMessage> = withContext(Dispatchers.IO) {
-        val validator = AttachmentValidator(forSending)
-        filterAttachments(messages) { part ->
+    ): List<UIMessage> {
+        if (!hasAttachmentParts(messages)) return messages
+        return filterAttachments(messages) { part ->
             (part.attachmentUrl() !in deletedUrls && validator.isValid(part)).also { valid ->
                 // A format unsupported by a provider (for example SVG) is still valid stored content.
                 if (!forSending) part.attachmentUrl()?.let { url ->
                     if (valid) removedUrls.remove(url) else removedUrls.add(url)
                 }
             }
+        }
+    }
+
+    suspend fun validAttachments(
+        messages: List<UIMessage>,
+        forSending: Boolean = false,
+    ): List<UIMessage> {
+        if (!hasAttachmentParts(messages)) return messages
+        return withContext(Dispatchers.IO) {
+            validAttachmentsWith(messages, AttachmentValidator(forSending), forSending)
         }
     }
 
@@ -247,6 +261,8 @@ class FilesManager(
         uris.filter { it.toString().startsWith("file:") }.forEach { uri ->
             val file = uri.toFile()
             val relativePath = getRelativePathInFilesDir(file) ?: return@forEach
+            val folder = relativePath.substringBefore('/')
+            if (folder == FileFolders.IMAGE_HUB || folder == FileFolders.PERSONA_REFS) return@forEach
             if (!file.exists() || file.delete()) {
                 relativePaths.add(relativePath)
                 removedUrls.add(uri.toString())
@@ -406,9 +422,203 @@ class FilesManager(
         }
     }
 
+    internal fun imageHubDirectory(): File {
+        val root = File(context.filesDir.canonicalFile, FileFolders.IMAGE_HUB)
+        if (root.canonicalFile != root) throw IOException("Invalid image hub directory")
+        return root
+    }
+
+    suspend fun saveImageHubCopyFromBytes(
+        bytes: ByteArray,
+        displayName: String,
+        mimeType: String,
+    ): ManagedFileEntity = withContext(Dispatchers.IO) {
+        managedFileMutex.withLock {
+            val extension = when (mimeType) {
+                "image/png" -> "png"
+                "image/jpeg" -> "jpg"
+                "image/webp" -> "webp"
+                else -> throw IllegalArgumentException("Unsupported image type")
+            }
+            require(bytes.size in 1..12_000_000)
+            val dir = imageHubDirectory()
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Image hub unavailable")
+            val target = File(dir, "${java.util.UUID.randomUUID()}.$extension")
+            val temp = File.createTempFile("hub_", ".tmp", dir)
+            try {
+                temp.writeBytes(bytes)
+                if (!temp.renameTo(target)) throw IOException("Cannot finalize image copy")
+                try {
+                    createManagedFileEntity(FileFolders.IMAGE_HUB, target, displayName, mimeType)
+                } catch (failure: Throwable) {
+                    target.delete()
+                    throw failure
+                }
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    suspend fun deleteImageHubCopy(managedFileId: Long): Boolean = withContext(Dispatchers.IO) {
+        managedFileMutex.withLock {
+            val row = repository.getById(managedFileId) ?: return@withLock false
+            if (row.folder != FileFolders.IMAGE_HUB) return@withLock false
+            val file = File(imageHubDirectory(), File(row.relativePath).name)
+            if (row.relativePath != "${FileFolders.IMAGE_HUB}/${file.name}" || file.canonicalFile != file) {
+                return@withLock false
+            }
+            if (file.exists() && (!file.isFile || !file.delete())) return@withLock false
+            repository.deleteById(managedFileId) > 0
+        }
+    }
+
+    internal fun personaRefsDirectory(): File {
+        val root = File(context.filesDir.canonicalFile, FileFolders.PERSONA_REFS)
+        if (root.canonicalFile != root) throw IOException("Invalid persona refs directory")
+        return root
+    }
+
+    suspend fun savePersonaReferenceFromUri(uri: Uri): String = withContext(Dispatchers.IO) {
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                require(total <= MAX_PERSONA_REF_IMAGE_BYTES) {
+                    "参考图过大，请选择 12MB 以内的图片"
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        } ?: throw IOException("无法读取所选图片")
+        val sourceMime = getFileMimeType(uri)
+        savePersonaReferenceFromBytes(rawBytes, sourceMime)
+    }
+
+    suspend fun savePersonaReferenceFromBytes(
+        bytes: ByteArray,
+        mimeType: String? = null,
+    ): String = withContext(Dispatchers.IO) {
+        require(bytes.size in 1..MAX_PERSONA_REF_IMAGE_BYTES) {
+            "参考图大小无效（需在 1B 到 12MB 之间）"
+        }
+        val detectedExtension = detectSupportedPersonaImageExtension(bytes, mimeType)
+        val finalExtension: String
+        val finalBytes: ByteArray
+        if (detectedExtension != null) {
+            // Verify the bytes represent a decodable raster image with bounded dimensions.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth in 1..8192 && bounds.outHeight in 1..8192) {
+                "无法识别图片或分辨率超出限制"
+            }
+            finalExtension = detectedExtension
+            finalBytes = bytes
+        } else {
+            // Transcode other Android image formats (e.g. HEIC/BMP) into PNG for provider edit compatibility.
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: throw IllegalArgumentException("无法解析所选图片格式")
+            try {
+                require(bitmap.width in 1..8192 && bitmap.height in 1..8192) {
+                    "图片分辨率超出限制"
+                }
+                val out = ByteArrayOutputStream()
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    "图片转码失败"
+                }
+                val encoded = out.toByteArray()
+                require(encoded.size in 1..MAX_PERSONA_REF_IMAGE_BYTES) {
+                    "转码后图片超出 12MB 限制"
+                }
+                finalExtension = "png"
+                finalBytes = encoded
+            } finally {
+                bitmap.recycle()
+            }
+        }
+
+        managedFileMutex.withLock {
+            val dir = personaRefsDirectory()
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建人设参考图目录")
+            val target = File(dir, "${java.util.UUID.randomUUID()}.$finalExtension")
+            val temp = File.createTempFile("persona_", ".tmp", dir)
+            try {
+                temp.writeBytes(finalBytes)
+                if (!temp.renameTo(target)) throw IOException("无法保存人设参考图")
+                "${FileFolders.PERSONA_REFS}/${target.name}"
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    fun resolvePersonaReferenceFile(storedPath: String): File? {
+        val trimmed = storedPath.trim()
+        if (trimmed.isEmpty()) return null
+        val dir = runCatching { personaRefsDirectory().canonicalFile }.getOrNull() ?: return null
+        val candidate = when {
+            trimmed.startsWith("${FileFolders.PERSONA_REFS}/") -> {
+                val fileName = trimmed.removePrefix("${FileFolders.PERSONA_REFS}/")
+                if (fileName.isEmpty() || '/' in fileName || '\\' in fileName || fileName == "." || fileName == "..") {
+                    return null
+                }
+                File(dir, fileName)
+            }
+            '/' !in trimmed && '\\' !in trimmed -> {
+                if (trimmed == "." || trimmed == "..") return null
+                File(dir, trimmed)
+            }
+            else -> File(trimmed)
+        }
+        val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        if (canonical.parentFile != dir) return null
+        if (!canonical.isFile || canonical.length() <= 0L) return null
+        if (canonical.extension.lowercase() !in SUPPORTED_PERSONA_REF_EXTENSIONS) return null
+        return canonical
+    }
+
+    suspend fun deletePersonaReferenceFile(storedPath: String): Boolean = withContext(Dispatchers.IO) {
+        managedFileMutex.withLock {
+            val file = resolvePersonaReferenceFile(storedPath) ?: return@withLock false
+            !file.exists() || file.delete()
+        }
+    }
+
+    private fun detectSupportedPersonaImageExtension(bytes: ByteArray, mimeType: String?): String? {
+        if (bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        ) return "png"
+        if (bytes.size >= 3 &&
+            bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        ) return "jpg"
+        if (bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        ) return "webp"
+        return when (mimeType?.lowercase()?.substringBefore(';')?.trim()) {
+            "image/png" -> "png"
+            "image/jpeg", "image/jpg" -> "jpg"
+            "image/webp" -> "webp"
+            else -> null
+        }
+    }
+
     suspend fun delete(id: Long, deleteFromDisk: Boolean = true): Boolean = withContext(Dispatchers.IO) {
         managedFileMutex.withLock {
             val entity = repository.getById(id) ?: return@withLock false
+            val relativeFolder = getRelativePathInFilesDir(getFile(entity))?.substringBefore('/')
+            if (entity.folder == FileFolders.IMAGE_HUB ||
+                entity.folder == FileFolders.PERSONA_REFS ||
+                relativeFolder == FileFolders.IMAGE_HUB ||
+                relativeFolder == FileFolders.PERSONA_REFS
+            ) return@withLock false
             if (deleteFromDisk) {
                 val file = getFile(entity)
                 if (file.exists() && !file.delete()) return@withLock false
@@ -431,7 +641,7 @@ class FilesManager(
     ): Boolean = withContext(Dispatchers.IO) {
         managedFileMutex.withLock {
             val current = repository.getById(entity.id) ?: return@withLock false
-            if (current.relativePath != entity.relativePath) return@withLock false
+            if (current.folder == FileFolders.IMAGE_HUB || current.relativePath != entity.relativePath) return@withLock false
             val file = getFile(current)
             val deleted = attachmentReferenceGuard.commit(snapshot, file.name) {
                 (survivor == null || survivor.isFile && survivor.length() == expectedSize) &&
@@ -445,7 +655,8 @@ class FilesManager(
     /** Remove missing/empty/corrupt managed media; never delete valid unreferenced user files. */
     suspend fun cleanInvalidFiles(): Int = withContext(Dispatchers.IO) {
         var count = 0
-        list().forEach { entity ->
+        list(FileFolders.UPLOAD).forEach { entity ->
+            if (entity.folder != FileFolders.UPLOAD) return@forEach
             val file = getFile(entity)
             val invalid = !file.isFile || file.length() == 0L ||
                 (entity.mimeType.startsWith("image/") && entity.mimeType != "image/svg+xml" && !isDecodableImage(file))
@@ -579,6 +790,7 @@ class FilesManager(
             var omittedSkippedFiles = 0
             var extractedFilesCount = 0
             var totalProcessedEntryBytes = 0L
+            val createdFiles = mutableListOf<File>()
 
             fun recordSkipped(description: String) {
                 if (skippedFiles.size < MAX_ZIP_SKIPPED_SUMMARY_ENTRIES) {
@@ -593,222 +805,241 @@ class FilesManager(
             val dir = context.filesDir.resolve(FileFolders.UPLOAD)
             if (!dir.exists()) dir.mkdirs()
 
-            val inputStream = context.contentResolver.openInputStream(zipUri)
-                ?: throw IOException("Cannot open ZIP")
-            inputStream.use {
-                ZipInputStream(inputStream).use { zis ->
-                    var entry = zis.nextEntry
-                    var zipEntryCount = 0
-                    while (entry != null) {
-                        zipEntryCount++
-                        if (zipEntryCount > MAX_ZIP_ENTRIES) {
-                            recordSkipped("ZIP entry limit reached ($MAX_ZIP_ENTRIES); remaining entries were skipped")
-                            break
-                        }
-                        val entryName = entry.name
-
-                        // Skip directories, hidden files, and macOS metadata
-                        if (entry.isDirectory ||
-                            entryName.startsWith("__MACOSX") ||
-                            entryName.split("/").any { it.startsWith(".") }
-                        ) {
-                            try {
-                                totalProcessedEntryBytes += discardZipEntryBounded(
-                                    zis,
-                                    MAX_ZIP_TOTAL_BYTES - totalProcessedEntryBytes,
-                                )
-                            } catch (error: ZipEntryLimitExceededException) {
-                                recordSkipped(
-                                    "$entryName (${error.message}); remaining ZIP entries were skipped"
-                                )
+            try {
+                val inputStream = context.contentResolver.openInputStream(zipUri)
+                    ?: throw IOException("Cannot open ZIP")
+                inputStream.use {
+                    ZipInputStream(inputStream).use { zis ->
+                        var entry = zis.nextEntry
+                        var zipEntryCount = 0
+                        while (entry != null) {
+                            if (Thread.currentThread().isInterrupted) {
+                                throw InterruptedException("ZIP extraction interrupted")
+                            }
+                            zipEntryCount++
+                            if (zipEntryCount > MAX_ZIP_ENTRIES) {
+                                recordSkipped("ZIP entry limit reached ($MAX_ZIP_ENTRIES); remaining entries were skipped")
                                 break
                             }
-                            entry = zis.nextEntry
-                            continue
-                        }
+                            val entryName = entry.name
 
-                        // Get just the filename (without path)
-                        val fileName = entryName.substringAfterLast("/")
-                        if (fileName.isBlank()) {
-                            try {
-                                totalProcessedEntryBytes += discardZipEntryBounded(
-                                    zis,
-                                    MAX_ZIP_TOTAL_BYTES - totalProcessedEntryBytes,
-                                )
-                            } catch (error: ZipEntryLimitExceededException) {
-                                recordSkipped(
-                                    "$entryName (${error.message}); remaining ZIP entries were skipped"
-                                )
+                            // Skip directories, hidden files, and macOS metadata
+                            if (entry.isDirectory ||
+                                entryName.startsWith("__MACOSX") ||
+                                entryName.split("/").any { it.startsWith(".") }
+                            ) {
+                                try {
+                                    totalProcessedEntryBytes += discardZipEntryBounded(
+                                        zis,
+                                        MAX_ZIP_TOTAL_BYTES - totalProcessedEntryBytes,
+                                    )
+                                } catch (error: ZipEntryLimitExceededException) {
+                                    recordSkipped(
+                                        "$entryName (${error.message}); remaining ZIP entries were skipped"
+                                    )
+                                    break
+                                }
+                                entry = zis.nextEntry
+                                continue
+                            }
+
+                            // Get just the filename (without path)
+                            val fileName = entryName.substringAfterLast("/")
+                            if (fileName.isBlank()) {
+                                try {
+                                    totalProcessedEntryBytes += discardZipEntryBounded(
+                                        zis,
+                                        MAX_ZIP_TOTAL_BYTES - totalProcessedEntryBytes,
+                                    )
+                                } catch (error: ZipEntryLimitExceededException) {
+                                    recordSkipped(
+                                        "$entryName (${error.message}); remaining ZIP entries were skipped"
+                                    )
+                                    break
+                                }
+                                entry = zis.nextEntry
+                                continue
+                            }
+
+                            if (extractedFilesCount >= MAX_ZIP_EXTRACT_FILES) {
+                                recordSkipped("$fileName (file count limit reached); remaining ZIP entries were skipped")
                                 break
                             }
-                            entry = zis.nextEntry
-                            continue
-                        }
 
-                        if (extractedFilesCount >= MAX_ZIP_EXTRACT_FILES) {
-                            recordSkipped("$fileName (file count limit reached); remaining ZIP entries were skipped")
-                            break
-                        }
+                            val remainingTotalBytes = MAX_ZIP_TOTAL_BYTES - totalProcessedEntryBytes
+                            if (remainingTotalBytes <= 0L) {
+                                recordSkipped("$fileName (total extraction limit reached); remaining ZIP entries were skipped")
+                                break
+                            }
 
-                        val remainingTotalBytes = MAX_ZIP_TOTAL_BYTES - totalProcessedEntryBytes
-                        if (remainingTotalBytes <= 0L) {
-                            recordSkipped("$fileName (total extraction limit reached); remaining ZIP entries were skipped")
-                            break
-                        }
+                            val ext = fileName.substringAfterLast(".", "").lowercase()
 
-                        val ext = fileName.substringAfterLast(".", "").lowercase()
-
-                        try {
-                            when {
-                                ext in IMAGE_EXTENSIONS -> {
-                                    val savedName = buildUuidFileName(displayName = fileName, mimeType = "image/$ext")
-                                    val file = dir.resolve(savedName)
-                                    val written = copyZipEntryBounded(
-                                        zis,
-                                        file,
-                                        MAX_ZIP_SINGLE_FILE_BYTES,
-                                        remainingTotalBytes,
-                                    )
-                                    totalProcessedEntryBytes += written
-                                    extractedFilesCount++
-                                    trackManagedFile(
-                                        folder = FileFolders.UPLOAD,
-                                        file = file,
-                                        displayName = fileName,
-                                        mimeType = "image/$ext"
-                                    )
-                                    images.add(file.toUri())
-                                }
-
-                                ext in TEXT_EXTENSIONS -> {
-                                    val mime = FileUtils.guessMimeTypeFromExtension(ext)
-                                    val savedName = buildUuidFileName(displayName = fileName, mimeType = mime)
-                                    val file = dir.resolve(savedName)
-                                    val written = copyZipEntryBounded(
-                                        zis,
-                                        file,
-                                        MAX_ZIP_SINGLE_FILE_BYTES,
-                                        remainingTotalBytes,
-                                    )
-                                    totalProcessedEntryBytes += written
-                                    extractedFilesCount++
-                                    trackManagedFile(
-                                        folder = FileFolders.UPLOAD,
-                                        file = file,
-                                        displayName = fileName,
-                                        mimeType = mime
-                                    )
-                                    documents.add(
-                                        UIMessagePart.Document(
-                                            url = file.toUri().toString(),
-                                            fileName = fileName,
-                                            mime = mime
+                            try {
+                                when {
+                                    ext in IMAGE_EXTENSIONS -> {
+                                        val savedName = buildUuidFileName(displayName = fileName, mimeType = "image/$ext")
+                                        val file = dir.resolve(savedName)
+                                        val written = copyZipEntryBounded(
+                                            zis,
+                                            file,
+                                            MAX_ZIP_SINGLE_FILE_BYTES,
+                                            remainingTotalBytes,
                                         )
-                                    )
-                                }
-
-                                ext == "pdf" || ext in setOf(
-                                    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "epub"
-                                ) -> {
-                                    val mime = FileUtils.guessMimeTypeFromExtension(ext)
-                                    val savedName = buildUuidFileName(displayName = fileName, mimeType = mime)
-                                    val file = dir.resolve(savedName)
-                                    val written = copyZipEntryBounded(
-                                        zis,
-                                        file,
-                                        MAX_ZIP_SINGLE_FILE_BYTES,
-                                        remainingTotalBytes,
-                                    )
-                                    totalProcessedEntryBytes += written
-                                    extractedFilesCount++
-                                    trackManagedFile(
-                                        folder = FileFolders.UPLOAD,
-                                        file = file,
-                                        displayName = fileName,
-                                        mimeType = mime
-                                    )
-                                    documents.add(
-                                        UIMessagePart.Document(
-                                            url = file.toUri().toString(),
-                                            fileName = fileName,
-                                            mime = mime
+                                        createdFiles += file
+                                        totalProcessedEntryBytes += written
+                                        extractedFilesCount++
+                                        trackManagedFile(
+                                            folder = FileFolders.UPLOAD,
+                                            file = file,
+                                            displayName = fileName,
+                                            mimeType = "image/$ext"
                                         )
-                                    )
-                                }
+                                        images.add(file.toUri())
+                                    }
 
-                                ext == "zip" -> {
-                                    recordSkipped(fileName)
-                                    totalProcessedEntryBytes += discardZipEntryBounded(zis, remainingTotalBytes)
-                                }
-
-                                else -> {
-                                    val maxUnknown = minOf(
-                                        MAX_ZIP_UNKNOWN_TEXT_BYTES.toLong(),
-                                        remainingTotalBytes
-                                    ).toInt()
-                                    val bytes = readZipEntryUpTo(zis, maxUnknown)
-                                    if (bytes != null) {
-                                        totalProcessedEntryBytes += bytes.size
-                                        val text = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()
-                                        if (text != null && text.isValidUtf8Text()) {
-                                            val mime = "text/plain"
-                                            val savedName = buildUuidFileName(displayName = fileName, mimeType = mime)
-                                            val file = dir.resolve(savedName)
-                                            file.writeBytes(bytes)
-                                            extractedFilesCount++
-                                            trackManagedFile(
-                                                folder = FileFolders.UPLOAD,
-                                                file = file,
-                                                displayName = fileName,
-                                                mimeType = mime
+                                    ext in TEXT_EXTENSIONS -> {
+                                        val mime = FileUtils.guessMimeTypeFromExtension(ext)
+                                        val savedName = buildUuidFileName(displayName = fileName, mimeType = mime)
+                                        val file = dir.resolve(savedName)
+                                        val written = copyZipEntryBounded(
+                                            zis,
+                                            file,
+                                            MAX_ZIP_SINGLE_FILE_BYTES,
+                                            remainingTotalBytes,
+                                        )
+                                        createdFiles += file
+                                        totalProcessedEntryBytes += written
+                                        extractedFilesCount++
+                                        trackManagedFile(
+                                            folder = FileFolders.UPLOAD,
+                                            file = file,
+                                            displayName = fileName,
+                                            mimeType = mime
+                                        )
+                                        documents.add(
+                                            UIMessagePart.Document(
+                                                url = file.toUri().toString(),
+                                                fileName = fileName,
+                                                mime = mime
                                             )
-                                            documents.add(
-                                                UIMessagePart.Document(
-                                                    url = file.toUri().toString(),
-                                                    fileName = fileName,
-                                                    mime = mime
-                                                )
+                                        )
+                                    }
+
+                                    ext == "pdf" || ext in setOf(
+                                        "doc", "docx", "xls", "xlsx", "ppt", "pptx", "epub"
+                                    ) -> {
+                                        val mime = FileUtils.guessMimeTypeFromExtension(ext)
+                                        val savedName = buildUuidFileName(displayName = fileName, mimeType = mime)
+                                        val file = dir.resolve(savedName)
+                                        val written = copyZipEntryBounded(
+                                            zis,
+                                            file,
+                                            MAX_ZIP_SINGLE_FILE_BYTES,
+                                            remainingTotalBytes,
+                                        )
+                                        createdFiles += file
+                                        totalProcessedEntryBytes += written
+                                        extractedFilesCount++
+                                        trackManagedFile(
+                                            folder = FileFolders.UPLOAD,
+                                            file = file,
+                                            displayName = fileName,
+                                            mimeType = mime
+                                        )
+                                        documents.add(
+                                            UIMessagePart.Document(
+                                                url = file.toUri().toString(),
+                                                fileName = fileName,
+                                                mime = mime
+                                            )
+                                        )
+                                    }
+
+                                    ext == "zip" -> {
+                                        recordSkipped(fileName)
+                                        totalProcessedEntryBytes += discardZipEntryBounded(zis, remainingTotalBytes)
+                                    }
+
+                                    else -> {
+                                        val maxUnknown = minOf(
+                                            MAX_ZIP_UNKNOWN_TEXT_BYTES.toLong(),
+                                            remainingTotalBytes
+                                        ).toInt()
+                                        val readResult = readUnknownZipEntryBounded(zis, maxUnknown)
+                                        totalProcessedEntryBytes += readResult.bytesRead
+                                        if (readResult.exceededTextLimit) {
+                                            recordSkipped(fileName)
+                                            totalProcessedEntryBytes += discardZipEntryBounded(
+                                                zis,
+                                                MAX_ZIP_TOTAL_BYTES - totalProcessedEntryBytes,
                                             )
                                         } else {
-                                            recordSkipped(fileName)
+                                            val bytes = readResult.bytes
+                                            val text = bytes?.let {
+                                                runCatching { String(it, Charsets.UTF_8) }.getOrNull()
+                                            }
+                                            if (bytes != null && text != null && text.isValidUtf8Text()) {
+                                                val mime = "text/plain"
+                                                val savedName = buildUuidFileName(displayName = fileName, mimeType = mime)
+                                                val file = dir.resolve(savedName)
+                                                file.writeBytes(bytes)
+                                                createdFiles += file
+                                                extractedFilesCount++
+                                                trackManagedFile(
+                                                    folder = FileFolders.UPLOAD,
+                                                    file = file,
+                                                    displayName = fileName,
+                                                    mimeType = mime
+                                                )
+                                                documents.add(
+                                                    UIMessagePart.Document(
+                                                        url = file.toUri().toString(),
+                                                        fileName = fileName,
+                                                        mime = mime
+                                                    )
+                                                )
+                                            } else {
+                                                recordSkipped(fileName)
+                                            }
                                         }
-                                    } else {
-                                        recordSkipped(fileName)
                                     }
                                 }
+                            } catch (error: ZipEntryLimitExceededException) {
+                                recordSkipped(
+                                    "$fileName (${error.message}); remaining ZIP entries were skipped"
+                                )
+                                break
                             }
-                        } catch (error: ZipEntryLimitExceededException) {
-                            recordSkipped(
-                                "$fileName (${error.message}); remaining ZIP entries were skipped"
-                            )
-                            break
+
+                            zis.closeEntry()
+                            entry = zis.nextEntry
                         }
-
-                        zis.closeEntry()
-                        entry = zis.nextEntry
                     }
                 }
-            }
 
-            if (skippedFiles.isNotEmpty()) {
-                val summaryText = buildString {
-                    appendLine("Files in '$zipFileName' that could not be extracted or were skipped:")
-                    skippedFiles.forEach { appendLine("- $it") }
-                    if (omittedSkippedFiles > 0) {
-                        appendLine("- $omittedSkippedFiles additional skipped entries omitted")
+                if (skippedFiles.isNotEmpty()) {
+                    val summaryText = buildString {
+                        appendLine("Files in '$zipFileName' that could not be extracted or were skipped:")
+                        skippedFiles.forEach { appendLine("- $it") }
+                        if (omittedSkippedFiles > 0) {
+                            appendLine("- $omittedSkippedFiles additional skipped entries omitted")
+                        }
                     }
-                }
-                val summaryDoc = createChatTextFile(summaryText)
-                documents.add(
-                    UIMessagePart.Document(
-                        url = summaryDoc.url,
-                        fileName = "${zipFileName}_skipped_files.txt",
-                        mime = "text/plain"
+                    val summaryDoc = createChatTextFile(summaryText)
+                    documents.add(
+                        UIMessagePart.Document(
+                            url = summaryDoc.url,
+                            fileName = "${zipFileName}_skipped_files.txt",
+                            mime = "text/plain"
+                        )
                     )
-                )
-            }
+                }
 
-            return ZipExtractResult(documents = documents, images = images, hasSkippedEntries = skippedFiles.isNotEmpty())
+                return ZipExtractResult(documents = documents, images = images, hasSkippedEntries = skippedFiles.isNotEmpty())
+            } catch (error: Throwable) {
+                createdFiles.forEach { it.delete() }
+                throw error
+            }
         }
     }
 
@@ -842,8 +1073,8 @@ class FilesManager(
         }
     }
 
-    private fun discardZipEntryBounded(input: InputStream, maxBytes: Long): Long {
-        if (maxBytes <= 0L) {
+    internal fun discardZipEntryBounded(input: InputStream, maxBytes: Long): Long {
+        if (maxBytes < 0L) {
             throw ZipEntryLimitExceededException("archive exceeds the ${MAX_ZIP_TOTAL_BYTES / (1024 * 1024)} MiB extraction limit")
         }
         val buffer = ByteArray(8192)
@@ -862,21 +1093,33 @@ class FilesManager(
 
     private class ZipEntryLimitExceededException(message: String) : IOException(message)
 
-    private fun readZipEntryUpTo(input: InputStream, maxBytes: Int): ByteArray? {
-        if (maxBytes <= 0) return null
+    private data class UnknownEntryReadResult(
+        val bytes: ByteArray?,
+        val bytesRead: Long,
+        val exceededTextLimit: Boolean,
+    )
+
+    private fun readUnknownZipEntryBounded(input: InputStream, maxBytes: Int): UnknownEntryReadResult {
+        if (maxBytes <= 0) {
+            return UnknownEntryReadResult(bytes = null, bytesRead = 0L, exceededTextLimit = true)
+        }
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(4096)
-        var total = 0
+        var total = 0L
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
             total += read
             if (total > maxBytes) {
-                throw ZipEntryLimitExceededException("entry exceeds the $maxBytes byte text extraction limit")
+                return UnknownEntryReadResult(bytes = null, bytesRead = total, exceededTextLimit = true)
             }
             output.write(buffer, 0, read)
         }
-        return output.toByteArray().takeIf { it.isNotEmpty() }
+        return UnknownEntryReadResult(
+            bytes = output.toByteArray().takeIf { it.isNotEmpty() },
+            bytesRead = total,
+            exceededTextLimit = false,
+        )
     }
 
     private fun String.isValidUtf8Text(): Boolean {
@@ -899,6 +1142,8 @@ data class ZipExtractResult(
 
 object FileFolders {
     const val UPLOAD = "upload"
+    const val IMAGE_HUB = "imagehub"
+    const val PERSONA_REFS = "persona_refs"
     const val SKILLS = "skills"
 }
 

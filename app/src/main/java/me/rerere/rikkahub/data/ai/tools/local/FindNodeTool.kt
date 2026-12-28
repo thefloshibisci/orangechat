@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -9,6 +9,7 @@ package me.rerere.rikkahub.data.ai.tools.local
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -22,31 +23,88 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.AgentTurnTracker
 import me.rerere.rikkahub.data.ai.tools.ToolInvocationContext
 import me.rerere.rikkahub.service.ActionLogEntry
+import me.rerere.rikkahub.service.RikkaAccessibilityService
+import me.rerere.rikkahub.service.readable
+import me.rerere.rikkahub.service.releaseNode
+import me.rerere.rikkahub.service.traverseTree
+import me.rerere.rikkahub.service.useNode
 
 private val ALLOWED_BY = setOf("text", "content_description", "view_id_resource_name")
 
-private fun findMatches(
-    root: AccessibilityNodeInfo,
+internal fun matchesSelector(candidate: CharSequence?, value: String, exact: Boolean): Boolean =
+    candidate != null && if (exact) candidate.toString() == value else candidate.contains(value)
+
+private inline fun withAncestor(
+    target: AccessibilityNodeInfo,
+    predicate: (AccessibilityNodeInfo) -> Boolean,
+    action: (AccessibilityNodeInfo) -> JsonObject,
+): JsonObject? {
+    var node = target
+    repeat(49) {
+        val parent = try {
+            if (!node.readable) return null
+            if (predicate(node)) return action(node)
+            node.parent
+        } finally {
+            if (node !== target) node.releaseNode()
+        }
+        node = parent ?: return null
+    }
+    if (node !== target) node.releaseNode()
+    return null
+}
+
+private suspend fun RikkaAccessibilityService.selectNodes(
     by: String,
     value: String,
-): List<AccessibilityNodeInfo> {
-    return when (by) {
-        "view_id_resource_name" -> root.findAccessibilityNodeInfosByViewId(value).orEmpty()
-        "text" -> root.findAccessibilityNodeInfosByText(value).orEmpty().filter {
-            it.text?.toString() == value
-        }
-        "content_description" -> {
-            val out = mutableListOf<AccessibilityNodeInfo>()
-            fun walk(n: AccessibilityNodeInfo) {
-                if (n.contentDescription?.toString() == value) out.add(n)
-                for (i in 0 until n.childCount) {
-                    n.getChild(i)?.let { walk(it) }
+    pkgFilter: String?,
+    exact: Boolean,
+    nth: Int? = null,
+    action: ((AccessibilityNodeInfo) -> JsonObject)? = null,
+): JsonObject {
+    fun errorResult(reason: String, pkg: String? = null) = buildJsonObject {
+        put("error", reason)
+        if (pkg != null) put("current", pkg)
+        if (nth == null) put("matches", buildJsonArray {})
+    }
+    val root = rootInActiveWindow ?: return errorResult("no_active_window")
+    return root.useNode {
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkgFilter != null && pkgFilter != pkg) return errorResult("wrong_foreground_app", pkg.take(512))
+        val output = NodeOutput()
+        var count = 0
+        var result: JsonObject? = null
+        val scan = traverseTree(root, cap = if (nth == null) 50 else 4096, filter = { node, _ ->
+            val candidate = when (by) {
+                "text" -> node.text
+                "content_description" -> node.contentDescription
+                else -> node.viewIdResourceName
+            }
+            matchesSelector(candidate, value, exact)
+        }) { node, _, _ ->
+            val index = count++
+            when {
+                nth == null -> output.add(nodeToJson(node, root.windowId, index))
+                index != nth -> true
+                else -> {
+                    result = checkNotNull(action)(node)
+                    false
                 }
             }
-            walk(root)
-            out
         }
-        else -> emptyList()
+        if (nth != null) return result ?: buildJsonObject {
+            put("error", when {
+                scan.truncated -> "search_truncated"
+                count == 0 -> "no_match"
+                else -> "nth_out_of_range"
+            })
+            put("available", count)
+        }
+        appendLog(ActionLogEntry("find_node", "$by -> ${output.nodes.size}", true, System.currentTimeMillis()))
+        buildJsonObject {
+            put("matches", buildJsonArray { output.nodes.forEach { add(it) } })
+            put("truncated", scan.truncated)
+        }
     }
 }
 
@@ -78,7 +136,11 @@ fun findNodeTool(
                 })
                 put("value", buildJsonObject {
                     put("type", "string")
-                    put("description", "Exact value to match")
+                    put("description", "Selector value")
+                })
+                put("exact", buildJsonObject {
+                    put("type", "boolean")
+                    put("description", "Exact match by default. Set false for case-sensitive substring matching.")
                 })
                 put("package_name", buildJsonObject {
                     put("type", "string")
@@ -89,9 +151,12 @@ fun findNodeTool(
         )
     },
     execute = { input ->
-        me.rerere.rikkahub.service.RikkaAccessibilityService.instance?.let { wakeScreenIfNeeded(it) }
         val (by, value, pkgFilter) = parseSelector(input)
-        if (by == null || by !in ALLOWED_BY || value == null) {
+        val exact = input.jsonObject["exact"]?.jsonPrimitive?.booleanOrNull
+            ?: if ("exact" in input.jsonObject) return@Tool listOf(UIMessagePart.Text(
+                buildJsonObject { put("error", "exact must be boolean") }.toString()
+            )) else true
+        if (by == null || by !in ALLOWED_BY || value == null || (!exact && value.isBlank())) {
             return@Tool listOf(
                 UIMessagePart.Text(
                     buildJsonObject {
@@ -101,37 +166,10 @@ fun findNodeTool(
             )
         }
         val payload = AccessibilityServiceHandle.withService { svc ->
-            val root = svc.rootInActiveWindow
-            if (root == null) {
-                return@withService buildJsonObject {
-                    put("error", "no_active_window")
-                    put("matches", buildJsonArray {})
-                }
-            }
-            val pkg = root.packageName?.toString().orEmpty()
-            if (pkgFilter != null && pkgFilter != pkg) {
-                return@withService buildJsonObject {
-                    put("error", "wrong_foreground_app")
-                    put("current", pkg)
-                    put("matches", buildJsonArray {})
-                }
-            }
-            val matches = findMatches(root, by, value).take(50)
-            svc.appendLog(
-                ActionLogEntry(
-                    type = "find_node",
-                    paramsSummary = "$by=\"${value.take(40)}\" -> ${matches.size}",
-                    success = true,
-                    timestampMs = System.currentTimeMillis(),
-                )
-            )
-            buildJsonObject {
-                put("matches", buildJsonArray {
-                    matches.forEachIndexed { i, n -> add(nodeToJson(n, root.windowId, i)) }
-                })
-            }
+            wakeScreenIfNeeded(svc)?.let { return@withService it }
+            svc.selectNodes(by, value, pkgFilter, exact)
         }
-        streamer.streamIfHeadless(invocationContext, "FindNode $by=\"${value.take(30)}\"")
+        streamer.streamIfHeadless(invocationContext, "FindNode $by")
         listOf(UIMessagePart.Text(payload.toString()))
     }
 )
@@ -155,6 +193,10 @@ fun clickNodeTool(
                     put("enum", buildJsonArray { add("text"); add("content_description"); add("view_id_resource_name") })
                 })
                 put("value", buildJsonObject { put("type", "string") })
+                put("exact", buildJsonObject {
+                    put("type", "boolean")
+                    put("description", "Exact match by default. Set false for case-sensitive substring matching.")
+                })
                 put("package_name", buildJsonObject { put("type", "string") })
                 put("nth", buildJsonObject {
                     put("type", "integer")
@@ -166,10 +208,13 @@ fun clickNodeTool(
     },
     execute = { input ->
         AgentTurnTracker.recordAutomationAction()
-        me.rerere.rikkahub.service.RikkaAccessibilityService.instance?.let { wakeScreenIfNeeded(it) }
         val (by, value, pkgFilter) = parseSelector(input)
-        val nth = input.jsonObject["nth"]?.jsonPrimitive?.intOrNull ?: 0
-        if (by == null || by !in ALLOWED_BY || value == null) {
+        val exact = input.jsonObject["exact"]?.jsonPrimitive?.booleanOrNull
+            ?: if ("exact" in input.jsonObject) return@Tool listOf(UIMessagePart.Text(
+                buildJsonObject { put("error", "exact must be boolean") }.toString()
+            )) else true
+        val nth = input.jsonObject["nth"]?.jsonPrimitive?.intOrNull ?: if ("nth" in input.jsonObject) -1 else 0
+        if (by == null || by !in ALLOWED_BY || value == null || (!exact && value.isBlank())) {
             return@Tool listOf(
                 UIMessagePart.Text(
                     buildJsonObject {
@@ -188,53 +233,27 @@ fun clickNodeTool(
             )
         }
         val payload = AccessibilityServiceHandle.withService { svc ->
-            val root = svc.rootInActiveWindow
-            if (root == null) {
-                return@withService buildJsonObject { put("error", "no_active_window") }
-            }
-            val pkg = root.packageName?.toString().orEmpty()
-            if (pkgFilter != null && pkgFilter != pkg) {
-                return@withService buildJsonObject {
-                    put("error", "wrong_foreground_app")
-                    put("current", pkg)
-                }
-            }
-            val matches = findMatches(root, by, value)
-            if (matches.isEmpty()) {
-                return@withService buildJsonObject { put("error", "no_match") }
-            }
-            if (nth >= matches.size) {
-                return@withService buildJsonObject {
-                    put("error", "nth_out_of_range")
-                    put("available", matches.size)
-                }
-            }
-            val target = matches[nth]
-            val clickable = svc.resolveClickable(target)
-                ?: return@withService buildJsonObject { put("error", "no_clickable_ancestor") }
-            val ok = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            svc.appendLog(
-                ActionLogEntry(
-                    type = "click_node",
-                    paramsSummary = "$by=\"${value.take(40)}\" nth=$nth -> ${if (ok) "ok" else "fail"}",
-                    success = ok,
-                    timestampMs = System.currentTimeMillis(),
-                )
-            )
-            buildJsonObject {
-                put("success", ok)
-                put("clicked", buildJsonObject {
-                    val rect = android.graphics.Rect()
-                    clickable.getBoundsInScreen(rect)
-                    put("bounds", buildJsonArray {
-                        add(rect.left); add(rect.top); add(rect.right); add(rect.bottom)
-                    })
-                    put("text", clickable.text?.toString() ?: "")
-                    put("resolved_via_ancestor", clickable !== target)
-                })
+            wakeScreenIfNeeded(svc)?.let { return@withService it }
+            svc.selectNodes(by, value, pkgFilter, exact, nth) { target ->
+                withAncestor(target, { it.isClickable }) { clickable ->
+                    val ok = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    svc.appendLog(ActionLogEntry("click_node", "$by nth=$nth", ok, System.currentTimeMillis()))
+                    buildJsonObject {
+                        put("success", ok)
+                        put("clicked", buildJsonObject {
+                            val rect = android.graphics.Rect()
+                            clickable.getBoundsInScreen(rect)
+                            put("bounds", buildJsonArray {
+                                add(rect.left); add(rect.top); add(rect.right); add(rect.bottom)
+                            })
+                            put("text", clickable.text?.toString()?.take(512).orEmpty())
+                            put("resolved_via_ancestor", clickable !== target)
+                        })
+                    }
+                } ?: buildJsonObject { put("error", "no_clickable_ancestor") }
             }
         }
-        streamer.streamIfHeadless(invocationContext, "ClickNode $by=\"${value.take(30)}\"")
+        streamer.streamIfHeadless(invocationContext, "ClickNode $by")
         listOf(UIMessagePart.Text(payload.toString()))
     }
 )
@@ -273,6 +292,10 @@ fun setTextTool(
                     put("type", "string")
                     put("description", "The text to set on the matched node")
                 })
+                put("exact", buildJsonObject {
+                    put("type", "boolean")
+                    put("description", "Exact match by default. Set false for case-sensitive substring matching.")
+                })
                 put("package_name", buildJsonObject {
                     put("type", "string")
                     put("description", "Optional foreground package guard")
@@ -287,11 +310,14 @@ fun setTextTool(
     },
     execute = { input ->
         AgentTurnTracker.recordAutomationAction()
-        me.rerere.rikkahub.service.RikkaAccessibilityService.instance?.let { wakeScreenIfNeeded(it) }
         val (by, value, pkgFilter) = parseSelector(input)
-        val nth = input.jsonObject["nth"]?.jsonPrimitive?.intOrNull ?: 0
+        val exact = input.jsonObject["exact"]?.jsonPrimitive?.booleanOrNull
+            ?: if ("exact" in input.jsonObject) return@Tool listOf(UIMessagePart.Text(
+                buildJsonObject { put("error", "exact must be boolean") }.toString()
+            )) else true
+        val nth = input.jsonObject["nth"]?.jsonPrimitive?.intOrNull ?: if ("nth" in input.jsonObject) -1 else 0
         val newText = input.jsonObject["text"]?.jsonPrimitive?.contentOrNull
-        if (by == null || by !in ALLOWED_BY || value == null || newText == null) {
+        if (by == null || by !in ALLOWED_BY || value == null || (!exact && value.isBlank()) || newText == null) {
             return@Tool listOf(
                 UIMessagePart.Text(
                     buildJsonObject {
@@ -308,60 +334,26 @@ fun setTextTool(
             )
         }
         val payload = AccessibilityServiceHandle.withService { svc ->
-            val root = svc.rootInActiveWindow
-                ?: return@withService buildJsonObject { put("error", "no_active_window") }
-            val pkg = root.packageName?.toString().orEmpty()
-            if (pkgFilter != null && pkgFilter != pkg) {
-                return@withService buildJsonObject {
-                    put("error", "wrong_foreground_app")
-                    put("current", pkg)
-                }
-            }
-            val matches = findMatches(root, by, value)
-            if (matches.isEmpty()) {
-                return@withService buildJsonObject { put("error", "no_match") }
-            }
-            if (nth >= matches.size) {
-                return@withService buildJsonObject {
-                    put("error", "nth_out_of_range")
-                    put("available", matches.size)
-                }
-            }
-            val target = matches[nth]
-            // ACTION_SET_TEXT requires the node to be editable. Walk up the parent chain
-            // looking for one - some apps wrap their EditText in a non-editable container.
-            var editable: AccessibilityNodeInfo? = target
-            while (editable != null && !editable.isEditable) {
-                editable = editable.parent
-            }
-            if (editable == null) {
-                return@withService buildJsonObject {
+            wakeScreenIfNeeded(svc)?.let { return@withService it }
+            svc.selectNodes(by, value, pkgFilter, exact, nth) { target ->
+                withAncestor(target, { it.isEditable }) { editable ->
+                    val args = android.os.Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
+                    }
+                    val ok = editable.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    svc.appendLog(ActionLogEntry("set_text", "$by nth=$nth", ok, System.currentTimeMillis()))
+                    buildJsonObject {
+                        put("success", ok)
+                        if (!ok) put("reason", "action_rejected")
+                        put("set_to", newText.take(512))
+                    }
+                } ?: buildJsonObject {
                     put("error", "node_not_editable")
-                    put("recovery", "The matched node is not an editable input. Terminals (Termux) render natively and do not expose editable nodes; use termux_run_command instead.")
+                    put("recovery", "Select an editable field. For Termux use termux_run_command.")
                 }
-            }
-            val args = android.os.Bundle().apply {
-                putCharSequence(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                    newText
-                )
-            }
-            val ok = editable.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            svc.appendLog(
-                ActionLogEntry(
-                    type = "set_text",
-                    paramsSummary = "$by=\"${value.take(30)}\" -> \"${newText.take(30)}\"",
-                    success = ok,
-                    timestampMs = System.currentTimeMillis(),
-                )
-            )
-            buildJsonObject {
-                put("success", ok)
-                if (!ok) put("reason", "action_rejected")
-                put("set_to", newText)
             }
         }
-        streamer.streamIfHeadless(invocationContext, "SetText $by=\"${value.take(20)}\" -> \"${newText.take(20)}\"")
+        streamer.streamIfHeadless(invocationContext, "SetText $by")
         listOf(UIMessagePart.Text(payload.toString()))
     }
 )

@@ -25,9 +25,15 @@ class ListenShareTest {
             ListenSong("123", "歌", "人", cover = "file:///private/image"),
             List(30) { "一句" }, "话".repeat(9000),
         ))!!
-        assertEquals(8, restored.lines.size)
+        assertEquals(30, restored.lines.size)
         assertEquals(6000, restored.message.length)
         assertEquals("", restored.song.cover)
+
+        val capped = parseListenShare(listenShareText(
+            ListenSong("123", "歌", "人"),
+            List(250) { "一句" }, "",
+        ))!!
+        assertEquals(200, capped.lines.size)
     }
 
     @Test fun headlessAndUnknownCallersHaveNoMusicTool() {

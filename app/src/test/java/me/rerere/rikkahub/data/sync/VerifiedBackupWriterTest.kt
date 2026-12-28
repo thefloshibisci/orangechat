@@ -203,6 +203,32 @@ class VerifiedBackupWriterTest {
     }
 
     @Test
+    fun `archive without settings json is rejected before writing`() {
+        val source = Files.createTempFile("verified-backup-empty", ".zip").toFile()
+        ZipOutputStream(source.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("rikka_hub.db"))
+            zip.write("db".toByteArray())
+            zip.closeEntry()
+        }
+        var openedOutput = false
+        try {
+            expectFailure {
+                VerifiedBackupWriter.copyAndVerify(
+                    source,
+                    output = {
+                        openedOutput = true
+                        ByteArrayOutputStream()
+                    },
+                    readBack = { ByteArrayInputStream(byteArrayOf()) },
+                )
+            }
+            assertFalse(openedOutput)
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
     fun `oversized settings metadata is rejected before writing`() {
         val source = archive(settingsBytes = ByteArray(20 * 1024 * 1024 + 1))
         var openedOutput = false

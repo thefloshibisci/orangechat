@@ -1,11 +1,17 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
 
 package me.rerere.rikkahub.ui.pages.setting
 
+import androidx.compose.foundation.clickable
+import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.plugin.imagehub.ImageHubService
+import me.rerere.rikkahub.plugin.manager.PluginManager
+import me.rerere.rikkahub.plugin.model.PluginInfo
+import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.Delete01
@@ -18,7 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.theme.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.semantics.Role
@@ -33,7 +39,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
+import me.rerere.rikkahub.ui.theme.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.LaunchedEffect
@@ -87,18 +93,47 @@ import java.io.File
 fun SettingFilesPage(
     filesManager: FilesManager = koinInject(),
     chatService: ChatService = koinInject(),
+    imageHubService: ImageHubService = koinInject(),
+    pluginManager: PluginManager = koinInject(),
+    onOpenPluginWebView: ((pluginId: String, entryPath: String) -> Unit)? = null,
 ) {
+    val plugins by pluginManager.plugins.collectAsState()
+    SettingFilesContent(filesManager, { chatService }, imageHubService, plugins, onOpenPluginWebView)
+}
+
+private enum class FilesTab(val label: String) {
+    UPLOAD("上传文件"), GENERATED("生成图片"), SHARED("已共享")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingFilesContent(
+    filesManager: FilesManager,
+    chatService: () -> ChatService,
+    imageHubService: ImageHubService,
+    plugins: List<PluginInfo>,
+    onOpenPluginWebView: ((String, String) -> Unit)?,
+) {
+    val openPlugin = onOpenPluginWebView ?: LocalNavController.current.let { nav ->
+        { id: String, entry: String -> nav.navigate(Screen.PluginWebView(id, entry)) }
+    }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
-    val folders = remember { listOf(FileFolders.UPLOAD) }
+    var tab by remember { mutableStateOf(FilesTab.UPLOAD) }
+    var upload by remember { mutableStateOf<ManagedFileEntity?>(null) }
+    upload?.let { file ->
+        WorkbenchDetails(
+            WorkbenchImage.Upload(file, filesManager.getFile(file)), imageHubService, plugins, openPlugin,
+            onDismiss = { upload = null },
+        )
+    }
 
     // 预先获取字符串资源
     val deletedToast = stringResource(R.string.setting_files_page_deleted_toast)
     val deleteFailedToast = stringResource(R.string.setting_files_page_delete_failed_toast)
 
-    var selectedFolder by remember { mutableStateOf(FileFolders.UPLOAD) }
     var pendingDelete by remember { mutableStateOf<Set<Long>?>(null) }
     // True when pendingDelete came from the unreferenced-attachment scan (different warning text).
     var pendingUnreferenced by remember { mutableStateOf(false) }
@@ -108,7 +143,8 @@ fun SettingFilesPage(
     var busy by remember { mutableStateOf(false) }
     var showCleanupSheet by remember { mutableStateOf(false) }
     var cleanupMode by remember { mutableStateOf(CleanupMode.INVALID_ATTACHMENTS) }
-    val files by filesManager.observe(selectedFolder).collectAsState(initial = emptyList())
+    val files by remember(filesManager) { filesManager.observe(FileFolders.UPLOAD) }
+        .collectAsState(initial = emptyList())
 
     LaunchedEffect(files) {
         selectedIds = selectedIds.intersect(files.map { it.id }.toSet())
@@ -130,7 +166,7 @@ fun SettingFilesPage(
                         busy = true
                         scope.launch {
                             try {
-                                val summary = chatService.previewDuplicateAttachments()
+                                val summary = chatService().previewDuplicateAttachments()
                                 if (summary.files == 0) toaster.show("没有找到重复的附件") else pendingMerge = summary
                             } catch (e: CancellationException) {
                                 throw e
@@ -144,7 +180,7 @@ fun SettingFilesPage(
                         busy = true
                         scope.launch {
                             try {
-                                val targets = chatService.findUnreferencedAttachments()
+                                val targets = chatService().findUnreferencedAttachments()
                                 if (targets.isEmpty()) {
                                     toaster.show("没有找到无人引用的附件")
                                 } else {
@@ -163,7 +199,7 @@ fun SettingFilesPage(
                         busy = true
                         scope.launch {
                             try {
-                                val (removed, repaired) = chatService.cleanInvalidAttachments()
+                                val (removed, repaired) = chatService().cleanInvalidAttachments()
                                 toaster.show("已清理 $removed 个文件，修复 $repaired 条消息节点")
                             } catch (e: CancellationException) {
                                 throw e
@@ -210,7 +246,7 @@ fun SettingFilesPage(
             text = {
                 Text(
                     "找到 ${summary.files} 个与其他附件内容完全相同的副本，共 ${formatBytes(summary.bytes)}。" +
-                        "聊天里的引用会改指向保留的那一份，然后删除副本。图片和文字都不会丢失。" +
+                        "聊天里的引用和已共享的“跟随原图”引用会改指向保留的那一份，然后删除副本。图片和文字都不会丢失。" +
                         "会修改聊天记录，建议先导出聊天备份。"
                 )
             },
@@ -220,7 +256,7 @@ fun SettingFilesPage(
                     busy = true
                     scope.launch {
                         try {
-                            val result = chatService.mergeDuplicateAttachments()
+                            val result = chatService().mergeDuplicateAttachments()
                             toaster.show(
                                 "已合并 ${result.removed} 个副本，释放 ${formatBytes(result.freedBytes)}" +
                                     if (result.kept > 0) "；${result.kept} 个仍被收藏或打开的聊天引用，已保留" else ""
@@ -245,23 +281,44 @@ fun SettingFilesPage(
 
     if (pendingDelete != null) {
         val target = pendingDelete!!
+        var refs by remember(target) { mutableStateOf<Int?>(null) }
+        LaunchedEffect(target) {
+            refs = try {
+                imageHubService.countSharedRefsForManagedFiles(target)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                -1
+            }
+        }
         val totalSize = files.filter { it.id in target }.sumOf { it.sizeBytes.coerceAtLeast(0L) }
         AlertDialog(
             onDismissRequest = { if (!busy) pendingDelete = null },
             title = { Text(stringResource(R.string.setting_files_page_delete_file_title)) },
             text = {
-                Text(
-                    if (pendingUnreferenced) {
-                        "找到 ${target.size} 个没有被任何聊天、收藏或设置引用的附件，共 ${formatBytes(totalSize)}。" +
-                            "通常是恢复聊天备份后留下的重复副本。手动上传但从未发进聊天的文件也会列在其中。删除后无法恢复。"
-                    } else {
-                        "删除选中的 ${target.size} 个文件？共 ${formatBytes(totalSize)}。删除后无法恢复，聊天中的附件引用会相应移除，聊天文字会保留。"
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (pendingUnreferenced) {
+                            "找到 ${target.size} 个没有被任何聊天、收藏或设置引用的附件，共 ${formatBytes(totalSize)}。" +
+                                "通常是恢复聊天备份后留下的重复副本。手动上传但从未发进聊天的文件也会列在其中。删除后无法恢复。"
+                        } else {
+                            "删除选中的 ${target.size} 个文件？共 ${formatBytes(totalSize)}。删除后无法恢复，聊天中的附件引用会相应移除，聊天文字会保留。"
+                        }
+                    )
+                    when (val count = refs) {
+                        null -> Text("正在检查共享引用…")
+                        -1 -> Text("无法检查共享引用，请取消后重试。", color = MaterialTheme.colorScheme.error)
+                        0 -> Unit
+                        else -> Text(
+                            "其中有 $count 条“跟随原图”的已共享引用会失效。已独立保存的工作台副本不受影响。",
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
-                )
+                }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !busy,
+                    enabled = !busy && (refs ?: -1) >= 0,
                     onClick = {
                         // Dismiss before performing the potentially expensive attachment
                         // and message-reference cleanup. Keep busy until it finishes.
@@ -270,8 +327,8 @@ fun SettingFilesPage(
                         busy = true
                         scope.launch {
                             try {
-                                val deleted = if (onlyUnreferenced) chatService.deleteUnreferencedAttachments(target)
-                                    else chatService.deleteManagedAttachments(target)
+                                val deleted = if (onlyUnreferenced) chatService().deleteUnreferencedAttachments(target)
+                                    else chatService().deleteManagedAttachments(target)
                                 toaster.show(if (deleted == target.size) deletedToast else if (onlyUnreferenced)
                                     "已清理 $deleted 个附件；其余文件正在使用、状态已变化或未能删除，已保留"
                                     else "已删除 $deleted/${target.size} 个附件，失败项请重试")
@@ -301,9 +358,9 @@ fun SettingFilesPage(
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.setting_files_page_title)) },
-                navigationIcon = { BackButton() },
+                navigationIcon = { if (onOpenPluginWebView == null) BackButton() },
                 actions = {
-                    IconButton(
+                    if (tab == FilesTab.UPLOAD) IconButton(
                         enabled = !busy,
                         onClick = {
                             cleanupMode = CleanupMode.INVALID_ATTACHMENTS
@@ -328,18 +385,43 @@ fun SettingFilesPage(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            FolderRow(
-                folders = folders,
-                selectedFolder = selectedFolder,
-                onFolderSelected = { selectedFolder = it },
-                selecting = selecting,
-                enabled = !busy,
-                onSelectingChange = {
-                    selecting = !selecting
-                    selectedIds = emptySet()
-                },
-            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilesTab.entries.forEach { destination ->
+                    FilterChip(
+                        selected = tab == destination,
+                        enabled = !busy,
+                        onClick = {
+                            selecting = false
+                            selectedIds = emptySet()
+                            tab = destination
+                        },
+                        label = { Text(destination.label) },
+                    )
+                }
+                if (tab == FilesTab.UPLOAD) {
+                    FilterChip(
+                        selected = selecting,
+                        enabled = !busy,
+                        onClick = {
+                            selecting = !selecting
+                            selectedIds = emptySet()
+                        },
+                        label = { Text("多选") },
+                    )
+                }
+            }
 
+            if (tab == FilesTab.GENERATED) {
+                GeneratedImages(imageHubService, plugins, openPlugin)
+                return@Column
+            }
+            if (tab == FilesTab.SHARED) {
+                SharedImages(imageHubService, plugins, openPlugin)
+                return@Column
+            }
             if (selecting) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -386,6 +468,7 @@ fun SettingFilesPage(
                         FileItem(
                             file = file,
                             fileOnDisk = filesManager.getFile(file),
+                            onPreview = { upload = file },
                             onDelete = {
                                 if (!busy) {
                                     pendingUnreferenced = false
@@ -402,39 +485,6 @@ fun SettingFilesPage(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FolderRow(
-    folders: List<String>,
-    selectedFolder: String,
-    onFolderSelected: (String) -> Unit,
-    selecting: Boolean,
-    enabled: Boolean,
-    onSelectingChange: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        FilterChip(
-            selected = selecting,
-            enabled = enabled,
-            onClick = onSelectingChange,
-            label = { Text("多选") },
-        )
-        folders.forEach { folder ->
-            FilterChip(
-                selected = selectedFolder == folder,
-                enabled = enabled,
-                onClick = { onFolderSelected(folder) },
-                label = { Text(folderDisplayName(folder)) },
-            )
         }
     }
 }
@@ -493,12 +543,6 @@ private fun CleanupSheetContent(
 }
 
 @Composable
-private fun folderDisplayName(folder: String): String = when (folder) {
-    FileFolders.UPLOAD -> stringResource(R.string.setting_files_page_folder_upload)
-    else -> folder
-}
-
-@Composable
 internal fun FileItem(
     file: ManagedFileEntity,
     fileOnDisk: File,
@@ -507,6 +551,7 @@ internal fun FileItem(
     selected: Boolean,
     enabled: Boolean,
     onSelectedChange: (Boolean) -> Unit,
+    onPreview: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -529,7 +574,11 @@ internal fun FileItem(
         onDispose { lifecycle.removeObserver(observer); trace?.close() }
     }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(
+            if (!selecting && file.mimeType.startsWith("image/") && onPreview != null) {
+                Modifier.clickable(enabled = enabled, onClick = onPreview)
+            } else Modifier
+        ),
         colors = CardDefaults.cardColors(containerColor = CustomColors.listItemColors.containerColor)
     ) {
         Column {
@@ -608,7 +657,7 @@ internal fun FileItem(
     }
 }
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     if (bytes < 1024) return "${bytes}B"
     val kb = bytes / 1024.0
     if (kb < 1024) return String.format("%.1fKB", kb)

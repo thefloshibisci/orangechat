@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -19,11 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.theme.ModalBottomSheet
 import androidx.compose.material3.MultiChoiceSegmentedButtonRow
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -57,9 +58,18 @@ import me.rerere.rikkahub.ui.components.ai.ModelAbilityTag
 import me.rerere.rikkahub.ui.components.ai.ModelModalityTag
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 
+internal class ModelLibraryState {
+    var models by mutableStateOf(emptyList<Model>())
+    var loading by mutableStateOf(true)
+    var error by mutableStateOf<String?>(null)
+}
+
 @Composable
 internal fun ModelPicker(
-    models: List<Model>,
+    library: ModelLibraryState,
+    showModal: Boolean,
+    onShowModal: (Boolean) -> Unit,
+    onRetry: () -> Unit,
     useProviderMetadata: Boolean = false,
     selectedModels: List<Model>,
     onModelSelected: (Model) -> Unit,
@@ -67,10 +77,10 @@ internal fun ModelPicker(
     onAllModelSelected: (List<Model>) -> Unit,
     onAllModelDeselected: (List<Model>) -> Unit,
 ) {
-    var showModal by remember { mutableStateOf(false) }
+    val models = library.models
     if (showModal) {
         ModalBottomSheet(
-            onDismissRequest = { showModal = false },
+            onDismissRequest = { onShowModal(false) },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             var filterText by remember { mutableStateOf("") }
@@ -111,6 +121,7 @@ internal fun ModelPicker(
                     }
 
                     TextButton(
+                        enabled = filteredModels.isNotEmpty(),
                         onClick = {
                             if (unselectedCount > 0) {
                                 onAllModelSelected(filteredModels)
@@ -139,6 +150,21 @@ internal fun ModelPicker(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(8.dp),
                 ) {
+                    when {
+                        library.loading -> item {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("正在获取可用模型…")
+                        }
+                        library.error != null -> item {
+                            Text(library.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = onRetry) { Text("重试") }
+                        }
+                        models.isEmpty() -> item {
+                            Text("渠道没有返回可用模型，可以核对配置或手动添加。")
+                            TextButton(onClick = onRetry) { Text("重新获取") }
+                        }
+                        filteredModels.isEmpty() -> item { Text("没有匹配的模型，请换个名称或 ID。") }
+                    }
                     items(filteredModels) {
                         Card {
                             Row(
@@ -220,18 +246,17 @@ internal fun ModelPicker(
     BadgedBox(
         badge = {
             if (models.isNotEmpty()) {
-                Badge {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
                     Text(models.size.toString())
                 }
             }
-        },
+        }
     ) {
-        IconButton(
-            onClick = {
-                showModal = true
-            },
-        ) {
-            Icon(HugeIcons.Package01, null)
+        IconButton(onClick = { onShowModal(true) }) {
+            Icon(HugeIcons.Package01, contentDescription = "打开可用模型库")
         }
     }
 }

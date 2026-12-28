@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -13,6 +13,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import me.rerere.rikkahub.data.db.dao.ImageHubDAO
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.files.attachmentReferenceGuard
@@ -29,6 +30,7 @@ internal class ChatAttachmentMaintenance(
     private val conversationRepo: ConversationRepository,
     private val liveSessions: () -> List<ConversationSession>,
     private val saveConversationLocked: suspend (Uuid, Conversation) -> Unit,
+    private val imageHubDao: ImageHubDAO? = null,
 ) {
     private val attachmentMaintenanceMutex = Mutex()
 
@@ -39,6 +41,7 @@ internal class ChatAttachmentMaintenance(
             try {
                 for (id in ids) {
                     val entity = filesManager.get(id) ?: continue
+                    if (entity.folder != FileFolders.UPLOAD) continue
                     // Record the candidate before deleting. Navigation cancellation must not
                     // interrupt the disk -> DB transition or skip unlinking its references.
                     deletedNames += filesManager.getFile(entity).name
@@ -119,6 +122,24 @@ internal class ChatAttachmentMaintenance(
                     guard.updateDraft(pin, plan.canonicalByDuplicate.values.map { it.name }.toSet())
                     filesManager.syncFolder()
                     val entities = filesManager.list().associateBy { filesManager.getFile(it).name }
+                    if (imageHubDao != null) {
+                        val now = System.currentTimeMillis()
+                        plan.canonicalByDuplicate.forEach { (duplicateName, survivorFile) ->
+                            val duplicateEntity = entities[duplicateName]
+                            val survivorEntity = entities[survivorFile.name]
+                            if (duplicateEntity != null && survivorEntity != null &&
+                                duplicateEntity.folder == FileFolders.UPLOAD &&
+                                survivorEntity.folder == FileFolders.UPLOAD
+                            ) {
+                                imageHubDao.remapUploadRefs(
+                                    sourceManagedFileId = duplicateEntity.id,
+                                    targetManagedFileId = survivorEntity.id,
+                                    targetSourceRef = "managed:${survivorEntity.relativePath}",
+                                    updatedAt = now,
+                                )
+                            }
+                        }
+                    }
                     val (removed, freed) = collectUnreferencedAttachments(
                         plan.canonicalByDuplicate.keys.mapNotNullTo(mutableSetOf()) { entities[it]?.id },
                         survivors = plan.canonicalByDuplicate,

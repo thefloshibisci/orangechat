@@ -42,7 +42,12 @@ internal class SereinObservationClient(private val http: OkHttpClient = SereinHt
                             else {
                                 require(obj["status"]?.jsonPrimitive?.content == "recorded")
                                 require(obj["receipt_id"]?.jsonPrimitive?.content == row.id)
-                                require(obj["delivered_ids"] == Json.parseToJsonElement(row.payload).jsonObject["delivered_ids"])
+                                val sent = Json.parseToJsonElement(row.payload).jsonObject
+                                require(obj["delivered_ids"] == sent["delivered_ids"])
+                                if ("companion_ack" in sent) {
+                                    require(obj["companion_status"]?.jsonPrimitive?.content in
+                                        setOf("acknowledged", "duplicate", "released", "expired", "stale"))
+                                }
                                 null
                             }
                         } catch (_: Exception) { "invalid_response" }
@@ -57,17 +62,26 @@ internal class SereinObservationClient(private val http: OkHttpClient = SereinHt
 internal suspend fun drainObservations(db: AppDatabase, config: SereinHookConfig, current: () -> Boolean,
     send: suspend (SereinObservation) -> String?): Boolean {
     val dao = db.sereinObservationDao()
-    repeat(24) {
+    val destination = config.uploadDestination()
+    for (row in dao.batch(destination)) {
         if (!current()) return false
-        val row = dao.next(config.uploadDestination()) ?: return false
-        if (row.assistantId != config.assistantId || db.sereinHookDao().owner(row.conversationId) != row.assistantId) {
+        val outgoing = row.forConsent(config)
+        if (outgoing == null || row.assistantId != config.assistantId ||
+            db.sereinHookDao().owner(row.conversationId) != row.assistantId) {
             dao.remove(row.id)
-        } else {
-            val error = send(row)
-            if (error == null) dao.remove(row.id) else { dao.fail(row.id, error); return true }
+            continue
+        }
+        if (outgoing != row) dao.updatePayload(row.id, row.payload, outgoing.payload)
+        if (!current()) return false
+        val error = try { send(outgoing) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { "network_error" }
+        when (error) {
+            null, "http_400", "http_409", "http_413", "http_422" -> dao.remove(row.id)
+            else -> dao.fail(row.id, error)
         }
     }
-    return current() && dao.next(config.uploadDestination()) != null
+    return current() && dao.next(destination) != null
 }
 
 object SereinObservationScheduler : KoinComponent {
@@ -102,7 +116,7 @@ class SereinObservationWorker(context: Context, params: WorkerParameters) : Coro
         val config = settings.settingsFlow.first { !it.init }.sereinHook
         if (!config.usableBy(config.assistantId)) return@withLock Result.success()
         fun current() = settings.settingsFlow.value.sereinHook.let {
-            it.usableBy(config.assistantId) && it.uploadDestination() == config.uploadDestination() && it.gatewayKey == config.gatewayKey
+            it.usableBy(config.assistantId) && it == config
         }
         try {
             val more = coroutineScope {

@@ -15,29 +15,38 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.service.RikkaAccessibilityService
+import me.rerere.rikkahub.service.traverseTree
+import me.rerere.rikkahub.service.useNode
 import java.util.concurrent.Executor
 import kotlin.coroutines.resumeWithException
 
 private data class ScreenWindow(val id: Int, val packageName: String)
 private val ocrCompletionExecutor = Executor { it.run() }
 
-internal suspend fun readCurrentScreenText(): ExtraInfoCollectionResult {
+private fun RikkaAccessibilityService.activeScreen(): ScreenWindow {
+    if (RikkaAccessibilityService.instance !== this) throw ExtraInfoUnavailable(ExtraInfoIssue.ACCESSIBILITY)
+    return rootInActiveWindow?.useNode { root ->
+        val pkg = root.packageName?.toString()
+        if (pkg.isNullOrBlank() || root.windowId < 0) throw ExtraInfoUnavailable(ExtraInfoIssue.WINDOW)
+        ScreenWindow(root.windowId, pkg)
+    } ?: throw ExtraInfoUnavailable(ExtraInfoIssue.WINDOW)
+}
+
+internal suspend fun readCurrentScreenText(): ExtraInfoCollectionResult = withContext(Dispatchers.IO) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw ExtraInfoUnavailable(ExtraInfoIssue.OCR_UNSUPPORTED)
     val service = RikkaAccessibilityService.instance ?: throw ExtraInfoUnavailable(ExtraInfoIssue.ACCESSIBILITY)
-    // Capture the window identity before OCR so a late fallback cannot read a different app/window.
-    val window = withContext(Dispatchers.Main) {
-        val root = try { service.rootInActiveWindow } catch (_: Exception) { null }
-        root?.let {
-            try { ScreenWindow(root.windowId, root.packageName?.toString().orEmpty()) }
-            finally { @Suppress("DEPRECATION") root.recycle() }
-        }
+    val window = service.activeScreen()
+    fun verifyWindow() {
+        if (service.activeScreen() != window) throw ExtraInfoUnavailable(ExtraInfoIssue.WINDOW)
     }
-    var screenshot = service.captureScreenshot(Display.DEFAULT_DISPLAY)
+
+    var screenshot = service.captureScreenshot(Display.DEFAULT_DISPLAY, window.id)
     if (screenshot is RikkaAccessibilityService.ScreenshotOutcome.Failure && screenshot.reason == "rate_limited") {
-        delay(350)
-        screenshot = service.captureScreenshot(Display.DEFAULT_DISPLAY)
+        delay(700)
+        verifyWindow()
+        screenshot = service.captureScreenshot(Display.DEFAULT_DISPLAY, window.id)
     }
-    return when (val capture = screenshot) {
+    when (val capture = screenshot) {
         is RikkaAccessibilityService.ScreenshotOutcome.Failure -> throw ExtraInfoUnavailable(when (capture.reason) {
             "no_access" -> ExtraInfoIssue.ACCESSIBILITY
             "secure_window" -> ExtraInfoIssue.SCREEN_PROTECTED
@@ -45,18 +54,35 @@ internal suspend fun readCurrentScreenText(): ExtraInfoCollectionResult {
             else -> ExtraInfoIssue.SCREEN_FAILED
         })
         is RikkaAccessibilityService.ScreenshotOutcome.Success -> {
-            val screenBounds = Rect(0, 0, capture.bitmap.width, capture.bitmap.height)
-            collectScreenTextWithFallback(
-                recognize = { recognizeScreenBitmap(capture.bitmap) },
-                visibleText = { withContext(Dispatchers.Main) {
-                    if (window == null || RikkaAccessibilityService.instance !== service) return@withContext ""
-                    val root = service.rootInActiveWindow ?: return@withContext ""
-                    try {
-                        if (root.windowId != window.id || root.packageName?.toString() != window.packageName) ""
-                        else readVisibleWindowText(root, screenBounds)
-                    } finally { @Suppress("DEPRECATION") root.recycle() }
-                } },
-            )
+            val bitmap = capture.bitmap
+            var transferred = false
+            try {
+                verifyWindow()
+                // Only Android 14+ per-window capture reliably reports SECURE_WINDOW;
+                // on Android 11-13 full-display captures, avoid node-tree fallback so FLAG_SECURE areas cannot leak.
+                val allowNodes = Build.VERSION.SDK_INT >= 34
+                val bounds = Rect(0, 0, bitmap.width, bitmap.height)
+                collectScreenTextWithFallback(
+                    recognize = {
+                        transferred = true
+                        recognizeScreenBitmap(bitmap)
+                    },
+                    allowEmptyFallback = allowNodes,
+                    visibleText = {
+                        if (!allowNodes) throw ExtraInfoUnavailable(ExtraInfoIssue.SCREEN_PROTECTED)
+                        val root = service.rootInActiveWindow ?: throw ExtraInfoUnavailable(ExtraInfoIssue.WINDOW)
+                        root.useNode {
+                            if (RikkaAccessibilityService.instance !== service || root.windowId != window.id ||
+                                root.packageName?.toString() != window.packageName
+                            ) throw ExtraInfoUnavailable(ExtraInfoIssue.WINDOW)
+                            if (Build.VERSION.SDK_INT >= 34) root.getBoundsInScreen(bounds)
+                            readVisibleWindowText(root, bounds)
+                        }
+                    },
+                ).also { verifyWindow() }
+            } finally {
+                if (!transferred) bitmap.recycle()
+            }
         }
     }
 }
@@ -101,27 +127,22 @@ private fun ocrFailure(error: Exception?): ExtraInfoUnavailable = ExtraInfoUnava
 }, diagnosticCode = (error as? MlKitException)?.errorCode)
 
 /** Bounded visible text only: no password subtrees, hidden nodes or off-screen content. */
-private fun readVisibleWindowText(root: AccessibilityNodeInfo, screenBounds: Rect): String {
-    val lines = linkedSetOf<String>()
-    var length = 0
-    var visited = 0
-    fun visit(node: AccessibilityNodeInfo, depth: Int) {
-        if (visited >= 500 || depth > 40 || length >= 4_000) return
-        visited++
-        if (node.isPassword || !node.isVisibleToUser) return
-        val bounds = Rect()
+private suspend fun readVisibleWindowText(root: AccessibilityNodeInfo, screenBounds: Rect): String {
+    val lines = StringBuilder()
+    val bounds = Rect()
+    val scan = traverseTree(root, cap = 500, maxVisits = 500, maxDepth = 40, budgetMs = 450) { node, _, _ ->
         node.getBoundsInScreen(bounds)
-        if (node.isVisibleToUser && Rect.intersects(screenBounds, bounds)) {
-            val text = (node.text?.toString()?.takeIf { it.isNotBlank() }
-                ?: node.contentDescription?.toString()).orEmpty().trim().take(4_000 - length)
-            if (text.isNotEmpty() && lines.add(text)) length += text.length + 1
+        if (Rect.intersects(screenBounds, bounds)) {
+            val text = (node.text?.takeIf { it.isNotBlank() } ?: node.contentDescription)
+                ?.takeLast(4_001)?.toString()?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                if (lines.isNotEmpty()) lines.append('\n')
+                lines.append(text)
+                if (lines.length > 4_001) lines.delete(0, lines.length - 4_001)
+            }
         }
-        for (index in 0 until node.childCount) {
-            if (visited >= 500 || length >= 4_000) break
-            val child = node.getChild(index) ?: continue
-            try { visit(child, depth + 1) } finally { @Suppress("DEPRECATION") child.recycle() }
-        }
+        true
     }
-    visit(root, 0)
-    return lines.joinToString("\n").take(4_000)
+    if (scan.truncated && lines.isNotEmpty()) lines.append("\n【部分节点未读取】")
+    return lines.toString()
 }

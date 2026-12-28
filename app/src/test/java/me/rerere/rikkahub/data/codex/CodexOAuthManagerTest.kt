@@ -249,4 +249,108 @@ class CodexOAuthManagerTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `deviceLogin continues polling on unknown or empty 404 pending responses`() = runBlocking {
+        val pollAttempt = AtomicInteger(0)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            when (req.url.encodedPath) {
+                "/api/accounts/deviceauth/usercode" ->
+                    Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body("""{"device_auth_id":"da_1","user_code":"CODE-123","interval":"1"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                "/api/accounts/deviceauth/token" -> when (pollAttempt.incrementAndGet()) {
+                    1 -> Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                        .body("""{"error":{"code":"deviceauth_authorization_unknown","message":"Device authorization is still pending"}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                    2 -> Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                        .body("".toResponseBody("application/json".toMediaType()))
+                        .build()
+                    else -> Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body("""{"authorization_code":"auth_code_1","code_verifier":"verifier_1"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+                "/oauth/token" ->
+                    Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body("""{"id_token":"${fakeIdToken()}","access_token":"acc_1","refresh_token":"rt_1","expires_in":3600}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                else -> error("Unexpected path: ${req.url.encodedPath}")
+            }
+        }.build()
+
+        val repo = CodexAccountRepository(MemoryStore(), client, json)
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val oauth = CodexOAuthManager(RuntimeEnvironment.getApplication(), scope, client, repo, json)
+            oauth.startLogin(device = true)
+            val status = awaitTerminalStatus(oauth)
+            assertTrue("Expected Success, got $status", status is CodexOAuthStatus.Success)
+            assertEquals(3, pollAttempt.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `deviceLogin fails fast on terminal 403 error and times out when deadline passes`() = runBlocking {
+        val terminalClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            when (req.url.encodedPath) {
+                "/api/accounts/deviceauth/usercode" ->
+                    Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body("""{"device_auth_id":"da_1","user_code":"CODE-123","interval":"1"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                "/api/accounts/deviceauth/token" ->
+                    Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(403).message("Forbidden")
+                        .body("""{"error":{"code":"unsupported_country_region_territory","message":"Region not supported"}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                else -> error("Unexpected path: ${req.url.encodedPath}")
+            }
+        }.build()
+
+        val scope1 = CoroutineScope(SupervisorJob())
+        try {
+            val repo = CodexAccountRepository(MemoryStore(), terminalClient, json)
+            val oauth = CodexOAuthManager(RuntimeEnvironment.getApplication(), scope1, terminalClient, repo, json)
+            oauth.startLogin(device = true)
+            val status = awaitTerminalStatus(oauth) as CodexOAuthStatus.Error
+            assertTrue(status.message, status.message.contains("403"))
+        } finally {
+            scope1.cancel()
+        }
+
+        val timeoutClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            when (req.url.encodedPath) {
+                "/api/accounts/deviceauth/usercode" ->
+                    Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body("""{"device_auth_id":"da_1","user_code":"CODE-123","interval":"1"}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                "/api/accounts/deviceauth/token" ->
+                    Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                        .body("""{"error":{"code":"authorization_pending"}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                else -> error("Unexpected path: ${req.url.encodedPath}")
+            }
+        }.build()
+
+        val scope2 = CoroutineScope(SupervisorJob())
+        try {
+            val repo = CodexAccountRepository(MemoryStore(), timeoutClient, json)
+            val oauth = CodexOAuthManager(
+                RuntimeEnvironment.getApplication(),
+                scope2,
+                timeoutClient,
+                repo,
+                json,
+                devicePollTimeoutMs = 50L,
+            )
+            oauth.startLogin(device = true)
+            val status = awaitTerminalStatus(oauth) as CodexOAuthStatus.Error
+            assertTrue(status.message, status.message.contains("超时"))
+        } finally {
+            scope2.cancel()
+        }
+    }
 }

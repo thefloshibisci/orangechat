@@ -52,7 +52,7 @@ internal fun adaptOpenCodeRequest(
         ?: fallbackSessionId ?: UUID.randomUUID().toString()
     val headers = params.customHeaders.filterNot {
         it.name.equals("User-Agent", true) || it.name.equals("x-opencode-session", true)
-    } + listOf(CustomHeader("User-Agent", "OrangeChat/1.0"), CustomHeader("x-opencode-session", sessionId))
+    } + listOf(CustomHeader("User-Agent", "WatermelonChat/1.0"), CustomHeader("x-opencode-session", sessionId))
     // OpenCode accepts 'none'; the generic OpenAI adapter otherwise coerces OFF to 'low'.
     val body = if (protocol == OpenCodeProtocol.CHAT && ModelAbility.REASONING in params.model.abilities &&
         params.reasoningLevel != ReasoningLevel.AUTO && params.customBody.none { it.key == "reasoning_effort" }

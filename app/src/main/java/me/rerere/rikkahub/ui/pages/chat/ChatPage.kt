@@ -1,144 +1,78 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
 
 package me.rerere.rikkahub.ui.pages.chat
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BlendMode
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.LinearGradient
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.Shader
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.key
-import androidx.compose.ui.platform.LocalUriHandler
-import me.rerere.rikkahub.ui.components.workspace.LocalWorkspaceDownloadHandler
-import me.rerere.rikkahub.ui.components.workspace.rememberWorkspaceDownloadHandler
-import me.rerere.rikkahub.data.datastore.getAssistantById
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isFinite
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.BitmapImage
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
 import com.dokar.sonner.ToastType
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Cancel01
-import me.rerere.hugeicons.stroke.LeftToRightListBullet
-import me.rerere.hugeicons.stroke.Menu03
-import me.rerere.hugeicons.stroke.MessageAdd01
-import me.rerere.hugeicons.stroke.Voice
-import me.rerere.rikkahub.R
-import me.rerere.rikkahub.Screen
-import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
 import me.rerere.rikkahub.data.datastore.Settings
-import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.interaction.effectiveChatReactionPresets
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.reading.ReadRepository
 import me.rerere.rikkahub.service.ChatError
-import me.rerere.rikkahub.service.VoiceCallService
 import me.rerere.rikkahub.ui.components.ai.ChatInput
 import me.rerere.rikkahub.ui.components.ai.MessageQueuePanel
-import me.rerere.rikkahub.ui.components.message.LiveBubbleBlurContext
-import me.rerere.rikkahub.ui.components.message.LiveBubbleBlurGeometry
-import me.rerere.rikkahub.ui.components.message.LocalLiveBubbleBlur
+import me.rerere.rikkahub.ui.components.ui.optionalHazeSource
+import me.rerere.rikkahub.ui.components.workspace.LocalWorkspaceDownloadHandler
+import me.rerere.rikkahub.ui.components.workspace.rememberWorkspaceDownloadHandler
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
-import me.rerere.rikkahub.ui.hooks.recordedVoicePart
 import me.rerere.rikkahub.ui.hooks.ChatInputState
-import me.rerere.rikkahub.ui.hooks.EditStateContent
-import me.rerere.rikkahub.ui.hooks.useEditState
-import me.rerere.rikkahub.ui.pages.gongdu.ChatReadMiniBar
-import me.rerere.rikkahub.ui.theme.LocalMaterialMode
+import me.rerere.rikkahub.ui.hooks.recordedVoicePart
+import me.rerere.rikkahub.ui.theme.currentGlassRenderPolicy
 import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.navigateToChatPage
 import org.koin.androidx.compose.koinViewModel
@@ -146,29 +80,10 @@ import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 
-/** Decode one screen-sized software bitmap, only while live bubble blur actually needs it. */
-private suspend fun decodeChatBackgroundBitmap(
-    context: Context,
-    model: String,
-    width: Int,
-    height: Int,
-): ImageBitmap? = withContext(Dispatchers.IO) {
-    val request = ImageRequest.Builder(context)
-        .data(model)
-        .size(width.coerceAtLeast(1), height.coerceAtLeast(1))
-        .scale(coil3.size.Scale.FILL)
-        .allowHardware(false)
-        .build()
-    val result = SingletonImageLoader.get(context).execute(request)
-    (result.image as? BitmapImage)?.bitmap?.asImageBitmap()
-}
-
 @Composable
 fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, autoStartVoice: Boolean = false) {
     val vm: ChatVM = koinViewModel(
-        parameters = {
-            parametersOf(id.toString())
-        }
+        parameters = { parametersOf(id.toString()) }
     )
     val doorbellChat = koinInject<me.rerere.rikkahub.service.ChatService>().visibleDoorbellChat
     if (androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) {
@@ -201,17 +116,12 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, au
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val hazeState = rememberHazeState()
-    val chatPageGraphicsLayer = rememberGraphicsLayer()
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
 
-    // Handle back press when drawer is open
     BackHandler(enabled = drawerState.isOpen) {
-        scope.launch {
-            drawerState.close()
-        }
+        scope.launch { drawerState.close() }
     }
 
-    // Hide keyboard when drawer is open
     LaunchedEffect(drawerState.isOpen) {
         if (drawerState.isOpen) {
             softwareKeyboardController?.hide()
@@ -224,14 +134,12 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, au
 
     val inputState = vm.inputState
 
-    // 初始化输入状态（处理传入的 files 和 text 参数）
     LaunchedEffect(files, text) {
         if (files.isNotEmpty()) {
             val parts = withContext(Dispatchers.IO) {
                 files.mapNotNull { source ->
                     val file = filesManager.createChatFilesByContents(listOf(source)).firstOrNull()
                         ?: return@mapNotNull null
-                    // Pair MIME with its source; a skipped invalid file must not shift the remaining types.
                     val type = filesManager.getFileMimeType(source)
                     when {
                         type?.startsWith("image/") == true -> UIMessagePart.Image(url = file.toString())
@@ -250,100 +158,106 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, au
         }
     }
 
-    val chatListState = rememberLazyListState()
-    LaunchedEffect(nodeId, conversation.messageNodes.size) {
-        if (!vm.chatListInitialized && conversation.messageNodes.isNotEmpty()) {
-            if (nodeId != null) {
-                val index = conversation.messageNodes.filter { node ->
-                    val msg = node.currentMessage
-                    !(msg.role == me.rerere.ai.core.MessageRole.ASSISTANT && msg.toText().trim() == "[SKIP]") &&
-                        !(msg.role == me.rerere.ai.core.MessageRole.USER && msg.toText().contains("[主动消息上下文]"))
-                }.indexOfFirst { it.id == nodeId }
-                if (index >= 0) {
-                    vm.revealCompressedHistoryTemporarily()
-                    chatListState.scrollToItem(index)
-                }
-            } else {
+    val initialScrollIndex = remember(id, nodeId) {
+        val initialConv = vm.conversation.value
+        if (!initialConv.messageNodesLoaded || initialConv.messageNodes.isEmpty() || nodeId != null) {
+            0
+        } else {
+            initialConv.messageNodes.size
+        }
+    }
+    val chatListState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+    val initialBottomSnap = remember(id, nodeId) {
+        object {
+            var snapped = initialScrollIndex > 0
+        }
+    }
+    if (!initialBottomSnap.snapped &&
+        nodeId == null &&
+        !vm.chatListInitialized &&
+        conversation.messageNodesLoaded &&
+        conversation.messageNodes.isNotEmpty()
+    ) {
+        chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
+        initialBottomSnap.snapped = true
+    }
+    var pendingJumpNodeId by remember(id, nodeId) { mutableStateOf(nodeId) }
+    LaunchedEffect(nodeId, conversation.messageNodesLoaded, conversation.messageNodes.size) {
+        if (!vm.chatListInitialized && conversation.messageNodesLoaded && conversation.messageNodes.isNotEmpty()) {
+            if (nodeId == null && !initialBottomSnap.snapped) {
                 chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
+                initialBottomSnap.snapped = true
             }
             vm.chatListInitialized = true
         }
     }
 
-    when {
-        isBigScreen -> {
-            PermanentNavigationDrawer(
-                drawerContent = {
-                    ChatDrawerContent(
-                        navController = navController,
-                        current = conversation,
-                        onCloseDrawer = { scope.launch { drawerState.close() } },
-                        vm = vm,
-                        settings = setting,
-                    )
+    val drawerContent: @Composable () -> Unit = {
+        ChatDrawerContent(
+            navController = navController,
+            current = conversation,
+            onCloseDrawer = { scope.launch { drawerState.close() } },
+            vm = vm,
+            settings = setting,
+        )
+    }
+
+    val pageBody: @Composable (Boolean) -> Unit = { bigScreen ->
+        ChatPageContent(
+            inputState = inputState,
+            loadingJob = loadingJob,
+            processingStatus = processingStatus,
+            setting = setting,
+            conversation = conversation,
+            drawerState = drawerState,
+            navController = navController,
+            vm = vm,
+            chatListState = chatListState,
+            pendingJumpNodeId = pendingJumpNodeId,
+            onRequestJumpToNode = { pendingJumpNodeId = it },
+            onJumpConsumed = { pendingJumpNodeId = null },
+            enableWebSearch = enableWebSearch,
+            currentChatModel = currentChatModel,
+            bigScreen = bigScreen,
+            autoStartVoice = autoStartVoice,
+            hazeState = hazeState,
+            errors = errors,
+            onDismissError = { vm.dismissError(it) },
+            onClearAllErrors = { vm.clearAllErrors() },
+        )
+    }
+
+    if (isBigScreen) {
+        PermanentNavigationDrawer(drawerContent = drawerContent) { pageBody(true) }
+    } else {
+        val drawerWidthPx = with(LocalDensity.current) { 300.dp.toPx() }
+        val isDrawerVisible by remember(drawerState, drawerWidthPx) {
+            derivedStateOf {
+                if (drawerState.currentValue != DrawerValue.Closed ||
+                    drawerState.targetValue != DrawerValue.Closed
+                ) {
+                    true
+                } else {
+                    val offset = drawerState.currentOffset
+                    !offset.isNaN() && offset > -drawerWidthPx + 1f
                 }
-            ) {
-                ChatPageContent(
-                    sourceLayer = chatPageGraphicsLayer,
-                    inputState = inputState,
-                    loadingJob = loadingJob,
-                    processingStatus = processingStatus,
-                    setting = setting,
-                    conversation = conversation,
-                    drawerState = drawerState,
-                    navController = navController,
-                    vm = vm,
-                    chatListState = chatListState,
-                    enableWebSearch = enableWebSearch,
-                    currentChatModel = currentChatModel,
-                    bigScreen = true,
-                    autoStartVoice = autoStartVoice,
-                    hazeState = hazeState,
-                    errors = errors,
-                    onDismissError = { vm.dismissError(it) },
-                    onClearAllErrors = { vm.clearAllErrors() },
-                )
             }
         }
-
-        else -> {
-            ModalNavigationDrawer(
-                drawerState = drawerState,
-                scrimColor = Color.Transparent,
-                drawerContent = {
-                    ChatDrawerContent(
-                        navController = navController,
-                        current = conversation,
-                        onCloseDrawer = { scope.launch { drawerState.close() } },
-                        vm = vm,
-                        settings = setting,
-                    )
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            scrimColor = Color.Transparent,
+            drawerContent = {
+                if (isDrawerVisible) {
+                    drawerContent()
+                } else {
+                    Box(modifier = Modifier.width(300.dp).fillMaxHeight())
                 }
-            ) {
-                ChatPageContent(
-                    sourceLayer = chatPageGraphicsLayer,
-                    inputState = inputState,
-                    loadingJob = loadingJob,
-                    processingStatus = processingStatus,
-                    setting = setting,
-                    conversation = conversation,
-                    drawerState = drawerState,
-                    navController = navController,
-                    vm = vm,
-                    chatListState = chatListState,
-                    enableWebSearch = enableWebSearch,
-                    currentChatModel = currentChatModel,
-                    bigScreen = false,
-                    autoStartVoice = autoStartVoice,
-                    hazeState = hazeState,
-                    errors = errors,
-                    onDismissError = { vm.dismissError(it) },
-                    onClearAllErrors = { vm.clearAllErrors() },
-                )
-            }
-            BackHandler(drawerState.isOpen) {
-                scope.launch { drawerState.close() }
-            }
+            },
+        ) {
+            pageBody(false)
+        }
+        BackHandler(drawerState.isOpen) {
+            scope.launch { drawerState.close() }
         }
     }
 }
@@ -351,7 +265,6 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, au
 @Composable
 private fun ChatPageContent(
     modifier: Modifier = Modifier,
-    sourceLayer: GraphicsLayer,
     inputState: ChatInputState,
     loadingJob: Job?,
     processingStatus: String? = null,
@@ -362,6 +275,9 @@ private fun ChatPageContent(
     navController: Navigator,
     vm: ChatVM,
     chatListState: LazyListState,
+    pendingJumpNodeId: Uuid? = null,
+    onRequestJumpToNode: (Uuid) -> Unit = {},
+    onJumpConsumed: () -> Unit = {},
     enableWebSearch: Boolean,
     currentChatModel: Model?,
     autoStartVoice: Boolean = false,
@@ -372,11 +288,12 @@ private fun ChatPageContent(
 ) {
     val reactions by vm.reactions.collectAsStateWithLifecycle()
     val messageQueue by vm.messageQueue.collectAsStateWithLifecycle()
-    val reactionPresets = remember(setting.customReactionPresets) {
-        effectiveChatReactionPresets(setting.customReactionPresets)
+    val reactionPresets = remember(setting.customReactionPresets, setting.reactionUsageCounts) {
+        effectiveChatReactionPresets(setting.customReactionPresets, setting.reactionUsageCounts)
     }
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
+    val density = LocalDensity.current
     var previewMode by rememberSaveable { mutableStateOf(false) }
     var showConversationSettings by rememberSaveable(conversation.id) { mutableStateOf(false) }
     if (showConversationSettings) {
@@ -396,659 +313,296 @@ private fun ChatPageContent(
     )
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
-    // 原生实时模糊：GLASS + 界面实时渲染 + API 31+
-    val actualMaterialMode = LocalMaterialMode.current
-    val useLiveDrawerBlur =
-        setting.displaySetting.interfaceRealtimeRendering &&
-            actualMaterialMode == DisplayMaterialMode.GLASS &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val density = LocalDensity.current
-
-    // ===== 普通聊天气泡实时背景模糊 =====
-    // 由设置页"聊天气泡实时模糊"开关控制；必须与界面实时渲染、GLASS、API 31+ 同时成立
-    val enableLiveBubbleBlur =
-        setting.displaySetting.interfaceRealtimeRendering &&
-            setting.displaySetting.chatBubbleRealtimeBlur &&
-            actualMaterialMode == DisplayMaterialMode.GLASS &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    // 共享背景视觉参数（基础底色、背景纸 alpha、渐变遮罩），与 AssistantBackground 完全一致
+    val glassPolicy = currentGlassRenderPolicy(setting.displaySetting)
     val chatBackgroundVisuals = rememberChatBackgroundVisuals(setting)
-    // 共享聊天背景 ImageBitmap：仅当图片背景存在时在 LaunchedEffect 中异步解码一次，
-    // 供每个气泡背景片段层复用（不创建全屏 Bitmap、不逐气泡复制）。
-    // key 仅跟随背景 model（assistant.background）：修改模糊强度 Slider 等其他设置不会重新解码；
-    // 背景变为 null 时清空共享位图，背景更换后重新加载。
-    val bubbleBlurBackgroundModel = setting.getCurrentAssistant().background
-    val bubbleBlurContext = LocalContext.current.applicationContext
-    var bubbleBlurBackgroundBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    val backgroundConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
-    val backgroundWidth = with(density) { backgroundConfiguration.screenWidthDp.dp.roundToPx() }
-    val backgroundHeight = with(density) { backgroundConfiguration.screenHeightDp.dp.roundToPx() }
-    LaunchedEffect(enableLiveBubbleBlur, bubbleBlurBackgroundModel, backgroundWidth, backgroundHeight) {
-        bubbleBlurBackgroundBitmap = null
-        if (enableLiveBubbleBlur && bubbleBlurBackgroundModel != null) {
-            bubbleBlurBackgroundBitmap = try {
-                decodeChatBackgroundBitmap(
-                    bubbleBlurContext, bubbleBlurBackgroundModel, backgroundWidth, backgroundHeight,
-                )
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
-    // 背景容器窗口原点与像素尺寸（现有内容 Box 同时是 AssistantBackground 的容器）
-    val bubbleBlurGeometry = remember { LiveBubbleBlurGeometry() }
-    // 侧边栏抽屉模糊强度：继续由设置项控制，范围 3..20 dp（与设置页 Slider 一致）
-    val blurRadiusPx = with(density) {
-        setting.displaySetting.interfaceBlurRadius
-            .coerceIn(3f, 20f)
-            .dp
-            .toPx()
-    }
-    // 聊天气泡实时模糊半径：固定 5 dp（不随侧边栏 Slider 改变）
-    val bubbleBlurRadiusPx = with(density) { 5.dp.toPx() }
-    val drawerBlurEffect = remember(blurRadiusPx, useLiveDrawerBlur) {
-        if (useLiveDrawerBlur) {
-            AndroidRenderEffect.createBlurEffect(
-                blurRadiusPx,
-                blurRadiusPx,
-                Shader.TileMode.CLAMP,
-            ).asComposeRenderEffect()
-        } else {
-            null
-        }
-    }
-    // 抽屉面板位置：material3 Modal 中 offset 值域 [-drawerWidth, 0]，open=0（贴左缘），closed=-width（左屏外）
-    val rawDrawerOffset = drawerState.currentOffset
-    val drawerWidthPx = with(density) { 300.dp.toPx() }
-    // 安全处理：NaN/未初始化按完全关闭（offset = -width）；越界值收敛到 [-width, 0]
-    val drawerOffsetPx = if (rawDrawerOffset.isNaN()) {
-        -drawerWidthPx
-    } else {
-        rawDrawerOffset.coerceIn(-drawerWidthPx, 0f)
-    }
-    // 抽屉当前可见宽度（拖动/动画中实时变化，closed=0，open=width）
-    val drawerVisibleWidthPx = (drawerWidthPx + drawerOffsetPx).coerceIn(0f, drawerWidthPx)
-    // 抽屉打开进度：0=完全关闭，1=完全打开（drawerOffsetPx 已收敛到 [-width, 0]，故天然在 [0,1]）
-    val drawerOpenFraction = if (drawerWidthPx > 0f) drawerVisibleWidthPx / drawerWidthPx else 0f
-    // overlay 所在 Box 与源 layer 同宿主（同一窗口坐标），把抽屉窗口左缘换成局部 x
-    var overlayOriginInWindow by remember { mutableStateOf(Offset.Zero) }
-
-    // 独立中间模糊层：sourceLayer（清晰捕获）→ blurLayer（录制 + 原生 RenderEffect）→ overlay（绘制）。
-    // 与 sourceLayer 是两个不同对象；blurLayer 只在 overlay DrawScope 中按抽屉可见宽度录制，不被 sourceLayer 捕获。
-    val drawerBlurLayer = rememberGraphicsLayer()
 
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { coordinates ->
-                    val origin = coordinates.positionInWindow()
-                    if (origin != overlayOriginInWindow) {
-                        overlayOriginInWindow = origin
-                    }
-                    // 气泡真实背景模糊：记录背景容器（内容 Box）窗口原点与像素尺寸
-                    if (origin.isFinite && coordinates.size.width > 0 && coordinates.size.height > 0) {
-                        val size = coordinates.size.toSize()
-                        if (origin != bubbleBlurGeometry.originInWindow) {
-                            bubbleBlurGeometry.originInWindow = origin
-                        }
-                        if (size != bubbleBlurGeometry.sizePx) {
-                            bubbleBlurGeometry.sizePx = size
-                        }
-                    }
-                }
-                // 新方案：抽屉可见时仅抽屉区域原生模糊（同一子树直挂 renderEffect 合成链，不涉及 layer 录制/重放）。
-                // 满足条件才追加 graphicsLayer（lambda 版本，block 内读取进度值，半径随进度渐进）；
-                // 不满足时不追加任何 modifier（抽屉关闭时零成本）。
-                .then(
-                    if (useLiveDrawerBlur && !bigScreen && drawerOpenFraction > 0.01f) {
-                        Modifier.graphicsLayer {
-                            // 保护：可见宽度 < 1f 或半径 <= 0f 时不构造链、不设置 renderEffect
-                            // （外层 0.01f 门已保证 drawerOpenFraction > 0，这里再兜底防御）
-                            if (drawerVisibleWidthPx >= 1f && blurRadiusPx > 0f) {
-                                val r = blurRadiusPx * drawerOpenFraction
-                                val blur = AndroidRenderEffect.createBlurEffect(
-                                    r, r, Shader.TileMode.CLAMP
-                                )
-                                // 左侧矩形 mask：x < drawerVisibleWidthPx 不透明白，右侧透明，1px 硬边过渡。
-                                // 坐标基于内容 Box 局部坐标系（Box 左缘即 x=0）；drawerVisibleWidthPx 由
-                                // drawerOffsetPx 安全收敛派生，随抽屉拖动逐帧更新（graphicsLayer lambda 每次读最新值）。
-                                val maskShader = LinearGradient(
-                                    drawerVisibleWidthPx - 1f, 0f,
-                                    drawerVisibleWidthPx, 0f,
-                                    intArrayOf(Color.White.toArgb(), Color.Transparent.toArgb()),
-                                    floatArrayOf(0f, 1f),
-                                    Shader.TileMode.CLAMP,
-                                )
-                                val mask = AndroidRenderEffect.createShaderEffect(maskShader)
-                                // SRC_IN：只保留抽屉可见区的模糊像素
-                                val maskedBlur = AndroidRenderEffect.createBlendModeEffect(
-                                    mask, blur, BlendMode.SRC_IN
-                                )
-                                // SRC_OVER 叠回原始内容：该 API 的 dst 参数不接受 null，
-                                // 用恒等 ColorMatrixColorFilter（默认 ColorMatrix 即单位矩阵）构造
-                                // "原样复制"的 RenderEffect 作为 dst，等价于节点原始内容（不涉及录制/重放）。
-                                val identityColorFilter = ColorMatrixColorFilter(ColorMatrix())
-                                val originalContent = AndroidRenderEffect.createColorFilterEffect(identityColorFilter)
-                                val final = AndroidRenderEffect.createBlendModeEffect(
-                                    originalContent, maskedBlur, BlendMode.SRC_OVER
-                                )
-                                renderEffect = final.asComposeRenderEffect()
-                            }
-                        }
-                    } else {
-                        Modifier
-                    }
-                ),
-        ) {
-        CompositionLocalProvider(
-            LocalUriHandler provides workspaceHandler,
-            LocalWorkspaceDownloadHandler provides workspaceHandler,
-            LocalLiveBubbleBlur provides LiveBubbleBlurContext(
-                imageBitmap = if (enableLiveBubbleBlur) bubbleBlurBackgroundBitmap else null,
-                geometry = bubbleBlurGeometry,
-                baseColor = chatBackgroundVisuals.baseColor,
-                imageAlpha = chatBackgroundVisuals.imageAlpha,
-                gradientTopAlpha = chatBackgroundVisuals.gradientTopAlpha,
-                gradientBottomAlpha = chatBackgroundVisuals.gradientBottomAlpha,
-                enabled = enableLiveBubbleBlur && !bigScreen,
-                radiusPx = bubbleBlurRadiusPx,
-            )
-        ) {
-        val reading = koinInject<ReadRepository>()
-        val readSession by reading.session.collectAsStateWithLifecycle()
-        val readBook by reading.currentBook.collectAsStateWithLifecycle()
-        val showReading = readSession.conversationId == conversation.id.toString() &&
-            readBook?.id == readSession.bookId
-        var listenBarHeightPx by remember(conversation.id) { mutableIntStateOf(0) }
-        var callBarHeightPx by remember { mutableIntStateOf(0) }
-        val showListening = listenBarHeightPx > 0
-        val showSessionCapsule = showReading || showListening || callBarHeightPx > 0
-        val sessionGlass = if (showSessionCapsule && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            !LocalScrollCaptureInProgress.current
-        ) rememberHazeState() else null
-        var titleHeightPx by remember { mutableIntStateOf(0) }
-        AssistantBackground(
+        ChatLiveBlurHost(
             setting = setting,
-            modifier = if (sessionGlass != null) Modifier.hazeSource(sessionGlass, zIndex = -1f) else Modifier,
-        )
-        var showListenRoom by remember(conversation.id) { mutableStateOf(false) }
-        if (showListenRoom) {
-            me.rerere.rikkahub.ui.pages.gongdu.ListenIslandDialog(onDismiss = { showListenRoom = false }) {
-                me.rerere.rikkahub.ui.pages.gongdu.GongduListenRoom(
+            glassPolicy = glassPolicy,
+            chatBackgroundVisuals = chatBackgroundVisuals,
+            drawerState = drawerState,
+            bigScreen = bigScreen,
+        ) {
+            CompositionLocalProvider(
+                LocalUriHandler provides workspaceHandler,
+                LocalWorkspaceDownloadHandler provides workspaceHandler,
+            ) {
+                val reading = koinInject<ReadRepository>()
+                val readSession by reading.session.collectAsStateWithLifecycle()
+                val readBook by reading.currentBook.collectAsStateWithLifecycle()
+                val showReading = readSession.conversationId == conversation.id.toString() &&
+                    readBook?.id == readSession.bookId
+                var deckHasAny by remember(conversation.id) { mutableStateOf(false) }
+                var deckHasReading by remember(conversation.id) { mutableStateOf(false) }
+                var deckHasListening by remember(conversation.id) { mutableStateOf(false) }
+                var showListenRoom by remember(conversation.id) { mutableStateOf(false) }
+                var requestedReadBookId by remember(conversation.id) { mutableStateOf<String?>(null) }
+                val showSessionCapsule = showReading || deckHasAny
+                val sessionGlass = if (showSessionCapsule && glassPolicy.sessionCapsuleHazeEnabled) {
+                    rememberHazeState()
+                } else {
+                    null
+                }
+                val useChatInputBlur = glassPolicy.inputAndBarHazeEnabled
+                var titleHeightPx by remember { mutableIntStateOf(0) }
+
+                AssistantBackground(
+                    setting = setting,
+                    modifier = Modifier
+                        .optionalHazeSource(hazeState, enabled = useChatInputBlur, zIndex = -2f)
+                        .optionalHazeSource(sessionGlass, enabled = sessionGlass != null, zIndex = -1f),
+                )
+
+                ChatRoomOverlays(
                     conversationId = conversation.id.toString(),
-                    onNavigateBack = { showListenRoom = false },
-                    onShare = { text ->
-                        when {
-                            inputState.isEditing() -> toaster.show("请先完成当前消息的编辑，再分享歌曲", type = ToastType.Warning)
-                            !inputState.trySetSharedMessageText(text) -> toaster.show("歌曲内容无效，请返回后重试", type = ToastType.Warning)
-                            else -> showListenRoom = false
+                    showListenRoom = showListenRoom,
+                    onDismissListenRoom = { showListenRoom = false },
+                    requestedReadBookId = requestedReadBookId,
+                    onDismissReadRoom = { requestedReadBookId = null },
+                    inputState = inputState,
+                    toaster = toaster,
+                )
+
+                Scaffold(
+                    topBar = {
+                        Column {
+                            ChatTopBar(
+                                modifier = Modifier.onSizeChanged { titleHeightPx = it.height },
+                                settings = setting,
+                                conversation = conversation,
+                                bigScreen = bigScreen,
+                                drawerState = drawerState,
+                                previewMode = previewMode,
+                                onNewChat = { navigateToChatPage(navController) },
+                                onClickMenu = { previewMode = !previewMode },
+                                onUpdateTitle = { vm.updateTitle(it) },
+                                onConversationSettings = { showConversationSettings = true },
+                                showReading = showReading || deckHasReading,
+                                compactForListening = deckHasListening || deckHasAny,
+                            )
+                            SessionFloatingCardDeck(
+                                conversation = conversation,
+                                glass = sessionGlass,
+                                backdropColor = chatBackgroundVisuals.baseColor,
+                                onOpenListenRoom = { showListenRoom = true },
+                                onOpenReadBook = { requestedReadBookId = it },
+                                onActiveFlagsChanged = { hasAny, hasReading, hasListening ->
+                                    deckHasAny = hasAny
+                                    deckHasReading = hasReading
+                                    deckHasListening = hasListening
+                                },
+                            )
                         }
                     },
-                )
-            }
-        }
-        Scaffold(
-            modifier = Modifier.chatBottomFade(),
-            topBar = {
-                Column {
-                    ChatTopBar(
-                        modifier = Modifier.onSizeChanged { titleHeightPx = it.height },
-                        settings = setting,
-                        conversation = conversation,
-                        bigScreen = bigScreen,
-                        drawerState = drawerState,
-                        previewMode = previewMode,
-                        onNewChat = { navigateToChatPage(navController) },
-                        onClickMenu = { previewMode = !previewMode },
-                        onUpdateTitle = { vm.updateTitle(it) },
-                        onConversationSettings = { showConversationSettings = true },
-                        showReading = showReading,
-                        readGlass = sessionGlass,
-                        compactForListening = showListening,
-                        backdropColor = chatBackgroundVisuals.baseColor,
-                        onShareReadExcerpt = { text ->
-                            when {
-                                inputState.isEditing() -> {
-                                    toaster.show("请先完成当前消息的编辑，再分享书摘", type = ToastType.Warning)
-                                    false
-                                }
-                                !inputState.trySetSharedMessageText(text) -> {
-                                    toaster.show("书摘内容无效，请返回后重试", type = ToastType.Warning)
-                                    false
-                                }
-                                else -> true
+                    bottomBar = {
+                        Column {
+                            key(conversation.id) {
+                                MessageQueuePanel(
+                                    state = messageQueue,
+                                    onRemove = vm::removeQueuedMessage,
+                                    onBeginEdit = vm::beginQueuedMessageEdit,
+                                    onFinishEdit = vm::finishQueuedMessageEdit,
+                                    onPause = vm::pauseMessageQueue,
+                                    onResume = vm::resumeMessageQueue,
+                                )
                             }
-                        },
-                    )
-                    Box(Modifier.onSizeChanged { callBarHeightPx = it.height }) {
-                        me.rerere.rikkahub.ui.pages.voice.ChatCallOverlay(conversation, sessionGlass)
-                    }
-                    Box(Modifier.onSizeChanged { listenBarHeightPx = it.height }) {
-                        me.rerere.rikkahub.ui.pages.gongdu.ListenMiniBar(
-                            conversationId = conversation.id.toString(),
-                            glass = sessionGlass,
-                            backdropColor = chatBackgroundVisuals.baseColor,
-                            onOpen = { showListenRoom = true },
-                        )
-                    }
-                }
-            },
-            bottomBar = {
-                Column {
-                    key(conversation.id) {
-                        MessageQueuePanel(
-                            state = messageQueue,
-                            onRemove = vm::removeQueuedMessage,
-                            onBeginEdit = vm::beginQueuedMessageEdit,
-                            onFinishEdit = vm::finishQueuedMessageEdit,
-                            onPause = vm::pauseMessageQueue,
-                            onResume = vm::resumeMessageQueue,
-                        )
-                    }
-                    ChatInput(
-                        state = inputState,
+                            ChatInput(
+                                state = inputState,
+                                loading = loadingJob != null,
+                                settings = setting,
+                                conversation = conversation,
+                                mcpManager = vm.mcpManager,
+                                hazeState = hazeState,
+                                autoStartVoice = autoStartVoice,
+                                onCancelClick = { vm.stopGeneration() },
+                                enableSearch = enableWebSearch,
+                                onToggleSearch = {
+                                    vm.updateSettings(setting, setting.copy(enableWebSearch = it))
+                                },
+                                onSendClick = {
+                                    if (currentChatModel == null) {
+                                        toaster.show("请先选择模型", type = ToastType.Error)
+                                        return@ChatInput
+                                    }
+                                    if (inputState.isEditing()) {
+                                        if (loadingJob != null) {
+                                            toaster.show("请先停止当前回复，再保存历史消息的编辑", type = ToastType.Warning)
+                                            return@ChatInput
+                                        }
+                                        vm.handleMessageEdit(
+                                            parts = inputState.getContents(),
+                                            messageId = inputState.editingMessage!!,
+                                        )
+                                    } else {
+                                        if (!vm.handleMessageSend(inputState.getContents())) {
+                                            toaster.show("消息未发送，输入内容已保留，请稍后重试", type = ToastType.Error)
+                                            return@ChatInput
+                                        }
+                                        scope.launch {
+                                            chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
+                                        }
+                                    }
+                                    inputState.clearInput()
+                                },
+                                onStickerSend = { imageUri ->
+                                    if (currentChatModel == null) {
+                                        toaster.show("请先选择模型", type = ToastType.Error)
+                                        return@ChatInput
+                                    }
+                                    if (!vm.handleMessageSend(listOf(UIMessagePart.Image(imageUri)))) {
+                                        toaster.show("表情包未能发送，请稍后重试", type = ToastType.Error)
+                                        return@ChatInput
+                                    }
+                                    scope.launch {
+                                        chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
+                                    }
+                                },
+                                onVoiceMessage = { url, duration, transcript, sendAudio ->
+                                    if (currentChatModel == null) {
+                                        toaster.show("请先选择模型", type = ToastType.Error)
+                                        return@ChatInput
+                                    }
+                                    vm.handleMessageSend(
+                                        listOf(recordedVoicePart(url, duration, transcript, sendAudio))
+                                    )
+                                    scope.launch {
+                                        chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
+                                    }
+                                },
+                                onLongSendClick = {
+                                    if (inputState.isEditing()) {
+                                        if (loadingJob != null) {
+                                            toaster.show("请先停止当前回复，再保存历史消息的编辑", type = ToastType.Warning)
+                                            return@ChatInput
+                                        }
+                                        vm.handleMessageEdit(
+                                            parts = inputState.getContents(),
+                                            messageId = inputState.editingMessage!!,
+                                        )
+                                    } else {
+                                        if (!vm.handleMessageSend(content = inputState.getContents(), answer = false)) {
+                                            toaster.show("消息未发送，输入内容已保留，请稍后重试", type = ToastType.Error)
+                                            return@ChatInput
+                                        }
+                                        scope.launch {
+                                            chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
+                                        }
+                                    }
+                                    inputState.clearInput()
+                                },
+                                onUpdateChatModel = {
+                                    vm.setChatModel(
+                                        assistant = setting.getAssistantById(conversation.assistantId) ?: setting.getCurrentAssistant(),
+                                        model = it,
+                                    )
+                                },
+                                onUpdateAssistant = { updated ->
+                                    setting.assistants.find { it.id == updated.id }?.let { previous ->
+                                        vm.updateAssistant(previous, updated)
+                                    }
+                                },
+                                onUpdateSetting = { vm.updateSettings(setting, it) },
+                                onUpdateSearchService = { index ->
+                                    vm.updateSettings(setting, setting.copy(searchServiceSelected = index))
+                                },
+                                onCompressContext = { additionalPrompt, targetTokens, keepRecentMessages, mergeWithPrevious, onProgress ->
+                                    vm.handleCompressContext(additionalPrompt, targetTokens, keepRecentMessages, mergeWithPrevious, onProgress)
+                                },
+                            )
+                        }
+                    },
+                    containerColor = Color.Transparent,
+                ) { innerPadding ->
+                    ChatList(
+                        fixedTopInset = if (showSessionCapsule && titleHeightPx > 0) with(density) { titleHeightPx.toDp() } else null,
+                        showCompressedHistory = vm.showCompressedHistory,
+                        innerPadding = innerPadding,
+                        conversation = conversation,
+                        reactions = reactions,
+                        reactionPresets = reactionPresets,
+                        onReact = vm::toggleReaction,
+                        onAvatarInteraction = vm::interactWithAvatar,
+                        state = chatListState,
                         loading = loadingJob != null,
+                        processingStatus = processingStatus,
+                        previewMode = previewMode,
                         settings = setting,
-                        conversation = conversation,
-                        mcpManager = vm.mcpManager,
                         hazeState = hazeState,
-                        autoStartVoice = autoStartVoice,
-                        onCancelClick = {
-                            vm.stopGeneration()
+                        errors = errors,
+                        onDismissError = onDismissError,
+                        onClearAllErrors = onClearAllErrors,
+                        onRegenerate = { vm.regenerateAtMessage(it) },
+                        onEdit = {
+                            inputState.editingMessage = it.id
+                            inputState.setContents(it.parts)
                         },
-                        enableSearch = enableWebSearch,
-                        onToggleSearch = {
-                            vm.updateSettings(setting, setting.copy(enableWebSearch = it))
-                        },
-                        onSendClick = {
-                            if (currentChatModel == null) {
-                                toaster.show("请先选择模型", type = ToastType.Error)
-                                return@ChatInput
-                            }
-                            if (inputState.isEditing()) {
-                                if (loadingJob != null) {
-                                    toaster.show("请先停止当前回复，再保存历史消息的编辑", type = ToastType.Warning)
-                                    return@ChatInput
-                                }
-                                vm.handleMessageEdit(
-                                    parts = inputState.getContents(),
-                                    messageId = inputState.editingMessage!!,
-                                )
-                            } else {
-                                if (!vm.handleMessageSend(inputState.getContents())) {
-                                    toaster.show("消息未发送，输入内容已保留，请稍后重试", type = ToastType.Error)
-                                    return@ChatInput
-                                }
-                                scope.launch {
-                                    chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
-                                }
-                            }
-                            inputState.clearInput()
-                        },
-                        onStickerSend = { markdown ->
-                            if (currentChatModel == null) {
-                                toaster.show("请先选择模型", type = ToastType.Error)
-                                return@ChatInput
-                            }
-                            vm.handleMessageSend(
-                                listOf(UIMessagePart.Text(markdown))
-                            )
+                        onForkMessage = {
                             scope.launch {
-                                chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
+                                val fork = vm.forkMessage(message = it)
+                                navigateToChatPage(navController, chatId = fork.id)
                             }
                         },
-                        onVoiceMessage = { url, duration, transcript, sendAudio ->
-                            if (currentChatModel == null) {
-                                toaster.show("请先选择模型", type = ToastType.Error)
-                                return@ChatInput
-                            }
-                            vm.handleMessageSend(
-                                listOf(
-                                    recordedVoicePart(url, duration, transcript, sendAudio)
-                                )
-                            )
-                            scope.launch {
-                                chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
-                            }
-                        },
-                        onLongSendClick = {
-                            if (inputState.isEditing()) {
-                                if (loadingJob != null) {
-                                    toaster.show("请先停止当前回复，再保存历史消息的编辑", type = ToastType.Warning)
-                                    return@ChatInput
-                                }
-                                vm.handleMessageEdit(
-                                    parts = inputState.getContents(),
-                                    messageId = inputState.editingMessage!!,
-                                )
+                        onDelete = {
+                            if (loadingJob != null) {
+                                vm.showDeleteBlockedWhileGeneratingError()
                             } else {
-                                if (!vm.handleMessageSend(content = inputState.getContents(), answer = false)) {
-                                    toaster.show("消息未发送，输入内容已保留，请稍后重试", type = ToastType.Error)
-                                    return@ChatInput
-                                }
-                                scope.launch {
-                                    chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
-                                }
-                            }
-                            inputState.clearInput()
-                        },
-                        onUpdateChatModel = {
-                            vm.setChatModel(
-                                assistant = setting.getAssistantById(conversation.assistantId) ?: setting.getCurrentAssistant(),
-                                model = it,
-                            )
-                        },
-                        onUpdateAssistant = { updated ->
-                            setting.assistants.find { it.id == updated.id }?.let { previous ->
-                                vm.updateAssistant(previous, updated)
+                                vm.deleteMessage(it)
                             }
                         },
-                        onUpdateSetting = { vm.updateSettings(setting, it) },
-                        onUpdateSearchService = { index ->
-                            vm.updateSettings(
-                                setting, setting.copy(
-                                    searchServiceSelected = index
+                        onDeleteToolCallsFromNodes = { ids -> vm.deleteToolCallsFromNodes(ids) },
+                        onUpdateMessage = { newNode ->
+                            vm.updateConversation(
+                                conversation.copy(
+                                    messageNodes = conversation.messageNodes.map { node ->
+                                        if (node.id == newNode.id) newNode else node
+                                    }
                                 )
                             )
+                            vm.saveConversationAsync()
                         },
-                        onCompressContext = { additionalPrompt, targetTokens, keepRecentMessages, mergeWithPrevious, onProgress ->
-                            vm.handleCompressContext(additionalPrompt, targetTokens, keepRecentMessages, mergeWithPrevious, onProgress)
+                        onQuote = { quote ->
+                            if (!inputState.quoteText(quote)) {
+                                toaster.show("请先完成当前消息的编辑", type = ToastType.Warning)
+                            }
+                        },
+                        onClickSuggestion = { suggestion ->
+                            inputState.editingMessage = null
+                            inputState.setMessageText(suggestion)
+                        },
+                        onTranslate = { message, locale -> vm.translateMessage(message, locale) },
+                        onClearTranslation = { message -> vm.clearTranslationField(message.id) },
+                        onJumpToMessage = { index ->
+                            conversation.messageNodes.getOrNull(index)?.id?.let { targetId ->
+                                onRequestJumpToNode(targetId)
+                            }
+                            previewMode = false
+                        },
+                        onJumpToNode = { targetId ->
+                            onRequestJumpToNode(targetId)
+                            previewMode = false
+                        },
+                        pendingJumpNodeId = pendingJumpNodeId,
+                        onJumpConsumed = onJumpConsumed,
+                        onRevealCompressedHistory = { vm.revealCompressedHistoryTemporarily() },
+                        onToolApproval = { toolCallId, approved, reason ->
+                            vm.handleToolApproval(toolCallId, approved, reason)
+                        },
+                        onToolAnswer = { toolCallId, answer ->
+                            vm.handleToolAnswer(toolCallId, answer)
+                        },
+                        onToggleFavorite = { node -> vm.toggleMessageFavorite(node) },
+                        onConversationSystemPromptChange = { newPrompt ->
+                            vm.updateConversation(conversation.copy(customSystemPrompt = newPrompt))
+                            vm.saveConversationAsync()
                         },
                     )
                 }
-            },
-            containerColor = Color.Transparent,
-        ) { innerPadding ->
-            ChatList(
-                modifier = if (sessionGlass != null) Modifier.hazeSource(sessionGlass) else Modifier,
-                fixedTopInset = if (showSessionCapsule && titleHeightPx > 0) with(density) { titleHeightPx.toDp() } else null,
-                showCompressedHistory = vm.showCompressedHistory,
-                innerPadding = innerPadding,
-                conversation = conversation,
-                reactions = reactions,
-                reactionPresets = reactionPresets,
-                onReact = vm::toggleReaction,
-                onAvatarInteraction = vm::interactWithAvatar,
-                state = chatListState,
-                loading = loadingJob != null,
-                processingStatus = processingStatus,
-                previewMode = previewMode,
-                settings = setting,
-                hazeState = hazeState,
-                errors = errors,
-                onDismissError = onDismissError,
-                onClearAllErrors = onClearAllErrors,
-                onRegenerate = {
-                    vm.regenerateAtMessage(it)
-                },
-                onEdit = {
-                    inputState.editingMessage = it.id
-                    inputState.setContents(it.parts)
-                },
-                onForkMessage = {
-                    scope.launch {
-                        val fork = vm.forkMessage(message = it)
-                        navigateToChatPage(navController, chatId = fork.id)
-                    }
-                },
-                onDelete = {
-                    if (loadingJob != null) {
-                        vm.showDeleteBlockedWhileGeneratingError()
-                    } else {
-                        vm.deleteMessage(it)
-                    }
-                },
-                onUpdateMessage = { newNode ->
-                    vm.updateConversation(
-                        conversation.copy(
-                            messageNodes = conversation.messageNodes.map { node ->
-                                if (node.id == newNode.id) {
-                                    newNode
-                                } else {
-                                    node
-                                }
-                            }
-                        ))
-                    vm.saveConversationAsync()
-                },
-                onQuote = { quote ->
-                    if (!inputState.quoteText(quote)) {
-                        toaster.show("请先完成当前消息的编辑", type = ToastType.Warning)
-                    }
-                },
-                onClickSuggestion = { suggestion ->
-                    inputState.editingMessage = null
-                    inputState.setMessageText(suggestion)
-                },
-                onTranslate = { message, locale ->
-                    vm.translateMessage(message, locale)
-                },
-                onClearTranslation = { message ->
-                    vm.clearTranslationField(message.id)
-                },
-                onJumpToMessage = { index ->
-                    previewMode = false
-                    scope.launch {
-                        val target = conversation.messageNodes.getOrNull(index)
-                        val displayed = if (vm.showCompressedHistory) conversation.messageNodes else conversation.visibleMessageNodes
-                        val visibleIndex = displayed.filter { node ->
-                            val msg = node.currentMessage
-                            !(msg.role == me.rerere.ai.core.MessageRole.ASSISTANT && msg.toText().trim() == "[SKIP]") &&
-                                !(msg.role == me.rerere.ai.core.MessageRole.USER && msg.toText().contains("[主动消息上下文]"))
-                        }.indexOfFirst { it.id == target?.id }
-                        if (visibleIndex >= 0) chatListState.animateScrollToItem(visibleIndex)
-                    }
-                },
-                onToolApproval = { toolCallId, approved, reason ->
-                    vm.handleToolApproval(toolCallId, approved, reason)
-                },
-                onToolAnswer = { toolCallId, answer ->
-                    vm.handleToolAnswer(toolCallId, answer)
-                },
-                onToggleFavorite = { node ->
-                    vm.toggleMessageFavorite(node)
-                },
-                onConversationSystemPromptChange = { newPrompt ->
-                    vm.updateConversation(conversation.copy(customSystemPrompt = newPrompt))
-                    vm.saveConversationAsync()
-                },
-            )
-        }
-        }
-
-        }
-
-        // 原生实时模糊覆盖层：录制子树（contentCaptureModifier Box）的后绘制 sibling，绝不被 sourceLayer 录制，
-        // 位于清晰聊天页上方、Drawer 内容下方（Drawer 由 ModalNavigationDrawer 绘制在更上层，因此不被模糊）。
-        // 仅适用于小屏 Modal（大屏 Permanent 不使用 drawerState offset，避免误绘）
-        // 本轮停用：外部专家会诊确认重放侧无输出，overlay 渲染路径弃用，绘制条件改为恒 false；
-        // 代码本体保留（含 tint、clipRect、drawLayer），清理留到实机验证之后单独进行。
-        // 原条件：useLiveDrawerBlur && !bigScreen && drawerBlurEffect != null && drawerVisibleWidthPx > 0f
-        if (false && useLiveDrawerBlur && !bigScreen && drawerBlurEffect != null && drawerVisibleWidthPx > 0f) {
-            // 抽屉实际可见窗口范围恒为 [0, drawerVisibleWidthPx]（窗口坐标，左缘贴屏幕左缘）；
-            // 不再用 drawerOffsetPx 作为左边界；转换为 overlay 局部坐标时减去 overlay 原点。
-            val overlayLeftPx = -overlayOriginInWindow.x
-            val overlayRightPx = drawerVisibleWidthPx - overlayOriginInWindow.x
-            // 较轻的主题 tint：叠加在模糊副本上，不遮死高斯模糊
-            val drawerTintColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.12f)
-            Canvas(
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                // blurLayer 录制尺寸只覆盖抽屉当前可见宽度和 overlay 高度（取整后必须 > 0，避免空 layer）
-                val blurWidthPx = drawerVisibleWidthPx.roundToInt().coerceAtLeast(1)
-                val blurHeightPx = size.height.toInt().coerceAtLeast(1)
-                drawerBlurLayer.record(
-                    density = this,
-                    layoutDirection = layoutDirection,
-                    size = IntSize(blurWidthPx, blurHeightPx),
-                ) {
-                    // blurLayer 原点 = 抽屉可见区域的窗口左上角；sourceLayer 原点 = 内容 Box 左上角（窗口坐标 overlayOriginInWindow）。
-                    // 按窗口原点差平移后 drawLayer(sourceLayer)，使录制内容正好是抽屉背后的聊天区域。
-                    translate(left = -overlayOriginInWindow.x, top = 0f) {
-                        drawLayer(sourceLayer)
-                    }
-                }
-                // 原生模糊只施加在独立 blurLayer 上；overlay Canvas 与 sourceLayer 均不挂 RenderEffect。
-                drawerBlurLayer.renderEffect = drawerBlurEffect
-                clipRect(
-                    left = overlayLeftPx,
-                    top = 0f,
-                    right = overlayRightPx,
-                    bottom = size.height.toFloat(),
-                ) {
-                    drawLayer(drawerBlurLayer)
-                    drawRect(color = drawerTintColor)
-                }
+                ChatBottomFadeOverlay(Modifier.align(Alignment.BottomCenter))
             }
         }
-    }
-}
-
-@Composable
-internal fun ChatTopBar(
-    settings: Settings,
-    conversation: Conversation,
-    drawerState: DrawerState,
-    bigScreen: Boolean,
-    previewMode: Boolean,
-    onClickMenu: () -> Unit,
-    onNewChat: () -> Unit,
-    onUpdateTitle: (String) -> Unit,
-    onConversationSettings: () -> Unit,
-    onShareReadExcerpt: (String) -> Boolean,
-    showReading: Boolean,
-    modifier: Modifier = Modifier,
-    readGlass: HazeState? = null,
-    backdropColor: Color = MaterialTheme.colorScheme.background,
-    compactForListening: Boolean = false,
-) {
-    val scope = rememberCoroutineScope()
-    val toaster = LocalToaster.current
-    var showOptions by remember { mutableStateOf(false) }
-    val titleState = useEditState<String> {
-        onUpdateTitle(it)
-    }
-
-    val conversationId = conversation.id.toString()
-    val compactHeight = maxOf(48.dp, (30f * LocalDensity.current.fontScale + 8f).dp)
-    TopAppBar(
-        modifier = modifier,
-        expandedHeight = if (showReading || compactForListening) compactHeight else TopAppBarDefaults.TopAppBarExpandedHeight,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-        navigationIcon = {
-            if (!bigScreen) {
-                IconButton(
-                    onClick = {
-                        scope.launch { drawerState.open() }
-                    }
-                ) {
-                    Icon(HugeIcons.Menu03, "Messages")
-                }
-            }
-        },
-        title = {
-            val editTitleWarning = stringResource(R.string.chat_page_edit_title_warning)
-            Surface(
-                onClick = {
-                    if (conversation.messageNodes.isNotEmpty()) {
-                        titleState.open(conversation.title)
-                    } else {
-                        toaster.show(editTitleWarning, type = ToastType.Warning)
-                    }
-                },
-                color = Color.Transparent,
-            ) {
-                Column {
-                    val assistant = settings.getCurrentAssistant()
-                    val model = settings.getCurrentChatModel()
-                    val provider = model?.findProvider(providers = settings.providers, checkOverwrite = false)
-                    Text(
-                        text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
-                        maxLines = 1,
-                        style = MaterialTheme.typography.bodyMedium,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (model != null && provider != null) {
-                        Text(
-                            text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${model.displayName} (${provider.name})",
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 1,
-                            color = LocalContentColor.current.copy(0.65f),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.sp,
-                            )
-                        )
-                    }
-                }
-            }
-        },
-        actions = {
-            Box {
-                IconButton(onClick = { showOptions = true }) {
-                    Icon(if (previewMode) HugeIcons.Cancel01 else HugeIcons.LeftToRightListBullet, "会话菜单")
-                }
-                DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }) {
-                    DropdownMenuItem(text = { Text("会话设置") }, onClick = {
-                        showOptions = false
-                        onConversationSettings()
-                    })
-                    DropdownMenuItem(text = { Text(if (previewMode) "退出预览" else "预览对话") }, onClick = {
-                        showOptions = false
-                        onClickMenu()
-                    })
-                }
-            }
-
-            IconButton(
-                onClick = {
-                    onNewChat()
-                }
-            ) {
-                Icon(HugeIcons.MessageAdd01, "New Message")
-            }
-        },
-    )
-    ChatReadMiniBar(conversationId, readGlass, backdropColor, onShareReadExcerpt)
-    titleState.EditStateContent { title, onUpdate ->
-        AlertDialog(
-            onDismissRequest = {
-                titleState.dismiss()
-            },
-            title = {
-                Text(stringResource(R.string.chat_page_edit_title))
-            },
-            text = {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = onUpdate,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        titleState.confirm()
-                    }
-                ) {
-                    Text(stringResource(R.string.chat_page_save))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        titleState.dismiss()
-                    }
-                ) {
-                    Text(stringResource(R.string.chat_page_cancel))
-                }
-            }
-        )
     }
 }

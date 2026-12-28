@@ -1,5 +1,5 @@
 /*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -45,8 +45,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.DisplayMaterialMode
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.MaterialGlassLayers
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.pages.setting.settingsScaffoldContainerColor
 import me.rerere.rikkahub.ui.theme.CustomColors
@@ -326,63 +327,8 @@ private fun BoxScope.FavoriteCardMaterialLayers(
 
     when (materialMode) {
         DisplayMaterialMode.GLASS -> {
-            // 静态玻璃高光/边框（沿用项目现有玻璃体系）
-            val primary = MaterialTheme.colorScheme.primary
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(shape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                onSurface.copy(alpha = 0.1f),
-                                primary.copy(alpha = 0.07f),
-                                Color.Transparent,
-                            )
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(shape)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                onSurface.copy(alpha = 0.13f),
-                                onSurface.copy(alpha = 0.035f),
-                                Color.Transparent,
-                            )
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawWithCache {
-                        val outline = shape.createOutline(size, layoutDirection, this)
-                        val outlinePath = (outline as? Outline.Generic)?.path
-                        // 垂直衰减边框：顶部强、底部弱
-                        val borderBrush = Brush.verticalGradient(
-                            colors = listOf(
-                                onSurface.copy(alpha = 0.2f),
-                                onSurface.copy(alpha = 0.045f),
-                                Color.Transparent,
-                            )
-                        )
-                        onDrawBehind {
-                            if (outlinePath != null) {
-                                drawPath(
-                                    path = outlinePath,
-                                    brush = borderBrush,
-                                    style = Stroke(width = 1.dp.toPx()),
-                                )
-                            }
-                        }
-                    }
-            )
-            // 右下角向左上衰减的材质遮罩：右下半区较明确，用于稳定覆盖删除底层；左半尽量透明
-            // 不使用 Haze/PixelCopy/ImageBitmap，纯静态 Brush
+            MaterialGlassLayers(shape = shape, alphaScale = 1f)
+            // 右下角向左上衰减的材质遮罩：右下半区稳定覆盖删除底层；左半保持通透
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -408,13 +354,11 @@ private fun BoxScope.FavoriteCardMaterialLayers(
         }
 
         DisplayMaterialMode.TRANSLUCENT -> {
-            // 主题色方向性描边：顶部与左上强、右下弱，单条渐变描边，不形成完整双边框
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .drawWithCache {
                         val outline = shape.createOutline(size, layoutDirection, this)
-                        val outlinePath = (outline as? Outline.Generic)?.path
                         val borderBrush = Brush.linearGradient(
                             colors = listOf(
                                 onSurface.copy(alpha = 0.18f),
@@ -425,13 +369,11 @@ private fun BoxScope.FavoriteCardMaterialLayers(
                             end = Offset(size.width, size.height),
                         )
                         onDrawBehind {
-                            if (outlinePath != null) {
-                                drawPath(
-                                    path = outlinePath,
-                                    brush = borderBrush,
-                                    style = Stroke(width = 1.dp.toPx()),
-                                )
-                            }
+                            drawOutline(
+                                outline = outline,
+                                brush = borderBrush,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
                         }
                     }
             )

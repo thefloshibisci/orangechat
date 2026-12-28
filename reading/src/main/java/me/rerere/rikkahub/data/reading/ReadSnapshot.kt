@@ -4,10 +4,12 @@ data class ReadSnapshot(
     val book: ReadBook, val progress: ReadProgress, val annotations: List<ReadAnnotation>,
     val records: List<ReadRecord> = emptyList(), val viewport: ReadViewport? = null,
     val strictViewport: Boolean = false,
+    val allowReadAhead: Boolean = false,
 )
 
 /** The current paragraph is the furthest text offered by the live reader, not permission to read ahead. */
 fun ReadSnapshot.visibleParagraphs(chapter: Int): List<String> {
+    if (allowReadAhead) return book.chapters.getOrNull(chapter)?.paragraphs ?: error("章节位置无效")
     val limit = readLimit()
     require(chapter in book.chapters.indices && chapter <= limit.chapter) { "只能阅读当前进度及之前的章节" }
     val paragraphs = book.chapters[chapter].paragraphs
@@ -21,7 +23,7 @@ fun ReadSnapshot.visibleAnnotations(conversationId: String, assistantId: String)
     annotations.filter { annotation ->
         annotation.bookId == book.id && annotation.conversationId == conversationId &&
             annotation.assistantId == assistantId && annotation.chapter in book.chapters.indices &&
-            containsPosition(annotation.chapter, annotation.paragraph, annotation.end) &&
+            (allowReadAhead || containsPosition(annotation.chapter, annotation.paragraph, annotation.end)) &&
             book.chapters[annotation.chapter].paragraphs.getOrNull(annotation.paragraph)?.let { source ->
                 annotation.start in source.indices && annotation.end > annotation.start && annotation.end <= source.length &&
                     annotation.quote == source.substring(annotation.start, annotation.end)

@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -326,7 +326,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                             put("display", "summarized")
                         })
                         put("output_config", buildJsonObject {
-                            put("effort", params.reasoningLevel.effort)
+                            put("effort", claudeEffort(params.model.modelId, params.reasoningLevel))
                         })
                     }
                 }
@@ -353,6 +353,26 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
     private fun cacheControlEphemeral(promptCacheTtl: ClaudePromptCacheTtl) = buildJsonObject {
         put("type", "ephemeral")
         promptCacheTtl.apiValue?.let { put("ttl", it) }
+    }
+
+    internal companion object {
+        private val OPUS_47_PLUS_REGEX = Regex("opus[-.]?(?:4[.-][7-9]|[5-9])")
+        private val OPUS_46_REGEX = Regex("opus[-.]?4[.-]6")
+
+        internal fun claudeEffort(modelId: String, level: ReasoningLevel): String = when (level) {
+            ReasoningLevel.LOW -> "low"
+            ReasoningLevel.MEDIUM -> "medium"
+            ReasoningLevel.HIGH -> "high"
+            ReasoningLevel.XHIGH -> {
+                val lower = modelId.lowercase()
+                when {
+                    OPUS_47_PLUS_REGEX.containsMatchIn(lower) -> "xhigh"
+                    OPUS_46_REGEX.containsMatchIn(lower) -> "max"
+                    else -> "high"
+                }
+            }
+            else -> level.effort
+        }
     }
 
     private fun buildMessages(

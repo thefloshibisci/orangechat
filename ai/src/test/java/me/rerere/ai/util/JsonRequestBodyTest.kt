@@ -17,7 +17,7 @@ class JsonRequestBodyTest {
 
     @Test fun unicodeEscapesAndNestedValuesMatchThePreviousWireFormat() {
         val payload = buildJsonObject {
-            put("text", "橘瓣🍊\n\t\r\b\u0000\"\\ / \u2028")
+            put("text", "西瓜瓣🍉\n\t\r\b\u0000\"\\ / \u2028")
             putJsonArray("messages") {
                 add(JsonNull)
                 add(true)

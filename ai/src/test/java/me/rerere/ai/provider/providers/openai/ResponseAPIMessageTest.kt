@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -338,8 +338,7 @@ class ResponseAPIMessageTest {
         )
 
         val reasoning = requestBody["reasoning"]?.jsonObject
-        assertTrue("reasoning should exist", reasoning != null)
-        assertFalse("volc should not include reasoning.summary", reasoning!!.containsKey("summary"))
+        assertFalse("volc should not include reasoning.summary", reasoning?.containsKey("summary") == true)
     }
 
     @Test
@@ -370,6 +369,27 @@ class ResponseAPIMessageTest {
         val reasoning = requestBody["reasoning"]?.jsonObject
         assertTrue("reasoning should exist", reasoning != null)
         assertEquals("low", reasoning!!["effort"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `response api clamps reasoning effort for o-series and gpt-5 while preserving xhigh on newer models`() {
+        fun effort(modelId: String, level: ReasoningLevel): String? {
+            val body = invokeBuildRequestBody(
+                ProviderSetting.OpenAI(useResponseApi = true),
+                TextGenerationParams(
+                    Model(modelId = modelId, abilities = listOf(ModelAbility.REASONING)),
+                    reasoningLevel = level,
+                ),
+            )
+            return body["reasoning"]?.jsonObject?.get("effort")?.jsonPrimitive?.content
+        }
+
+        assertEquals(null, effort("o3", ReasoningLevel.OFF))
+        assertEquals("high", effort("o3", ReasoningLevel.XHIGH))
+        assertEquals(null, effort("gpt-5", ReasoningLevel.OFF))
+        assertEquals("high", effort("gpt-5.1", ReasoningLevel.XHIGH))
+        assertEquals("none", effort("gpt-5.2", ReasoningLevel.OFF))
+        assertEquals("xhigh", effort("gpt-5.2", ReasoningLevel.XHIGH))
     }
 
     // ==================== Helper Functions ====================

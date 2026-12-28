@@ -36,7 +36,7 @@ class GongduRequestModelTest {
         }
     }
     private fun view(model: Model) = settings.withConversationConfig(Conversation(assistantId = assistant.id, messageNodes = emptyList(),
-        config = ConversationConfig(chatModelId = model.id, mcpServers = setOf(server))))
+        config = ConversationConfig(chatModelId = model.id)))
 
     @Test fun imageToolDefaultsToSixAndContinuesAtTheSeventhImage() = runBlocking {
         val tool = gongduResultTools(view(vision), assistant.id) { settings }.single()
@@ -57,7 +57,7 @@ class GongduRequestModelTest {
 
     @Test fun missingDefaultDoesNotBlockValidConversationVision() = runBlocking {
         val current = settings.copy(assistants = listOf(assistant.copy(chatModelId = Uuid.random())))
-        val chat = Conversation(assistantId = assistant.id, messageNodes = emptyList(), config = ConversationConfig(chatModelId = vision.id, mcpServers = setOf(server)))
+        val chat = Conversation(assistantId = assistant.id, messageNodes = emptyList(), config = ConversationConfig(chatModelId = vision.id))
         val tools = gongduResultTools(current.withConversationConfig(chat), assistant.id) { current }
         assertTrue(tools.single().execute(imageArgs()).any { it is UIMessagePart.Image })
     }

@@ -170,10 +170,10 @@ internal fun BubbleFramePreview(isUser: Boolean, frame: BubbleFrameSetting) {
         listOf("一小句", "长一点的消息也能用，\n贴纸会跟随气泡边角。 ").forEach { text ->
             BubbleFrame(frame, isUser = isUser) {
                 BubbleSurface(
-                    imagePath = if (isUser) display.userBubbleImagePath else display.assistantBubbleImagePath,
+                    imagePath = "",
                     cornerRadius = display.bubbleCornerRadius.dp,
                     color = color,
-                    overlayEnabled = display.bubbleImageOverlayEnabled,
+                    overlayEnabled = false,
                     bubbleAlpha = 1f - display.chatBubbleTransparency / 100f,
                 ) { Text(text, style = MaterialTheme.typography.bodyMedium) }
             }

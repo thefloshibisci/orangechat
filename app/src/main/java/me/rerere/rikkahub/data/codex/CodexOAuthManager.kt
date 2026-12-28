@@ -37,6 +37,7 @@ class CodexOAuthManager(
     private val client: OkHttpClient,
     private val repository: CodexAccountRepository,
     private val json: Json,
+    private val devicePollTimeoutMs: Long = DEFAULT_DEVICE_POLL_TIMEOUT_MS,
 ) {
     private val mutableStatus = MutableStateFlow<CodexOAuthStatus>(CodexOAuthStatus.Idle)
     val status = mutableStatus.asStateFlow()
@@ -130,15 +131,27 @@ class CodexOAuthManager(
         val interval = (device["interval"]?.jsonPrimitive?.content?.toLongOrNull() ?: 5L).coerceIn(1, 60)
         mutableStatus.value = CodexOAuthStatus.Waiting(userCode)
         // Show the code before opening the browser; the user explicitly opens it from the settings card.
+        val deadline = System.currentTimeMillis() + devicePollTimeoutMs
         while (currentCoroutineContext().isActive) {
-            delay(interval * 1000)
+            if (System.currentTimeMillis() >= deadline) {
+                throw CodexStreamFailure("Codex 设备码登录已超时，请重新获取设备码")
+            }
+            val remainingMs = (deadline - System.currentTimeMillis()).coerceAtLeast(1L)
+            delay(minOf(interval * 1000, remainingMs))
+            if (System.currentTimeMillis() >= deadline) {
+                throw CodexStreamFailure("Codex 设备码登录已超时，请重新获取设备码")
+            }
             val poll = postJson("$DEVICE_API/token", buildJsonObject {
                 put("device_auth_id", authId)
                 put("user_code", userCode)
             })
             if (isPendingDevicePoll(poll)) continue
             if (poll.code == 429) {
-                delay(interval * 1000)
+                val backoffRemainingMs = (deadline - System.currentTimeMillis()).coerceAtLeast(0L)
+                if (backoffRemainingMs <= 0L) {
+                    throw CodexStreamFailure("Codex 设备码登录已超时，请重新获取设备码")
+                }
+                delay(minOf(interval * 1000, backoffRemainingMs))
                 continue
             }
             if (poll.code !in 200..299) {
@@ -160,20 +173,41 @@ class CodexOAuthManager(
     private fun isPendingDevicePoll(result: HttpResult): Boolean {
         if (result.code !in setOf(403, 404) || result.cfMitigated != null) return false
         if (result.contentType?.contains("text/html", ignoreCase = true) == true) return false
+        if (result.body.isBlank()) return result.code == 404
         val response = runCatching { json.parseToJsonElement(result.body).jsonObject }.getOrNull() ?: return false
-        val error = response["error"] ?: return false
-        val status = if (error is JsonObject) {
-            listOfNotNull(
-                error["code"]?.jsonPrimitive?.contentOrNull,
-                error["type"]?.jsonPrimitive?.contentOrNull,
-                error["message"]?.jsonPrimitive?.contentOrNull,
-            )
-        } else {
-            listOfNotNull((error as? JsonPrimitive)?.contentOrNull)
-        }
-        return status.any {
-            it.trim().lowercase() in setOf("pending", "authorization_pending", "authorization pending")
-        }
+        val error = response["error"]
+        val candidates = buildList {
+            if (error is JsonObject) {
+                error["code"]?.jsonPrimitive?.contentOrNull?.let(::add)
+                error["type"]?.jsonPrimitive?.contentOrNull?.let(::add)
+                error["message"]?.jsonPrimitive?.contentOrNull?.let(::add)
+            } else {
+                (error as? JsonPrimitive)?.contentOrNull?.let(::add)
+            }
+            response["code"]?.jsonPrimitive?.contentOrNull?.let(::add)
+            response["type"]?.jsonPrimitive?.contentOrNull?.let(::add)
+            response["detail"]?.jsonPrimitive?.contentOrNull?.let(::add)
+            response["message"]?.jsonPrimitive?.contentOrNull?.let(::add)
+        }.map { it.trim().lowercase() }
+        val terminalTokens = setOf(
+            "access_denied",
+            "expired_token",
+            "invalid_grant",
+            "invalid_client",
+            "unauthorized_client",
+            "unsupported_country_region_territory",
+            "device_auth_disabled",
+            "request_forbidden",
+            "no longer pending",
+            "not pending",
+            "already used",
+            "expired",
+            "cancelled",
+            "canceled",
+            "revoked",
+            "denied",
+        )
+        return candidates.none { value -> terminalTokens.any { token -> token in value } }
     }
 
     private suspend fun browserLogin(): CodexAccount {
@@ -191,7 +225,7 @@ class CodexOAuthManager(
                     if (query["state"] != state) {
                         call.respondText("Invalid OAuth state", status = HttpStatusCode.BadRequest)
                     } else if (query["error"] != null || query["code"].isNullOrBlank()) {
-                        call.respondText("Sign-in failed. Return to OrangeChat.")
+                        call.respondText("Sign-in failed. Return to WatermelonChat.")
                         val errCode = query["error"]
                             ?.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
                             ?.take(48)
@@ -288,6 +322,7 @@ class CodexOAuthManager(
     companion object {
         // Match RikkaHub's registered IPv4 callback; the listener also binds IPv4.
         internal const val BROWSER_REDIRECT_URI = "http://127.0.0.1:1455/auth/callback"
+        internal const val DEFAULT_DEVICE_POLL_TIMEOUT_MS = 15L * 60_000L
         const val CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
         const val TOKEN_URL = "https://auth.openai.com/oauth/token"
         const val AUTHORIZE_URL = "https://auth.openai.com/oauth/authorize"

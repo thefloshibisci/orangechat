@@ -1,8 +1,8 @@
 <div align="center">
-  <img src="docs/icon.png" alt="橘瓣" width="120" />
-  <h1>橘瓣</h1>
+  <img src="docs/icon.png" alt="西瓜瓣" width="120" />
+  <h1>西瓜瓣</h1>
   <p><strong>基於 RikkaHub 的增強版 Android AI 聊天客戶端</strong></p>
-  <p>在 RikkaHub 的基礎上，加入更多實用工具與個人化能力 🍊💬</p>
+  <p>在 RikkaHub 的基礎上，加入更多實用工具與個人化能力 🍉💬</p>
 
   <p>
     <a href="README_ZH_CN.md">简体中文</a> ·
@@ -21,9 +21,9 @@
 
 ---
 
-## 🍊 橘瓣獨有功能
+## 🍉 西瓜瓣獨有功能
 
-> 以下為橘瓣在 RikkaHub 基礎上新增或增強的功能
+> 以下為西瓜瓣在 RikkaHub 基礎上新增或增強的功能
 
 ### 🎨 個人化訂製
 - **頭像框** — 為 AI 助手頭像添加裝飾邊框，打造獨特視覺風格
@@ -99,15 +99,15 @@
 
 | 渠道 | 連結 |
 |------|------|
-| GitHub Releases | [sue1231513/orangechat/releases](https://github.com/sue1231513/orangechat/releases) |
-| 源碼 | [github.com/sue1231513/orangechat](https://github.com/sue1231513/orangechat) |
+| GitHub Releases | [thefloshibisci/orangechat/releases](https://github.com/thefloshibisci/orangechat/releases) |
+| 源碼 | [github.com/thefloshibisci/orangechat](https://github.com/thefloshibisci/orangechat) |
 
 ---
 
 ## 🏗️ 專案架構
 
 ```
-橘瓣/
+西瓜瓣/
 ├── app/          # 主應用模組（UI、ViewModel、核心邏邏輯）
 ├── ai/           # AI SDK 抽象層（OpenAI / Google / Anthropic）
 ├── common/       # 通用工具與擴展
@@ -182,7 +182,7 @@
 
 喜歡這個專案？給個 Star ⭐
 
-[![Star History Chart](https://api.star-history.com/svg?repos=sue1231513/orangechat&type=Date)](https://star-history.com/#sue1231513/orangechat&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=thefloshibisci/orangechat&type=Date)](https://star-history.com/#thefloshibisci/orangechat&Date)
 
 ---
 

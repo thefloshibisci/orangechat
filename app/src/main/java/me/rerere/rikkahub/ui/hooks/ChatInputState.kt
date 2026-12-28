@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * 西瓜瓣 WatermelonChat
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -9,6 +9,8 @@ package me.rerere.rikkahub.ui.hooks
 import me.rerere.rikkahub.data.files.attachmentReferenceGuard
 import me.rerere.rikkahub.data.gongdu.gongduShareSummary
 import me.rerere.rikkahub.data.gongdu.splitGongduShareText
+import me.rerere.rikkahub.utils.BubbleQuote
+import me.rerere.rikkahub.utils.bubbleQuote
 
 import android.net.Uri
 import androidx.compose.foundation.text.input.TextFieldState
@@ -43,6 +45,9 @@ class ChatInputState {
     var editingMessage by mutableStateOf<Uuid?>(null)
     private var editingParts: List<UIMessagePart>? = null
     private var editingAttachmentUrls: Set<String> = emptySet()
+    internal var quotedReply by mutableStateOf<BubbleQuote?>(null)
+        private set
+    private var quotedRawText by mutableStateOf<String?>(null)
 
     fun clearInput() {
         textContent.setTextAndPlaceCursorAtEnd("")
@@ -50,6 +55,12 @@ class ChatInputState {
         editingMessage = null
         editingParts = null
         editingAttachmentUrls = emptySet()
+        clearQuote()
+    }
+
+    fun clearQuote() {
+        quotedReply = null
+        quotedRawText = null
     }
 
     /** Release an editor that is leaving composition without unlinking any attachment files. */
@@ -65,8 +76,11 @@ class ChatInputState {
 
     fun quoteText(text: String): Boolean {
         if (isEditing() || text.isBlank()) return false
-        val quoted = text.lineSequence().joinToString("\n") { "> $it" }
-        setMessageText(quoted + "\n\n" + textContent.text)
+        val trimmed = text.trim()
+        val quotedMarkdown = trimmed.lineSequence().joinToString("\n") { "> $it" }
+        val parsed = quotedMarkdown.bubbleQuote() ?: BubbleQuote(author = null, text = trimmed, reply = "")
+        quotedRawText = trimmed
+        quotedReply = parsed
         return true
     }
 
@@ -107,7 +121,14 @@ class ChatInputState {
     }
 
     fun getContents(): List<UIMessagePart> {
-        val text = textContent.text.toString()
+        val rawText = textContent.text.toString()
+        val rawQuote = if (isEditing()) null else quotedRawText
+        val text = if (rawQuote != null) {
+            val prefix = rawQuote.lineSequence().joinToString("\n") { "> $it" }
+            if (rawText.isBlank()) prefix else "$prefix\n\n$rawText"
+        } else {
+            rawText
+        }
         val originalParts = editingParts
         if (originalParts != null) {
             val editedTextIndex = originalParts.indexOfLast { it is UIMessagePart.Text && gongduShareSummary(it.text) == null }

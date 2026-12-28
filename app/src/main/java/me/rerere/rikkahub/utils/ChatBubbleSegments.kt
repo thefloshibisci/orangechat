@@ -27,5 +27,29 @@ internal fun quotedBubbleSelection(author: String, text: String): String {
 
 /** Keep citation and reply together; all other messages retain existing segmentation. */
 internal fun String.chatBubbleSegments(mode: ChatDisplayMode, splitByLine: Boolean): List<String> =
-    if (mode == ChatDisplayMode.EVERYDAY && bubbleQuote() != null) listOf(this)
+    if (bubbleQuote() != null) listOf(this)
     else if (mode == ChatDisplayMode.EVERYDAY || splitByLine) splitIntoBubbleSegments() else listOf(this)
+
+/**
+ * Splits a long-pressed bubble into selectable sentences/paragraphs for the quick action menu.
+ * Preserves fenced code blocks intact so markdown code snippets are never torn apart.
+ */
+internal fun String.splitIntoQuickMenuSentences(): List<String> {
+    val body = bubbleQuote()?.let { it.reply.ifBlank { it.text } } ?: this
+    val trimmed = body.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    if (trimmed.contains("```")) return listOf(trimmed)
+
+    val result = mutableListOf<String>()
+    val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val sentenceBoundary = Regex("(?<=[。！？!?；;])\\s*")
+    lines.forEach { line ->
+        val pieces = line.split(sentenceBoundary).map { it.trim() }.filter { it.isNotEmpty() }
+        if (pieces.isEmpty()) {
+            result.add(line)
+        } else {
+            result.addAll(pieces)
+        }
+    }
+    return result.distinct().ifEmpty { listOf(trimmed) }
+}
