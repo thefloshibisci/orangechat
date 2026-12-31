@@ -341,6 +341,13 @@ internal class ChatMessageCompletionRunner(
             activityTransformer = ProactiveActivityTransformer(
                 activitySnapshot,
                 activityUserId,
+                latestRunSummary = runCatching {
+                    me.rerere.rikkahub.data.service.ProactiveRunArchive(
+                        context, assistant.id.toString(), conversationId.toString(),
+                    ).recentSummary()
+                }.getOrElse {
+                    "<proactive_run_history>后台活动归档暂时无法读取，不能据此声称没有活动或补写未核实的过程。</proactive_run_history>"
+                },
             )
 
             // start generating

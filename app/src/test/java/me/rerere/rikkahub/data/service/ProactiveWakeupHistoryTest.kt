@@ -73,7 +73,7 @@ class ProactiveWakeupHistoryTest {
     @Test fun `failure and interruption remain visible without repeating a paid generation`() {
         listOf("failed", "cancelled", "no_model", "pass", "wait", "stop", "user_returned",
             "appointment_conversation_removed", "follow_up_limit", "disabled_or_quiet_hours",
-            "appointment_disabled", "appointment_not_due").forEach { outcome ->
+            "appointment_disabled", "appointment_not_due", "skipped", "disabled", "appointment_changed").forEach { outcome ->
             val pending = appointment()
             store().put(pending)
             store().consume(pending)
@@ -82,7 +82,7 @@ class ProactiveWakeupHistoryTest {
             val expected = when (outcome) {
                 "cancelled", "user_returned" -> ProactiveWakeupStatus.Interrupted
                 "pass", "wait", "stop", "follow_up_limit", "disabled_or_quiet_hours",
-                "appointment_disabled", "appointment_not_due" -> ProactiveWakeupStatus.Skipped
+                "appointment_disabled", "appointment_not_due", "skipped", "disabled", "appointment_changed" -> ProactiveWakeupStatus.Skipped
                 else -> ProactiveWakeupStatus.Failed
             }
             assertEquals(outcome, expected, result.status)

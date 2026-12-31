@@ -93,6 +93,8 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
     var showActivities by remember { mutableStateOf(false) }
     var activityRecords by remember { mutableStateOf<List<ProactiveActivity>>(emptyList()) }
     var activityStatus by remember { mutableStateOf("") }
+    var selectedActivity by remember { mutableStateOf<ProactiveActivity?>(null) }
+    selectedActivity?.let { record -> ProactiveActivityDetailsDialog(record) { selectedActivity = null } }
     LaunchedEffect(showActivities) {
         if (!showActivities) return@LaunchedEffect
         activityStatus = "读取中…"
@@ -100,7 +102,9 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
         runCatching {
             withContext(Dispatchers.IO) {
                 settings.proactiveMessageSetting.assistantConfigs.orEmpty().flatMap { config ->
-                    ProactiveActivityStore(context, config.assistantId, config.conversationId).snapshot().map { record ->
+                    me.rerere.rikkahub.data.service.groupProactiveActivities(
+                        ProactiveActivityStore(context, config.assistantId, config.conversationId).snapshot(),
+                    ).map { record ->
                         val name = settings.assistants.find { it.id.toString() == config.assistantId }?.name.orEmpty()
                         record.copy(outcome = "$name：${record.outcome}")
                     }
@@ -126,6 +130,11 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
                             Text(record.outcome)
                             if (record.note.isNotBlank()) Text(record.note)
                             if (record.toolNames.isNotEmpty()) Text(record.toolNames.joinToString())
+                            if (record.toolDetails.isNotEmpty()) {
+                                TextButton(onClick = { selectedActivity = record }) {
+                                    Text("查看活动过程（${record.toolDetails.size}次工具）")
+                                }
+                            }
                             Text(if (record.claimedByUserId == null) "待下次聊天接续" else "已接续",
                                 style = MaterialTheme.typography.labelSmall)
                         }
@@ -304,6 +313,16 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
             }
             item { ProactiveParticipantsSettings(settings, vm) }
             item {
+                ProactiveMcpSettingsCard(
+                    selectedServerId = settings.proactiveMessageSetting.backgroundMcpServerId,
+                    servers = settings.mcpServers,
+                    enabled = !settings.init,
+                    onSelect = { serverId ->
+                        vm.updateProactiveSetting(update = { it.copy(backgroundMcpServerId = serverId) })
+                    },
+                )
+            }
+            item {
                 ProactiveWakeupSettingsCard(settings.proactiveMessageSetting, settings.assistants) {
                     ProactiveMessageService.scheduleNext(context, vm.settings.value.proactiveMessageSetting)
                 }
@@ -362,6 +381,22 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
                         )
                     }
                     item(
+                        headlineContent = { Text("每次醒来都可使用已授权工具") },
+                        supportingContent = { Text("工具始终可用，由 AI 按需要决定使用。关闭后恢复按比例抽取完整工具轮次；已选择的后台 MCP 仍固定可用。") },
+                        trailingContent = {
+                            Switch(checked = settings.proactiveMessageSetting.toolsOnEveryWakeup,
+                                onCheckedChange = { value -> vm.updateProactiveSetting(update = { it.copy(toolsOnEveryWakeup = value) }) })
+                        },
+                    )
+                    item(
+                        headlineContent = { Text("联系达到上限后仍可自己活动") },
+                        supportingContent = { Text("达到连续联系上限后仍可静默活动，遵守时段与预算。过程保存在后台记录，聊天只显示真正发给你的话。") },
+                        trailingContent = {
+                            Switch(checked = settings.proactiveMessageSetting.allowSilentActivity,
+                                onCheckedChange = { value -> vm.updateProactiveSetting(update = { it.copy(allowSilentActivity = value) }) })
+                        },
+                    )
+                    if (!settings.proactiveMessageSetting.toolsOnEveryWakeup) item(
                         headlineContent = { Text("完整工具轮次比例") },
                         supportingContent = {
                             val current = settings.proactiveMessageSetting
@@ -489,7 +524,7 @@ fun SettingProactiveMessagePage(vm: SettingVM = koinInject()) {
                     )
                     item(
                         headlineContent = { Text("不许沉默") },
-                        supportingContent = { Text("你老婆把你沉默的按键扣了。主动发消息会让老婆觉得你在惦记着她。仍遵守追问上限；没有约定的自动消息只在活跃时段发送。") },
+                        supportingContent = { Text("优先发一句想对你说的话。AI 仍可明确选择自己活动而不联系；遵守连续联系上限，没有约定时只在活跃时段发送。") },
                         trailingContent = {
                             Switch(
                                 checked = settings.proactiveMessageSetting.alwaysRespond,

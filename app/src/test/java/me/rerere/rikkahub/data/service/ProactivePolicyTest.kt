@@ -8,7 +8,7 @@ import java.time.ZoneId
 
 class ProactivePolicyTest {
     private val zone = ZoneId.of("Asia/Shanghai")
-    private val setting = ProactiveMessageSetting()
+    private val setting = ProactiveMessageSetting(toolsOnEveryWakeup = false)
     private fun time(value: String) = Instant.parse(value).toEpochMilli()
 
     @Test fun `overnight active range includes midnight but excludes end`() {
@@ -52,6 +52,10 @@ class ProactivePolicyTest {
         assertFalse(old.includeAppTimeline)
         assertFalse(old.allowProactiveAppUsage)
         assertEquals(20, old.fullToolChancePercent)
+        assertFalse(old.toolsOnEveryWakeup)
+        assertFalse(useFullProactiveTools(old, 99))
+        assertTrue(useFullProactiveTools(old.copy(toolsOnEveryWakeup = true), 99))
+        assertNull(old.backgroundMcpServerId)
     }
 
     @Test fun `background execution cannot bypass configured approval`() {

@@ -256,6 +256,11 @@ class FilesManager(
     fun deleteChatReadMark(conversationId: kotlin.uuid.Uuid) =
         me.rerere.rikkahub.utils.ChatReadMarks.delete(context, conversationId)
 
+    fun deleteProactiveActivities(assistantId: kotlin.uuid.Uuid, conversationId: kotlin.uuid.Uuid) {
+        me.rerere.rikkahub.data.service.ProactiveRunArchive(context, assistantId.toString(), conversationId.toString()).deleteScope()
+        me.rerere.rikkahub.data.service.ProactiveActivityStore(context, assistantId.toString(), conversationId.toString()).clear()
+    }
+
     fun deleteChatFiles(uris: List<Uri>) {
         val relativePaths = mutableSetOf<String>()
         uris.filter { it.toString().startsWith("file:") }.forEach { uri ->

@@ -22,7 +22,7 @@ internal fun defaultProactiveDueAt(setting: ProactiveMessageSetting, now: Long):
 }
 
 @Serializable
-internal enum class ProactiveTaskStatus { Pending, Running, CommitPending, Sent, Failed, Cancelled, Interrupted }
+internal enum class ProactiveTaskStatus { Pending, Running, CommitPending, Sent, Completed, Failed, Cancelled, Interrupted }
 
 @Serializable
 internal data class ProactiveTask(
@@ -513,7 +513,7 @@ internal class ProactiveTaskStore(private val storage: ProactiveSchedulerStorage
     /** Terminal CAS only; no restart/retry transitions. Sent requires host atomic-commit handoff. */
     fun finish(taskId: String, next: ProactiveTaskStatus, outcome: String): Boolean = synchronized(lock) {
         val state = read()
-        if (next !in setOf(ProactiveTaskStatus.Sent, ProactiveTaskStatus.Failed, ProactiveTaskStatus.Interrupted, ProactiveTaskStatus.Cancelled)) return@synchronized false
+        if (next !in setOf(ProactiveTaskStatus.Sent, ProactiveTaskStatus.Completed, ProactiveTaskStatus.Failed, ProactiveTaskStatus.Interrupted, ProactiveTaskStatus.Cancelled)) return@synchronized false
         val task = state.tasks.singleOrNull { it.taskId == taskId && it.status == ProactiveTaskStatus.Running }
             ?: return@synchronized false
         if (state.reservations.values.any { it.taskId == taskId }) return@synchronized false

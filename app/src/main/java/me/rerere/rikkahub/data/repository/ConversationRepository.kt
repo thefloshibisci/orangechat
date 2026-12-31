@@ -774,6 +774,10 @@ class ConversationRepository(
         undoRawArchives.remove(conversation.id)
         filesManager.deleteExtraInfoSnapshots(conversation.id)
         filesManager.deleteChatReadMark(conversation.id)
+        // An Undo restores this ID before attachment release; retain its activity memory too.
+        if (!existsConversationById(conversation.id)) {
+            filesManager.deleteProactiveActivities(conversation.assistantId, conversation.id)
+        }
         deleteUnreferencedChatFiles(conversation.files.mapTo(mutableSetOf()) { it.toString() })
     }
 

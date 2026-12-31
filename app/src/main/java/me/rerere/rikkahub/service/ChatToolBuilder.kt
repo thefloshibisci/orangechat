@@ -187,6 +187,9 @@ internal class ChatToolBuilder(
         suppressAppWebSearch: Boolean = false,
     ): List<Tool> = buildList {
         addAll(buildProactiveWakeupTools(settings, assistant, conversation))
+        addAll(me.rerere.rikkahub.data.ai.tools.buildProactiveHistoryTools(
+            context, assistant.id.toString(), conversation.id.toString(),
+        ))
         addAll(gongduTools(settings, assistant.id))
         if (settings.enableWebSearch && !suppressAppWebSearch) {
             addAll(createSearchTools(settings))

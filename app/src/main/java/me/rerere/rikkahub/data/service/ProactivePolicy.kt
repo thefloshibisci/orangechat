@@ -25,7 +25,7 @@ internal fun nextProactiveActiveTime(setting: ProactiveMessageSetting, millis: L
 }
 
 internal fun useFullProactiveTools(setting: ProactiveMessageSetting, roll: Int): Boolean =
-    roll.coerceIn(0, 99) < setting.fullToolChancePercent.coerceIn(0, 100)
+    setting.toolsOnEveryWakeup || roll.coerceIn(0, 99) < setting.fullToolChancePercent.coerceIn(0, 100)
 
 internal fun canExecuteProactiveTool(needsApproval: Boolean, forceConfirm: Boolean, autoApprove: Boolean): Boolean =
     autoApprove || (!needsApproval && !forceConfirm)

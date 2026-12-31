@@ -28,6 +28,7 @@ import me.rerere.ai.ui.ImageGenerationResult
 import me.rerere.ai.ui.MessageChunk
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageChoice
+import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.datastore.AssistantProactiveConfig
 import me.rerere.rikkahub.data.datastore.ProactiveGlobalPolicy
@@ -198,6 +199,120 @@ class ProactiveMessageServiceIntegrationTest {
         }
     }
 
+    private suspend fun enableWakeupTools(target: Target) {
+        settings.update { current -> current.copy(
+            forceConfirmToolCalls = false,
+            providers = current.providers.map { provider ->
+                provider.withModelsForProactiveTest(target.model.id)
+            },
+            proactiveMessageSetting = current.proactiveMessageSetting.copy(
+                allowAiScheduledWakeup = true, toolsOnEveryWakeup = true,
+            ),
+        ) }
+    }
+
+    private fun ProviderSetting.withModelsForProactiveTest(modelId: Uuid): ProviderSetting = when (this) {
+        is ProviderSetting.OpenAI -> copy(models = models.map {
+            if (it.id == modelId) it.copy(abilities = listOf(me.rerere.ai.provider.ModelAbility.TOOL)) else it
+        })
+        else -> this
+    }
+
+    @Test fun batchedToolsPublishOneContactAndArchiveOneRunWithEightActions() = runBlocking {
+        val target = installTargets(1).single()
+        enableWakeupTools(target)
+        var observedResults = emptyList<UIMessagePart.Tool>()
+        provider.respond = { messages, params ->
+            if (provider.requests.size == 1) {
+                assertTrue(params.tools.any { it.name == "schedule_proactive_wakeup" })
+                UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text("checking appointments")) +
+                    (1..9).map { UIMessagePart.Tool("call-$it", "schedule_proactive_wakeup", """{"action":"cancel"}""") })
+            } else {
+                observedResults = messages.flatMap { it.getTools() }
+                assertTrue(params.tools.isEmpty())
+                UIMessage.assistant("[NOTE:核对了约定]\n[CONTACT] 我回来啦。")
+            }
+        }
+        trigger()
+        awaitBody(target, "我回来啦。")
+        val saved = repository.getConversationById(target.conversation.id)!!
+        assertEquals(target.conversation.currentMessages.size + 1, saved.currentMessages.size)
+        assertTrue(saved.currentMessages.last().getTools().isEmpty())
+        assertEquals(8, observedResults.count { it.output.filterIsInstance<UIMessagePart.Text>().any { p -> p.text.contains("已取消") } })
+        assertTrue(observedResults.any { it.output.filterIsInstance<UIMessagePart.Text>().any { p -> p.text.contains("8次工具行动上限") } })
+        val records = ProactiveActivityStore(app, target.assistant.id.toString(), target.conversation.id.toString()).snapshot()
+        assertEquals(8, records.single { it.outcome == "决定发送主动消息" }.toolDetails.size)
+        assertEquals(2, provider.requests.size)
+    }
+
+    @Test fun silentToolActivityPersistsDetailsWithoutChatMessageOrFollowupIncrement() = runBlocking {
+        val target = installTargets(1).single()
+        enableWakeupTools(target)
+        settings.update { it.copy(proactiveMessageSetting = it.proactiveMessageSetting.copy(alwaysRespond = true)) }
+        provider.respond = { _, _ ->
+            if (provider.requests.size == 1) UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
+                UIMessagePart.Tool("silent-call", "schedule_proactive_wakeup", """{"action":"cancel"}"""),
+            )) else UIMessage.assistant("[NOTE:自己整理了约定]\n[SILENT]")
+        }
+        trigger()
+        val store = ProactiveActivityStore(app, target.assistant.id.toString(), target.conversation.id.toString())
+        awaitCondition("silent result must be durable") { store.snapshot().any { it.note == "自己整理了约定" } }
+        assertEquals(target.conversation.currentMessages, repository.getConversationById(target.conversation.id)!!.currentMessages)
+        assertEquals(1, store.snapshot().single { it.note == "自己整理了约定" }.toolDetails.size)
+        assertEquals(0, ProactiveMessageStateStore(app, "${target.assistant.id}_${target.conversation.id}")
+            .synchronizeWithUser(target.conversation.currentMessages.first().id.toString()).followUpCount)
+        awaitCondition("silent run must complete rather than fail") {
+            ProactiveTaskStore(app).snapshot().tasks.any { it.status == ProactiveTaskStatus.Completed && it.outcome == "silent" }
+        }
+        val archive = ProactiveRunArchive(app, target.assistant.id.toString(), target.conversation.id.toString())
+        try {
+            awaitCondition("next wake must see a durable archive summary") { archive.recentSummary().contains("自己整理了约定") }
+        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+            val serviceArchive = ProactiveRunArchive(controller.get(), target.assistant.id.toString(), target.conversation.id.toString())
+            val failures = org.robolectric.shadows.ShadowLog.getLogs().filter {
+                it.msg.contains("Could not finalize proactive run archive")
+            }.joinToString { "${it.msg}: ${it.throwable}" }
+            throw AssertionError("Archive not finalized; app=${app.filesDir}; service=${controller.get().filesDir}; " +
+                "appRuns=${archive.list()}; serviceRuns=${serviceArchive.list()}; failures=$failures", timeout)
+        }
+        assertTrue(chat.buildProactiveActivityTools(target.assistant, target.conversation).any { it.name == "activity_history" })
+        val nextTools = chat.buildAvailableTools(settings.settingsFlow.value, target.assistant, target.conversation.id,
+            target.conversation, allowAppUsage = false)
+        assertTrue(nextTools.any { it.name == "activity_history" })
+    }
+
+    @Test fun automaticWakeCanActAfterContactCapButCannotPublishAnotherMessage() = runBlocking {
+        val target = installTargets(1).single()
+        enableWakeupTools(target)
+        val stateStore = ProactiveMessageStateStore(app, "${target.assistant.id}_${target.conversation.id}")
+        val state = stateStore.synchronizeWithUser(target.conversation.currentMessages.first().id.toString())
+        stateStore.recordSent(state, listOf(Uuid.random().toString()), "already contacted")
+        ProactiveWakeupStore(app).put(ProactiveWakeup(target.assistant.id.toString(), target.conversation.id.toString(),
+            System.currentTimeMillis() - 1000, "继续自己活动"))
+        provider.respond = { _, _ ->
+            if (provider.requests.size == 1) UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
+                UIMessagePart.Tool("after-cap", "schedule_proactive_wakeup", """{"action":"cancel"}"""),
+            )) else UIMessage.assistant("[NOTE:活动完成但联系额度已用完]\n[CONTACT] 又来啦。")
+        }
+        trigger("automatic")
+        val store = ProactiveActivityStore(app, target.assistant.id.toString(), target.conversation.id.toString())
+        awaitCondition("activity may finish after contact cap") { store.snapshot().any { it.note == "活动完成但联系额度已用完" } }
+        assertEquals(target.conversation.currentMessages, repository.getConversationById(target.conversation.id)!!.currentMessages)
+        assertEquals(1, store.snapshot().single { it.note == "活动完成但联系额度已用完" }.toolDetails.size)
+    }
+
+    @Test fun deletingConversationClearsItsArchiveWhileUndoKeepsIt() = runBlocking {
+        val target = installTargets(1).single()
+        fun archive() = ProactiveRunArchive(app, target.assistant.id.toString(), target.conversation.id.toString())
+        archive().finish("remember-this-run", "silent", "在河边散步")
+        val snapshot = chat.deleteConversation(target.conversation, retainAttachments = true)
+        chat.restoreConversation(snapshot)
+        repository.releaseDeletedConversationAttachments(snapshot)
+        assertTrue(archive().recentSummary().contains("在河边散步"))
+        chat.deleteConversation(snapshot)
+        assertEquals("", archive().recentSummary())
+    }
+
     @Test fun legacyStartupPreservesWaitAndFirstAutomaticDrainMigratesItBeforeClaim() = runBlocking {
         val target = installTargets(1).single()
         settings.update { current -> current.copy(proactiveMessageSetting = current.proactiveMessageSetting.copy(
@@ -349,11 +464,13 @@ class ProactiveMessageServiceIntegrationTest {
     private class RecordingProvider : Provider<ProviderSetting> {
         val requests = Collections.synchronizedList(mutableListOf<Request>())
         var streamingRequests = 0
+        var respond: ((List<UIMessage>, TextGenerationParams) -> UIMessage)? = null
         override suspend fun listModels(providerSetting: ProviderSetting): List<Model> = emptyList()
         override suspend fun generateText(providerSetting: ProviderSetting, messages: List<UIMessage>, params: TextGenerationParams): MessageChunk {
             requests += Request(params.model.modelId, providerSetting.id)
             return MessageChunk(id = "synthetic-${requests.size}", model = params.model.modelId,
-                choices = listOf(UIMessageChoice(0, null, UIMessage.assistant("body:${params.model.modelId}"), "stop")))
+                choices = listOf(UIMessageChoice(0, null,
+                    respond?.invoke(messages, params) ?: UIMessage.assistant("body:${params.model.modelId}"), "stop")))
         }
         override suspend fun streamText(providerSetting: ProviderSetting, messages: List<UIMessage>, params: TextGenerationParams): Flow<MessageChunk> = flow {
             streamingRequests++

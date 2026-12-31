@@ -15,9 +15,15 @@ internal data class ProactiveDecision(
     val waitMinutes: Int? = null,
     val stopUntilUserReturns: Boolean = false,
     val activityNote: String = "",
+    val silentActivity: Boolean = false,
+    val sharePostcard: Boolean = false,
 )
 
+internal fun limitProactiveContact(decision: ProactiveDecision, allowed: Boolean): ProactiveDecision =
+    if (allowed) decision else decision.copy(message = "", shouldSend = false, shouldJump = false, sharePostcard = false)
+
 private val proactiveNoteRegex = Regex("(?m)^\\s*\\[NOTE[:：]([^\\r\\n]*?)]\\s*$")
+private val proactivePostcardRegex = Regex("(?im)^[\\t ]*\\[POSTCARD][\\t ]*\\r?$")
 
 internal fun stripProactiveNotes(text: String): String = text.replace(proactiveNoteRegex, "").trim()
 
@@ -36,11 +42,15 @@ internal fun parseProactiveDecision(
     alwaysRespond: Boolean = false,
 ): ProactiveDecision {
     val note = proactiveNoteRegex.find(rawText)?.groupValues?.get(1)?.trim()?.take(240).orEmpty()
-    val decisionText = stripProactiveNotes(rawText)
+    val sharePostcard = proactivePostcardRegex.containsMatchIn(rawText)
+    val decisionText = stripProactiveNotes(rawText).replace(proactivePostcardRegex, "").trim()
+    val explicitContact = Regex("^\\s*\\[CONTACT]", RegexOption.IGNORE_CASE).containsMatchIn(decisionText)
     if (Regex("(?m)^\\s*\\[NOTE[:：]").containsMatchIn(decisionText)) {
         return ProactiveDecision(message = "", shouldSend = false, shouldJump = false)
     }
     val finalLine = decisionText.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
+    // SILENT is an activity outcome, independent of the legacy "always reply" preference.
+    val silent = Regex("^\\s*\\[SILENT]\\s*[。.!！]?\\s*$", RegexOption.IGNORE_CASE).matches(finalLine)
     val bracketWaitRegex = Regex("^\\s*\\[WAIT(?:\\s*[:：]\\s*(\\d+))?]\\s*[。.!！]?\\s*$", RegexOption.IGNORE_CASE)
     val bareWaitRegex = Regex("^\\s*WAIT(?:\\s*[:：]?\\s*(\\d+))?\\s*[。.!！]?\\s*$", RegexOption.IGNORE_CASE)
     val bracketWaitMatch = bracketWaitRegex.matchEntire(finalLine)
@@ -61,22 +71,25 @@ internal fun parseProactiveDecision(
         Regex("\\[JUMP]", RegexOption.IGNORE_CASE).containsMatchIn(decisionText)
 
     val cleaned = if (
-        bracketStop || bareStop || bracketPass || barePass ||
+        silent || bracketStop || bareStop || bracketPass || barePass ||
         bracketWaitMatch != null || bareWaitMatch != null
     ) {
         ""
     } else decisionText
         .replace(Regex("\\[JUMP]", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("^\\s*\\[CONTACT]\\s*", RegexOption.IGNORE_CASE), "")
         .trim()
 
-    val forcedMessage = if (alwaysRespond && cleaned.isBlank()) "我来找你啦，刚刚一直在惦记你。" else cleaned
+    val forcedMessage = if (alwaysRespond && !silent && cleaned.isBlank()) "我来找你啦，刚刚一直在惦记你。" else cleaned
     return ProactiveDecision(
         message = forcedMessage,
-        shouldSend = forcedMessage.isNotBlank() && (alwaysRespond || (!pass && !stop && waitMatch == null)),
-        shouldJump = jump,
+        shouldSend = !silent && forcedMessage.isNotBlank() && (alwaysRespond || (!pass && !stop && waitMatch == null)),
+        shouldJump = !silent && jump,
         waitMinutes = waitMinutes,
         stopUntilUserReturns = stop,
         activityNote = note,
+        silentActivity = silent,
+        sharePostcard = sharePostcard && explicitContact && !silent && !pass && !stop && waitMatch == null && cleaned.isNotBlank(),
     )
 }
 

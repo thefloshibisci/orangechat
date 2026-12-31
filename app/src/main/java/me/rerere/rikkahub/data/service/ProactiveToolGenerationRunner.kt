@@ -97,8 +97,12 @@ internal class ProactiveToolGenerationRunner(
         var messages = initialMessages
         var hasToolCalls = false
         var hasJumpFlag = false
+        val actionBudget = ProactiveToolActionBudget()
+        val runArchive = ProactiveRunArchive(context, assistant.id.toString(), conversationId.toString())
 
         suspend fun persistToolCheckpoint(call: UIMessagePart.Tool) {
+            // Persist the full tool receipt before changing the UI projection or continuing.
+            runArchive.recordTool(task.taskId, call)
             val checkpointed = reactionTurn.markPending(messages.replaceLastGenerationTools(listOf(call)))
             trackGeneratedProactiveMessage(
                 checkpointed.last().id,
@@ -114,6 +118,8 @@ internal class ProactiveToolGenerationRunner(
                         timestamp = System.currentTimeMillis(),
                         outcome = "开始尝试后台工具；如无后续返回记录，结果尚未确认，勿盲目重试",
                         note = call.toolName.take(80),
+                        toolDetails = listOf(proactiveToolDetail(call)),
+                        archiveRunId = task.taskId,
                     ),
                 )
 
@@ -125,6 +131,8 @@ internal class ProactiveToolGenerationRunner(
                                 timestamp = System.currentTimeMillis(),
                                 outcome = "后台工具调用已返回；如需确认结果，应核查业务状态，不要盲目重复执行",
                                 toolNames = listOf(call.toolName.take(80)),
+                                toolDetails = listOf(proactiveToolDetail(call)),
+                                archiveRunId = task.taskId,
                             ),
                         )
                     }.onFailure { Log.w(RUNNER_TAG, "Could not persist background tool receipt", it) }
@@ -142,7 +150,7 @@ internal class ProactiveToolGenerationRunner(
             maxSteps = maxToolSteps,
             reserveFinalModelTurn = true,
             toolLimitError = "Proactive tool limit reached before a final reply",
-            toolsForStep = { step -> if (step == maxToolSteps) emptyList() else tools },
+            toolsForStep = { step -> if (step == maxToolSteps || actionBudget.exhausted) emptyList() else tools },
             onStep = { step, finalTurn ->
                 Log.d(RUNNER_TAG, "generateWithTools: step $step/$maxToolSteps final=$finalTurn")
                 trace.event("generation_step", "step=$step final=$finalTurn")
@@ -275,6 +283,12 @@ internal class ProactiveToolGenerationRunner(
                         output = listOf(
                             UIMessagePart.Text("This tool requires foreground approval. It was not executed in the background."),
                         ),
+                    ).withExecutionCheckpoint("denied")
+                    withContext(NonCancellable) { persistToolCheckpoint(rejected) }
+                    rejected
+                } else if (!toolCall.hasDurableToolEvidence && toolDef != null && !actionBudget.tryAcquire()) {
+                    val rejected = toolCall.copy(
+                        output = listOf(UIMessagePart.Text("本轮已达到8次工具行动上限；未执行此调用。")),
                     ).withExecutionCheckpoint("denied")
                     withContext(NonCancellable) { persistToolCheckpoint(rejected) }
                     rejected

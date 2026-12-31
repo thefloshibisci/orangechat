@@ -185,7 +185,8 @@ class ProactiveRefactorTest {
         assertTrue(fullPrompt.contains("最多还可以实际发送 2 条消息"))
         assertTrue(fullPrompt.contains("“记得喝水”"))
         assertTrue(fullPrompt.contains("## 查看近况"))
-        assertTrue(fullPrompt.contains("不能选择 PASS、WAIT 或 STOP"))
+        assertTrue(fullPrompt.contains("仍可明确选择 SILENT"))
+        assertTrue(fullPrompt.contains("连续联系上限仍然有效"))
 
         val minimalPrompt = buildProactiveSystemPrompt(
             effectiveSystemPrompt = "",

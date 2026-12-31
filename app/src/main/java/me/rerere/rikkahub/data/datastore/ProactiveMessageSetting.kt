@@ -13,12 +13,17 @@ data class ProactiveMessageSetting(
     val enabled: Boolean = false,
     // Separate opt-in for AI-created, conversation-scoped appointments.
     val allowAiScheduledWakeup: Boolean = false,
+    // Explicit opt-in to one configured MCP service. Null keeps all MCP tools foreground-only.
+    val backgroundMcpServerId: String? = null,
     val minIntervalMinutes: Int = 30,
     val maxIntervalMinutes: Int = 90,
     val activeHoursEnabled: Boolean = true,
     val activeStartHour: Int = 8,
     val activeEndHour: Int = 1,
     val fullToolChancePercent: Int = 20,
+    // Keep the user's existing ratio until they explicitly choose tools on every wake.
+    val toolsOnEveryWakeup: Boolean = false,
+    val allowSilentActivity: Boolean = true,
     // Separate opt-in for automatic timeline injection, not just on-demand tool access.
     val includeAppTimeline: Boolean = false,
     // 同一条真实用户消息之后，最多允许几次主动追问；用户一回复即清零。

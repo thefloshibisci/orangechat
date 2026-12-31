@@ -30,7 +30,11 @@ internal data class ProactiveWakeupRecord(
 )
 
 internal fun proactiveWakeupOutcome(outcome: String): String = when (outcome) {
+    "skipped" -> "本次唤醒在准备阶段跳过，未开始活动"
+    "disabled" -> "主动消息已关闭，未开始活动"
+    "appointment_changed" -> "原约定已取消或变更，未开始活动"
     "sent" -> "已发送到会话"
+    "silent" -> "本次选择静默，没有发送消息"
     "appointment_assistant_removed" -> "角色已删除"
     "appointment_conversation_removed" -> "原会话已删除或已变更角色"
     "appointment_participant_changed" -> "此会话已不在主动消息的参与范围内"
@@ -165,8 +169,9 @@ internal class ProactiveWakeupStore(
                 record(appointment,
                     when (outcome) {
                         "sent" -> ProactiveWakeupStatus.Sent
-                        "pass", "wait", "stop", "follow_up_limit", "disabled_or_quiet_hours",
-                        "appointment_disabled", "appointment_not_due", "appointment_participant_changed" -> ProactiveWakeupStatus.Skipped
+                        "silent", "pass", "wait", "stop", "follow_up_limit", "disabled_or_quiet_hours",
+                        "appointment_disabled", "appointment_not_due", "appointment_participant_changed",
+                        "skipped", "disabled", "appointment_changed" -> ProactiveWakeupStatus.Skipped
                         "user_returned", "cancelled" -> ProactiveWakeupStatus.Interrupted
                         else -> ProactiveWakeupStatus.Failed
                     },

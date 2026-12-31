@@ -1175,6 +1175,22 @@ class ChatService(
     internal suspend fun buildProactiveMemoryTools(assistant: Assistant): List<Tool> =
         toolBuilder.buildProactiveMemoryTools(assistant)
 
+    internal fun buildProactiveActivityTools(assistant: Assistant, conversation: Conversation): List<Tool> =
+        me.rerere.rikkahub.data.ai.tools.buildProactiveHistoryTools(context, assistant.id.toString(), conversation.id.toString())
+
+    internal fun buildProactiveMcpTools(
+        settings: me.rerere.rikkahub.data.datastore.Settings,
+        assistant: Assistant,
+    ): List<Tool> = me.rerere.rikkahub.data.service.buildProactiveMcpTools(
+        settings = settings,
+        assistantId = assistant.id,
+        availableTools = mcpManager.getAllAvailableTools(assistant),
+        currentSettings = { settingsStore.settingsFlowRaw.first() },
+        call = { serverId, toolName, args ->
+            mcpManager.callToolForModel(serverId, toolName, args, assistant.id)
+        },
+    )
+
     internal suspend fun buildAvailableTools(
         settings: me.rerere.rikkahub.data.datastore.Settings,
         assistant: Assistant,
